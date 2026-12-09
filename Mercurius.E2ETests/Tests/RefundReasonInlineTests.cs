@@ -60,6 +60,10 @@ public class RefundReasonInlineTests : BlazorTestBase
         await Assertions.Expect(dialog).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync(reasonName,
             new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        // The refunded line and the refund show up on the redesigned page.
+        await Assertions.Expect(Page.GetByTestId("refund-history")).ToContainTextAsync(productName);
+        await Assertions.Expect(Page.GetByTestId("invoice-status")).ToHaveTextAsync("Refunded");
+        await Assertions.Expect(Page.GetByTestId("invoice-summary")).ToContainTextAsync("Net sale₱0.00");
 
         // Back from the invoice returns to the Invoices list it was opened from.
         await Page.GetByTestId("back-button").ClickAsync();

@@ -4,106 +4,289 @@
 @inject InvoicesApiClient Api
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
+@inject AuthenticationStateProvider AuthProvider
 
-<PageTitle>Invoice @Id</PageTitle>
+<PageTitle>Invoice @(_invoice?.InvoiceNumber ?? Id.ToString())</PageTitle>
 
 <BackButton Fallback="invoices" />
 
-@if (_invoice is null)
+@if (_loadError != null)
 {
-    <MudText><em>Loading...</em></MudText>
+    <MudAlert Severity="Severity.Warning" Class="mt-2" data-testid="invoice-load-error">
+        @_loadError
+        <MudButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Class="ml-2" OnClick="RetryAsync">Try again</MudButton>
+    </MudAlert>
+}
+else if (_invoice is null)
+{
+    <div class="inv-layout">
+        <div class="inv-main">
+            <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="120px" Class="inv-skel" />
+            <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="220px" Class="inv-skel" />
+        </div>
+        <div class="inv-side">
+            <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="260px" Class="inv-skel" />
+        </div>
+    </div>
 }
 else
 {
-    <MudText Typo="Typo.h4" Class="mb-4">Invoice @_invoice.InvoiceNumber</MudText>
-    <MudGrid Class="mb-4">
-        <MudItem xs="6" md="3"><MudText Typo="Typo.caption" Color="Color.Secondary">Date</MudText><MudText>@_invoice.InvoiceDate.ToString("yyyy-MM-dd")</MudText></MudItem>
-        <MudItem xs="6" md="3"><MudText Typo="Typo.caption" Color="Color.Secondary">Customer</MudText><MudText>@(string.IsNullOrEmpty(_invoice.CustomerName) ? "(no customer)" : _invoice.CustomerName)</MudText></MudItem>
-        <MudItem xs="6" md="3"><MudText Typo="Typo.caption" Color="Color.Secondary">Status</MudText><MudText>@_invoice.StatusName</MudText></MudItem>
-        <MudItem xs="6" md="3"><MudText Typo="Typo.caption" Color="Color.Secondary">Paid amount</MudText><MudText>@Money.Format(_invoice.PaidAmount)</MudText></MudItem>
-    </MudGrid>
+    var discount = _invoice.Subtotal - _invoice.Total;
+    var paid = _invoice.PaidAmount ?? 0m;
+    var change = paid - _invoice.Total;
+    var units = _invoice.Items.Sum(i => i.QuantitySold);
 
-    @if (_error != null)
-    {
-        <MudAlert Severity="Severity.Error" Class="mb-3">@_error</MudAlert>
-    }
-    @if (_message != null)
-    {
-        <MudAlert Severity="Severity.Success" Class="mb-3">@_message</MudAlert>
-    }
+    <section class="inv-head" data-testid="invoice-header">
+        <div class="inv-head-main">
+            <div class="inv-eyebrow">Invoice</div>
+            <h1 class="inv-number">@_invoice.InvoiceNumber</h1>
+            <div class="inv-meta">
+                <span><MudIcon Icon="@Icons.Material.Outlined.Event" Size="Size.Small" />@LocalTime.FromUtc(_invoice.InvoiceDate).ToString("MMM d, yyyy · h:mm tt")</span>
+                @if (!string.IsNullOrWhiteSpace(_invoice.LocationName))
+                {
+                    <span><MudIcon Icon="@Icons.Material.Outlined.Storefront" Size="Size.Small" />@_invoice.LocationName</span>
+                }
+                @if (!string.IsNullOrWhiteSpace(_invoice.CashierName))
+                {
+                    <span><MudIcon Icon="@Icons.Material.Outlined.Badge" Size="Size.Small" />@_invoice.CashierName</span>
+                }
+            </div>
+        </div>
+        <div class="inv-head-side">
+            <div class="inv-chips">
+                <span class="inv-pill @StatusClass(_invoice.StatusName)" data-testid="invoice-status">@StatusLabel(_invoice.StatusName)</span>
+                @if (_invoice.RefundedAmount > 0 && _invoice.StatusName != "Refunded")
+                {
+                    <span class="inv-pill pill-warn">Partly refunded</span>
+                }
+                @if (ChannelLabel(_invoice.SourceChannel) is string channel)
+                {
+                    <span class="inv-pill pill-neutral">@channel</span>
+                }
+            </div>
+            <div class="inv-head-total">
+                <div class="inv-eyebrow">Total</div>
+                <div class="inv-head-amount" data-testid="invoice-total">@Money.Format(_invoice.Total)</div>
+            </div>
+        </div>
+    </section>
 
-    <MudText Typo="Typo.h6" Class="mb-2">Items</MudText>
-    <MudPaper Class="pa-2 mb-4" Elevation="2">
-        <MudTable Items="_invoice.Items" Hover="true" Dense="true">
-            <HeaderContent>
-                <MudTh>Product</MudTh>
-                <MudTh Style="text-align:right;">Qty sold</MudTh>
-                <MudTh Style="text-align:right;">Qty refunded</MudTh>
-                <MudTh Style="text-align:right;">Remaining</MudTh>
-                <MudTh Style="text-align:right;">Unit price</MudTh>
-                <MudTh>Actions</MudTh>
-            </HeaderContent>
-            <RowTemplate>
-                <MudTd DataLabel="Product">@context.ProductName (@context.ProductCode)</MudTd>
-                <MudTd DataLabel="Qty sold" Style="text-align:right;">@context.QuantitySold</MudTd>
-                <MudTd DataLabel="Qty refunded" Style="text-align:right;">@context.QuantityRefunded</MudTd>
-                <MudTd DataLabel="Remaining" Style="text-align:right;">@context.QuantityRemaining</MudTd>
-                <MudTd DataLabel="Unit price" Style="text-align:right;">@Money.Format(context.SalePrice)</MudTd>
-                <MudTd DataLabel="Actions">
-                    @if (context.QuantityRemaining > 0)
+    <div class="inv-layout">
+        <div class="inv-main">
+            <section class="inv-card">
+                <header class="inv-card-head">
+                    <h2>Items</h2>
+                    <span class="inv-card-sub">@_invoice.Items.Count @(_invoice.Items.Count == 1 ? "line" : "lines") · @Qty(units) @(units == 1 ? "unit" : "units")</span>
+                </header>
+                @* A grid rather than MudTable: on phones each line collapses to "name ... amount" over
+                   "qty × price", which reads far better than MudTable's stacked label/value cells. *@
+                <div class="inv-lines @(_canRefund ? "can-refund" : "")" role="table" aria-label="Invoice items">
+                    <div class="inv-line inv-line-head" role="row">
+                        <span role="columnheader">Item</span>
+                        <span role="columnheader" class="r">Qty</span>
+                        <span role="columnheader" class="r">Price</span>
+                        <span role="columnheader" class="r">Amount</span>
+                        @if (_canRefund)
+                        {
+                            <span role="columnheader"><span class="visually-hidden">Actions</span></span>
+                        }
+                    </div>
+                    @foreach (var line in _invoice.Items)
                     {
-                        <BusyButton Size="Size.Small" Color="Color.Error" Variant="Variant.Filled" OnClick="@(() => OpenRefund(context))">Refund</BusyButton>
+                        <div class="inv-line" role="row" data-testid="invoice-line">
+                            <div class="c-item" role="cell">
+                                <div class="inv-item-name">@line.ProductName</div>
+                                @if (!string.IsNullOrWhiteSpace(line.ProductCode))
+                                {
+                                    <div class="inv-sub">@line.ProductCode</div>
+                                }
+                                <div class="inv-sub c-mobile-qty">
+                                    @Qty(line.QuantitySold) × @Money.Format(line.UnitPrice)
+                                    @if (line.UnitPrice < line.SalePrice)
+                                    {
+                                        <s>@Money.Format(line.SalePrice)</s>
+                                    }
+                                </div>
+                                @if (line.QuantityRefunded > 0)
+                                {
+                                    <div class="inv-sub inv-sub-warn c-mobile-qty">@Qty(line.QuantityRefunded) refunded</div>
+                                }
+                            </div>
+                            <div class="c-qty r" role="cell">
+                                <div class="inv-num">@Qty(line.QuantitySold)</div>
+                                @if (line.QuantityRefunded > 0)
+                                {
+                                    <div class="inv-sub inv-sub-warn">@Qty(line.QuantityRefunded) refunded</div>
+                                }
+                            </div>
+                            <div class="c-price r" role="cell">
+                                <div class="inv-num">@Money.Format(line.UnitPrice)</div>
+                                @if (line.UnitPrice < line.SalePrice)
+                                {
+                                    <div class="inv-sub"><s>@Money.Format(line.SalePrice)</s></div>
+                                }
+                            </div>
+                            <div class="c-amount r" role="cell">
+                                <div class="inv-num inv-strong">@Money.Format(line.LineTotal)</div>
+                            </div>
+                            @if (_canRefund)
+                            {
+                                <div class="c-action" role="cell">
+                                    @if (line.QuantityRemaining > 0)
+                                    {
+                                        <BusyButton Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined"
+                                                    StartIcon="@Icons.Material.Filled.Undo" OnClick="@(() => OpenRefund(line))">Refund</BusyButton>
+                                    }
+                                    else
+                                    {
+                                        <span class="inv-sub">Fully refunded</span>
+                                    }
+                                </div>
+                            }
+                        </div>
                     }
-                </MudTd>
-            </RowTemplate>
-        </MudTable>
-    </MudPaper>
+                </div>
+            </section>
 
-    <MudText Typo="Typo.h6" Class="mb-2">Refund History</MudText>
-    @if (_invoice.RefundHistory.Count == 0)
-    {
-        <MudText Color="Color.Secondary">No refunds yet.</MudText>
-    }
-    else
-    {
-        <MudPaper Class="pa-2" Elevation="2">
-            <MudTable Items="_invoice.RefundHistory" Hover="true" Dense="true">
-                <HeaderContent>
-                    <MudTh>Refund #</MudTh>
-                    <MudTh>Date</MudTh>
-                    <MudTh>Product</MudTh>
-                    <MudTh Style="text-align:right;">Qty</MudTh>
-                    <MudTh>Reason</MudTh>
-                    <MudTh>Restocked</MudTh>
-                    <MudTh>Remarks</MudTh>
-                </HeaderContent>
-                <RowTemplate>
-                    <MudTd DataLabel="Refund #">@context.RefundNumber</MudTd>
-                    <MudTd DataLabel="Date">@context.DateRefunded.ToString("yyyy-MM-dd")</MudTd>
-                    <MudTd DataLabel="Product">@context.ProductName</MudTd>
-                    <MudTd DataLabel="Qty" Style="text-align:right;">@context.Quantity</MudTd>
-                    <MudTd DataLabel="Reason">@context.ReasonName</MudTd>
-                    <MudTd DataLabel="Restocked">@(context.WasRestocked ? "Yes" : "No")</MudTd>
-                    <MudTd DataLabel="Remarks">@context.Remarks</MudTd>
-                </RowTemplate>
-            </MudTable>
-        </MudPaper>
-    }
+            @if (_invoice.RefundHistory.Count > 0)
+            {
+                <section class="inv-card" data-testid="refund-history">
+                    <header class="inv-card-head">
+                        <h2>Refunds</h2>
+                        <span class="inv-card-sub">@_invoice.RefundHistory.Count @(_invoice.RefundHistory.Count == 1 ? "refund" : "refunds") · @Money.Format(_invoice.RefundedAmount)</span>
+                    </header>
+                    <ul class="inv-refunds">
+                        @foreach (var r in _invoice.RefundHistory)
+                        {
+                            <li class="inv-refund">
+                                <div class="inv-refund-icon"><MudIcon Icon="@Icons.Material.Filled.Undo" Size="Size.Small" /></div>
+                                <div class="inv-refund-body">
+                                    <div class="inv-refund-title">
+                                        <span class="inv-strong">@r.ProductName</span>
+                                        <span class="inv-sub-inline">× @Qty(r.Quantity)</span>
+                                    </div>
+                                    <div class="inv-refund-tags">
+                                        <span class="inv-tag">@r.ReasonName</span>
+                                        <span class="inv-tag @(r.WasRestocked ? "tag-ok" : "")">@(r.WasRestocked ? "Restocked" : "Not restocked")</span>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(r.Remarks))
+                                    {
+                                        <div class="inv-refund-remarks">“@r.Remarks”</div>
+                                    }
+                                    <div class="inv-sub">
+                                        @r.RefundNumber · @LocalTime.FormatDateTime(r.DateRefunded)@(string.IsNullOrWhiteSpace(r.RefundedBy) ? "" : $" · {r.RefundedBy}")
+                                    </div>
+                                </div>
+                                <div class="inv-refund-amount">−@Money.Format(r.Amount)</div>
+                            </li>
+                        }
+                    </ul>
+                </section>
+            }
+        </div>
+
+        <aside class="inv-side">
+            <section class="inv-card inv-pad" data-testid="invoice-summary">
+                <h2 class="inv-side-title">Payment</h2>
+                <dl class="inv-sum">
+                    <dt>Subtotal</dt><dd>@Money.Format(_invoice.Subtotal)</dd>
+                    @if (discount > 0)
+                    {
+                        <dt>Discount</dt><dd class="inv-pos">−@Money.Format(discount)</dd>
+                    }
+                </dl>
+                <div class="inv-sum-total">
+                    <span>Total</span>
+                    <span>@Money.Format(_invoice.Total)</span>
+                </div>
+                <dl class="inv-sum">
+                    <dt>
+                        Paid
+                        @if (!string.IsNullOrWhiteSpace(_invoice.PaymentMethod))
+                        {
+                            <span class="inv-tag">@_invoice.PaymentMethod</span>
+                        }
+                    </dt>
+                    <dd>@Money.Format(_invoice.PaidAmount)</dd>
+                    @if (change > 0)
+                    {
+                        <dt>Change</dt><dd>@Money.Format(change)</dd>
+                    }
+                    @if (_invoice.RefundedAmount > 0)
+                    {
+                        <dt>Refunded</dt><dd class="inv-neg">−@Money.Format(_invoice.RefundedAmount)</dd>
+                        <dt class="inv-strong">Net sale</dt><dd class="inv-strong">@Money.Format(_invoice.Total - _invoice.RefundedAmount)</dd>
+                    }
+                </dl>
+            </section>
+
+            <section class="inv-card inv-pad">
+                <h2 class="inv-side-title">Details</h2>
+                <dl class="inv-details">
+                    <dt>Customer</dt>
+                    <dd>@(string.IsNullOrWhiteSpace(_invoice.CustomerName) ? "Walk-in" : _invoice.CustomerName)</dd>
+                    @if (!string.IsNullOrWhiteSpace(_invoice.CashierName))
+                    {
+                        <dt>Cashier</dt><dd>@_invoice.CashierName</dd>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(_invoice.LocationName))
+                    {
+                        <dt>Branch</dt><dd>@_invoice.LocationName</dd>
+                    }
+                    @if (ChannelLabel(_invoice.SourceChannel) is string source)
+                    {
+                        <dt>Source</dt>
+                        <dd>@source@(string.IsNullOrWhiteSpace(_invoice.SourceDeviceName) ? "" : $" · {_invoice.SourceDeviceName}")</dd>
+                    }
+                    @if (ShownNotes(_invoice.Notes) is string notes)
+                    {
+                        <dt>Notes</dt><dd class="inv-notes">@notes</dd>
+                    }
+                </dl>
+            </section>
+        </aside>
+    </div>
 }
 
 @code {
     [Parameter] public int Id { get; set; }
 
     private InvoiceDetailDto? _invoice;
-    private string? _error;
-    private string? _message;
+    private string? _loadError;
+    private bool _canRefund;
 
     protected override async Task OnInitializedAsync()
     {
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
+        var user = (await AuthProvider.GetAuthenticationStateAsync()).User;
+        _canRefund = user.Can(ModuleRegistry.Pages.REFUND_CREATE);
         await LoadAsync();
     }
-    private async Task LoadAsync() => _invoice = await Api.GetDetailAsync(Id);
+
+    // Invoice details aren't cached for offline use, so a failed load says why and offers a retry
+    // instead of leaving the skeleton up forever.
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _invoice = await Api.GetDetailAsync(Id);
+            _loadError = null;
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            _loadError = "This invoice doesn't exist, or it belongs to another branch.";
+        }
+        catch (HttpRequestException)
+        {
+            _loadError = "Couldn't load this invoice. It's only available while you're online.";
+        }
+    }
+
+    private async Task RetryAsync()
+    {
+        _loadError = null;
+        await LoadAsync();
+    }
 
     private async Task OpenRefund(InvoiceItemRowDto item)
     {
@@ -117,10 +300,41 @@ else
         var result = await dialog.Result;
         if (result is { Canceled: false })
         {
-            _message = "Refund processed.";
-            _error = null;
             Snackbar.Add("Refund processed.", Severity.Success);
             await LoadAsync();
         }
     }
+
+    private static string Qty(decimal q) => q.ToString("0.##");
+
+    // Tills write "Paid by card"/"Paid by cash" into the notes; the Payment card already says that.
+    private static string? ShownNotes(string? notes)
+    {
+        var n = notes?.Trim();
+        if (string.IsNullOrEmpty(n)) return null;
+        return System.Text.RegularExpressions.Regex.IsMatch(n, @"^Paid by (card|cash)\.?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase) ? null : n;
+    }
+
+    private static string StatusLabel(string status) => status switch
+    {
+        "DeferredPayment" => "Pay later",
+        "PartiallyPaid" => "Partly paid",
+        _ => status
+    };
+
+    private static string StatusClass(string status) => status switch
+    {
+        "Completed" or "Finalized" => "pill-ok",
+        "Refunded" => "pill-bad",
+        "DeferredPayment" or "PartiallyPaid" => "pill-warn",
+        _ => "pill-neutral"
+    };
+
+    private static string? ChannelLabel(string? channel) => channel switch
+    {
+        null or "" => null,
+        "Web" => "Web POS",
+        "MobileApp" => "Mobile app",
+        _ => channel
+    };
 }

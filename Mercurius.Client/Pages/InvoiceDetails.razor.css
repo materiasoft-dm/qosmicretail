@@ -1,0 +1,359 @@
+/* Invoice details: a header band with the number, status and total, then items and refunds on
+   the left and the payment summary and sale details in a narrower column on the right. */
+
+.inv-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px 32px;
+    margin: 8px 0 20px;
+    padding: 20px 24px;
+    background: var(--mc-card);
+    border: 1px solid var(--mc-border);
+    border-radius: var(--mc-radius);
+    box-shadow: var(--mc-shadow);
+}
+
+.inv-head-main { min-width: 0; }
+
+.inv-eyebrow {
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--mc-text-muted);
+}
+
+.inv-number {
+    margin: 2px 0 8px;
+    font-size: 1.65rem;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -.01em;
+    color: var(--mc-text);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.inv-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    font-size: .86rem;
+    color: var(--mc-text-secondary);
+}
+
+.inv-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.inv-meta ::deep .mud-icon-root {
+    font-size: 1.05rem;
+    color: var(--mc-text-muted);
+}
+
+.inv-head-side {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 12px;
+}
+
+.inv-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+}
+
+.inv-head-total { text-align: right; }
+
+.inv-head-amount {
+    font-size: 1.65rem;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--mc-text);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Status and source pills. */
+.inv-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: .76rem;
+    font-weight: 600;
+    line-height: 1.4;
+    border: 1px solid transparent;
+    white-space: nowrap;
+}
+
+.pill-ok { background: var(--mc-primary-light); color: var(--mc-primary-text); border-color: #b7ebd3; }
+.pill-bad { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
+.pill-warn { background: #fffbeb; color: #b45309; border-color: #fde68a; }
+.pill-neutral { background: #f5f5f4; color: var(--mc-text-secondary); border-color: var(--mc-border); }
+
+/* Two columns from tablet width up; one column on phones. */
+.inv-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 20px;
+    align-items: start;
+}
+
+.inv-main, .inv-side {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    min-width: 0;
+}
+
+@media (max-width: 1099.98px) {
+    .inv-layout { grid-template-columns: minmax(0, 1fr); }
+}
+
+.inv-card {
+    background: var(--mc-card);
+    border: 1px solid var(--mc-border);
+    border-radius: var(--mc-radius);
+    box-shadow: var(--mc-shadow);
+    overflow: hidden;
+}
+
+.inv-pad { padding: 18px 20px; }
+
+.inv-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 12px;
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid var(--mc-border);
+}
+
+.inv-card-head h2,
+.inv-side-title {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 650;
+    color: var(--mc-text);
+}
+
+.inv-side-title { margin-bottom: 12px; }
+
+.inv-card-sub {
+    font-size: .82rem;
+    color: var(--mc-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+/* Item lines. */
+.inv-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 72px 96px 104px;
+    gap: 12px;
+    align-items: start;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--mc-border);
+}
+
+.can-refund .inv-line { grid-template-columns: minmax(0, 1fr) 72px 96px 104px 104px; }
+
+.inv-line:last-child { border-bottom: 0; }
+.inv-line:not(.inv-line-head):hover { background: #fafaf9; }
+
+.inv-line-head {
+    padding-top: 10px;
+    padding-bottom: 10px;
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--mc-text-muted);
+    background: #fafaf9;
+}
+
+.r { text-align: right; }
+.c-action { text-align: right; white-space: nowrap; }
+.c-mobile-qty { display: none; }
+
+.inv-sub s { margin-left: 4px; }
+
+/* Phones: name and amount on one row, "qty × price" underneath, Refund under that. */
+@media (max-width: 599.98px) {
+    .inv-line,
+    .can-refund .inv-line {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px 12px;
+        padding: 12px 16px;
+    }
+
+    .inv-line-head,
+    .c-qty,
+    .c-price { display: none; }
+
+    .c-mobile-qty { display: block; }
+    .c-action { grid-column: 1 / -1; text-align: left; }
+}
+
+.inv-item-name {
+    font-weight: 600;
+    color: var(--mc-text);
+}
+
+.inv-sub {
+    margin-top: 2px;
+    font-size: .76rem;
+    color: var(--mc-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.inv-sub-warn { color: #b45309; font-weight: 600; }
+.inv-sub-inline { color: var(--mc-text-muted); font-variant-numeric: tabular-nums; }
+
+.inv-num {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.inv-strong { font-weight: 650; color: var(--mc-text); }
+
+/* Refund history as a list: what, why, and how much. */
+.inv-refunds {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.inv-refund {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 12px;
+    padding: 14px 20px;
+    border-bottom: 1px solid var(--mc-border);
+}
+
+.inv-refund:last-child { border-bottom: 0; }
+
+.inv-refund-icon {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    background: #fef2f2;
+    color: #b91c1c;
+}
+
+.inv-refund-body { min-width: 0; }
+
+.inv-refund-title {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: baseline;
+}
+
+.inv-refund-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 6px 0 4px;
+}
+
+.inv-refund-remarks {
+    margin: 2px 0 4px;
+    font-size: .86rem;
+    font-style: italic;
+    color: var(--mc-text-secondary);
+}
+
+.inv-refund-amount {
+    font-weight: 650;
+    color: #b91c1c;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.inv-tag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 6px;
+    font-size: .72rem;
+    font-weight: 600;
+    background: #f5f5f4;
+    color: var(--mc-text-secondary);
+    border: 1px solid var(--mc-border);
+    vertical-align: middle;
+}
+
+.tag-ok { background: var(--mc-primary-light); color: var(--mc-primary-text); border-color: #b7ebd3; }
+
+/* Payment summary: label / amount rows with the total set apart. */
+.inv-sum {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 8px 12px;
+    margin: 0;
+    font-size: .9rem;
+}
+
+.inv-sum dt {
+    color: var(--mc-text-secondary);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.inv-sum dd {
+    margin: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    color: var(--mc-text);
+}
+
+.inv-sum-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin: 12px 0;
+    padding: 12px 0;
+    border-top: 1px dashed var(--mc-border-hover);
+    border-bottom: 1px dashed var(--mc-border-hover);
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--mc-text);
+    font-variant-numeric: tabular-nums;
+}
+
+.inv-pos { color: var(--mc-primary-text) !important; }
+.inv-neg { color: #b91c1c !important; }
+
+.inv-details {
+    display: grid;
+    grid-template-columns: 88px minmax(0, 1fr);
+    gap: 10px 12px;
+    margin: 0;
+    font-size: .88rem;
+}
+
+.inv-details dt { color: var(--mc-text-muted); }
+.inv-details dd { margin: 0; color: var(--mc-text); overflow-wrap: anywhere; }
+.inv-notes { white-space: pre-line; color: var(--mc-text-secondary) !important; }
+
+.inv-layout ::deep .inv-skel { border-radius: var(--mc-radius); }
+
+/* Phones: header stacks, total sits on the left under the number. */
+@media (max-width: 599.98px) {
+    .inv-head { padding: 16px; align-items: flex-start; }
+    .inv-head-side { align-items: flex-start; width: 100%; }
+    .inv-chips { justify-content: flex-start; }
+    .inv-head-total { text-align: left; }
+    .inv-refund { padding: 12px 16px; }
+    .inv-card-head { padding: 14px 16px 10px; }
+}

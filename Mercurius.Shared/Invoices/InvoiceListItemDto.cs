@@ -27,6 +27,10 @@ namespace Mercurius.Shared.Invoices
         public decimal QuantitySold { get; set; }
         public decimal QuantityRefunded { get; set; }
         public decimal SalePrice { get; set; }
+        // What one unit actually sold for (a custom line total wins over the list price) and the
+        // line's total at that price. Equal to SalePrice / SalePrice × qty when nothing was discounted.
+        public decimal UnitPrice { get; set; }
+        public decimal LineTotal { get; set; }
         public decimal QuantityRemaining => QuantitySold - QuantityRefunded;
     }
 
@@ -66,6 +70,8 @@ namespace Mercurius.Shared.Invoices
         public string ReasonName { get; set; } = string.Empty;
         public string? Remarks { get; set; }
         public bool WasRestocked { get; set; }
+        public decimal Amount { get; set; }
+        public string RefundedBy { get; set; } = string.Empty;
     }
 
     public class RefundReasonOptionDto
@@ -82,6 +88,17 @@ namespace Mercurius.Shared.Invoices
         public string CustomerName { get; set; } = string.Empty;
         public string StatusName { get; set; } = string.Empty;
         public decimal? PaidAmount { get; set; }
+        // Cash | Card, plus where the sale came from (Web | MobileApp | Wholesale | Loyverse).
+        public string? PaymentMethod { get; set; }
+        public string? SourceChannel { get; set; }
+        public string? SourceDeviceName { get; set; }
+        public string? LocationName { get; set; }
+        public string? CashierName { get; set; }
+        public string? Notes { get; set; }
+        // List price × qty, what was actually charged, and what has been refunded so far.
+        public decimal Subtotal { get; set; }
+        public decimal Total { get; set; }
+        public decimal RefundedAmount { get; set; }
         public List<InvoiceItemRowDto> Items { get; set; } = new();
         public List<RefundHistoryRowDto> RefundHistory { get; set; } = new();
         public List<RefundReasonOptionDto> ActiveRefundReasons { get; set; } = new();

@@ -207,6 +207,19 @@ namespace Mercurius.Controllers.Api
         private static decimal UnitPrice(InvoiceItem item) =>
             item.CustomTotalPrice.HasValue && item.Quantity != 0 ? item.CustomTotalPrice.Value / item.Quantity : item.SalePrice;
 
+        // How the sale was paid, for display. Loyverse imports keep the tender's own name (GCASH,
+        // Maya...) in the notes, since PaymentMethod only knows Cash/Card; wholesale orders have none.
+        private static string? PaymentLabel(Invoice invoice)
+        {
+            if (invoice.SourceChannel == "Wholesale") return null;
+            if (invoice.SourceChannel == "Loyverse" && invoice.Notes != null)
+            {
+                var m = System.Text.RegularExpressions.Regex.Match(invoice.Notes, @"Paid by ([^.]+)\.");
+                if (m.Success) return m.Groups[1].Value.Trim();
+            }
+            return Mercurius.Services.PaymentMethods.Normalize(invoice.PaymentMethod, invoice.Notes);
+        }
+
         // Refund reasons and refund headers are resolved in one batch each (no N+1 per line).
         [HttpGet("{id}")]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.INVOICE_VIEW)]
@@ -243,20 +256,36 @@ namespace Mercurius.Controllers.Api
                     ProductCode = product?.ProductCode ?? string.Empty,
                     QuantitySold = ii.Quantity,
                     QuantityRefunded = refundedQty,
-                    SalePrice = ii.SalePrice
+                    SalePrice = ii.SalePrice,
+                    UnitPrice = UnitPrice(ii),
+                    LineTotal = ii.CustomTotalPrice ?? ii.SalePrice * ii.Quantity
                 };
             }).ToList();
+            var itemsById = items.ToDictionary(ii => ii.Id);
 
             var reasonIds = refundLines.Select(r => r.RefundReasonId).Distinct().ToList();
             var reasonsById = reasonIds.Count == 0 ? new Dictionary<int, RefundReason>() : (await _unitOfWork.Repository<RefundReason>().FindAsync(r => reasonIds.Contains(r.Id), ct)).ToDictionary(r => r.Id);
             var refundHeaderIds = refundLines.Select(r => r.InvoiceRefundId).Distinct().ToList();
             var refundHeadersById = refundHeaderIds.Count == 0 ? new Dictionary<int, InvoiceRefund>() : (await _unitOfWork.Repository<InvoiceRefund>().FindAsync(r => refundHeaderIds.Contains(r.Id), ct)).ToDictionary(r => r.Id);
 
+            // Cashier and refunders resolved in one query. Users aren't tenant-filtered, but these ids
+            // come from this tenant's invoice and refunds only.
+            var userIds = refundHeadersById.Values.Select(h => h.RefundedByUserId).Append(invoice.CreatedBy)
+                .Where(g => g != Guid.Empty).Select(g => g.ToString()).Distinct().ToList();
+            var userNames = userIds.Count == 0 ? new Dictionary<string, string>()
+                : _unitOfWork.Query<Mercurius.Repo.IdentityModel.MercuriusUser>().Where(u => userIds.Contains(u.Id))
+                    .Select(u => new { u.Id, u.FirstName, u.LastName, u.Email }).ToList()
+                    .ToDictionary(u => u.Id, u => string.IsNullOrWhiteSpace($"{u.FirstName} {u.LastName}".Trim())
+                        ? u.Email ?? string.Empty : $"{u.FirstName} {u.LastName}".Trim(), StringComparer.OrdinalIgnoreCase);
+
             var refundHistory = refundLines.OrderByDescending(r => r.DateRefunded).Select(r =>
             {
                 productsById.TryGetValue(r.ProductId, out var product);
                 reasonsById.TryGetValue(r.RefundReasonId, out var reason);
                 refundHeadersById.TryGetValue(r.InvoiceRefundId, out var header);
+                itemsById.TryGetValue(r.InvoiceItemId, out var line);
+                string? refundedBy = null;
+                if (header != null) userNames.TryGetValue(header.RefundedByUserId.ToString(), out refundedBy);
                 return new RefundHistoryRowDto
                 {
                     RefundNumber = header?.RefundNumber ?? string.Empty,
@@ -265,9 +294,15 @@ namespace Mercurius.Controllers.Api
                     Quantity = r.Quantity,
                     ReasonName = reason?.Name ?? "(deleted reason)",
                     Remarks = r.Remarks,
-                    WasRestocked = r.WasRestocked
+                    WasRestocked = r.WasRestocked,
+                    Amount = line == null ? 0m : UnitPrice(line) * r.Quantity,
+                    RefundedBy = refundedBy ?? string.Empty
                 };
             }).ToList();
+
+            var locationName = _unitOfWork.Query<Location>().Where(l => l.Id == invoice.LocationId).Select(l => l.Name).FirstOrDefault();
+            userNames.TryGetValue(invoice.CreatedBy.ToString(), out var cashierName);
+            var isLoyverse = invoice.SourceChannel == "Loyverse";
 
             var activeReasons = (await _unitOfWork.Repository<RefundReason>().FindAsync(r => r.IsActive, ct))
                 .OrderBy(r => r.Name)
@@ -282,6 +317,16 @@ namespace Mercurius.Controllers.Api
                 CustomerName = customerName,
                 StatusName = statusName,
                 PaidAmount = invoice.PaidAmount,
+                PaymentMethod = PaymentLabel(invoice),
+                SourceChannel = invoice.SourceChannel,
+                SourceDeviceName = invoice.SourceDeviceName,
+                LocationName = locationName,
+                // A Loyverse import's CreatedBy is whoever ran the sync, not who rang the sale up.
+                CashierName = isLoyverse ? null : cashierName,
+                Notes = invoice.Notes,
+                Subtotal = itemRows.Sum(r => r.SalePrice * r.QuantitySold),
+                Total = itemRows.Sum(r => r.LineTotal),
+                RefundedAmount = refundHistory.Sum(r => r.Amount),
                 Items = itemRows,
                 RefundHistory = refundHistory,
                 ActiveRefundReasons = activeReasons

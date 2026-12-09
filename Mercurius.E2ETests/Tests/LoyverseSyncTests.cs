@@ -88,6 +88,16 @@ public class LoyverseSyncTests : BlazorTestBase
         var detail = (await (await Context.APIRequest.GetAsync($"/api/invoice-list/{invoiceId}")).JsonAsync())!.Value;
         Assert.Contains("Loy Cough Syrup", detail.GetRawText());
 
+        // The invoice page shows the discounted total against the list price, and where it came from.
+        await GotoAppAsync($"invoices/{invoiceId}");
+        await Assertions.Expect(Page.GetByTestId("invoice-total")).ToContainTextAsync("58.50",
+            new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        var summary = Page.GetByTestId("invoice-summary");
+        await Assertions.Expect(summary).ToContainTextAsync("Subtotal₱65.00");
+        await Assertions.Expect(summary).ToContainTextAsync("Discount−₱6.50");
+        await Assertions.Expect(summary).ToContainTextAsync("GCASH");
+        await Assertions.Expect(Page.GetByTestId("invoice-header")).ToContainTextAsync("Loyverse");
+
         // Running it again changes nothing twice.
         await GotoAppAsync("loyverse-sync");
         await RunSyncAsync();
