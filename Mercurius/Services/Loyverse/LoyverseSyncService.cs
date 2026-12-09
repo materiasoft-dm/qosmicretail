@@ -432,6 +432,9 @@ namespace Mercurius.Services.Loyverse
                         invoice.InvoiceItems.Add(new InvoiceItem
                         {
                             SyncId = line.Id is Guid lid && lid != Guid.Empty ? lid : Guid.NewGuid(),
+                            // The repository only stamps the tenant on the invoice it is given, not on lines added
+                            // through it: without this the lines are hidden by the tenant filter (zero sales).
+                            TenantId = job.TenantId,
                             ProductId = products[line.VariantId],
                             Quantity = line.Quantity,
                             SalePrice = line.Price,

@@ -82,6 +82,12 @@ public class LoyverseSyncTests : BlazorTestBase
         await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("LV-9-1002",
             new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
 
+        // The imported lines are visible to the app (not just stored): the invoice shows what was sold.
+        var list = (await (await Context.APIRequest.GetAsync("/api/invoice-list?search=LV-9-1002")).JsonAsync())!.Value;
+        var invoiceId = list.GetProperty("items").EnumerateArray().First().GetProperty("id").GetInt32();
+        var detail = (await (await Context.APIRequest.GetAsync($"/api/invoice-list/{invoiceId}")).JsonAsync())!.Value;
+        Assert.Contains("Loy Cough Syrup", detail.GetRawText());
+
         // Running it again changes nothing twice.
         await GotoAppAsync("loyverse-sync");
         await RunSyncAsync();
