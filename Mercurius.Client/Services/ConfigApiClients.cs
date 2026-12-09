@@ -116,3 +116,50 @@ namespace Mercurius.Client.Services
         }
     }
 }
+
+namespace Mercurius.Client.Services
+{
+    // Settings, Loyverse sync. Online only (the endpoints sit under /api/admin, which the offline worker never saves).
+    public class LoyverseApiClient
+    {
+        private readonly HttpClient _http;
+        public LoyverseApiClient(HttpClient http) => _http = http;
+
+        public async Task<Mercurius.Shared.Loyverse.LoyverseSettingsDto> GetSettingsAsync() =>
+            await _http.GetFromJsonAsync<Mercurius.Shared.Loyverse.LoyverseSettingsDto>("api/admin/loyverse/settings") ?? new();
+
+        public async Task<string?> SaveTokenAsync(string token)
+        {
+            var response = await _http.PutAsJsonAsync("api/admin/loyverse/token", new Mercurius.Shared.Loyverse.SaveLoyverseTokenRequest { Token = token });
+            return response.IsSuccessStatusCode ? null : await ErrorAsync(response);
+        }
+
+        public async Task RemoveTokenAsync() => await _http.DeleteAsync("api/admin/loyverse/token");
+
+        public async Task<Mercurius.Shared.Loyverse.LoyverseConnectionDto> TestAsync()
+        {
+            var response = await _http.PostAsync("api/admin/loyverse/test", null);
+            return await response.Content.ReadFromJsonAsync<Mercurius.Shared.Loyverse.LoyverseConnectionDto>() ?? new();
+        }
+
+        public async Task<string?> StartAsync(Mercurius.Shared.Loyverse.StartLoyverseSyncRequest request)
+        {
+            var response = await _http.PostAsJsonAsync("api/admin/loyverse/sync", request);
+            return response.IsSuccessStatusCode ? null : await ErrorAsync(response);
+        }
+
+        public async Task<Mercurius.Shared.Loyverse.LoyverseSyncStatusDto> GetStatusAsync() =>
+            await _http.GetFromJsonAsync<Mercurius.Shared.Loyverse.LoyverseSyncStatusDto>("api/admin/loyverse/status") ?? new();
+
+        private static async Task<string> ErrorAsync(HttpResponseMessage response)
+        {
+            try
+            {
+                var body = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+                if (body.TryGetProperty("error", out var e)) return e.GetString() ?? "Something went wrong.";
+            }
+            catch { /* not JSON */ }
+            return "Something went wrong. Please try again.";
+        }
+    }
+}

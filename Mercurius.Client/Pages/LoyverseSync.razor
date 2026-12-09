@@ -1,0 +1,234 @@
+@page "/loyverse-sync"
+@attribute [Authorize(Policy = ModuleRegistry.Pages.CONFIG_LOYVERSE_SYNC)]
+@using Mercurius.Shared.Loyverse
+@implements IDisposable
+@inject LoyverseApiClient Api
+@inject ISnackbar Snackbar
+
+<PageTitle>Loyverse Sync</PageTitle>
+
+<div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-4">
+    <MudText Typo="Typo.h4">Loyverse Sync</MudText>
+    <MudButton Variant="Variant.Text" Href="settings" StartIcon="@Icons.Material.Filled.ArrowBack">Settings</MudButton>
+</div>
+
+@if (_settings is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudPaper Class="pa-4 mb-4" Elevation="2" Style="max-width:900px;">
+        <MudText Typo="Typo.h6" Class="mb-1">1. Connect</MudText>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Create an access token in Loyverse (Back Office, Access tokens) and paste it here. It is stored encrypted and
+            is only used to read your Loyverse data; nothing is ever changed in Loyverse.
+        </MudText>
+
+        @if (_settings.HasToken && !_replacing)
+        {
+            <div class="d-flex align-center flex-wrap gap-2">
+                <MudChip T="string" Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.Check">Token saved</MudChip>
+                @if (_connection is { Ok: true })
+                {
+                    <MudText Typo="Typo.body2">Connected to <b>@_connection.BusinessName</b></MudText>
+                }
+                <BusyButton Variant="Variant.Outlined" Size="Size.Small" OnClick="TestAsync" data-testid="loyverse-test">Test connection</BusyButton>
+                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => _replacing = true)">Replace token</MudButton>
+                <BusyButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" OnClick="RemoveAsync">Remove</BusyButton>
+            </div>
+            @if (_connection is { Ok: false })
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-3">@_connection.Error</MudAlert>
+            }
+        }
+        else
+        {
+            <div class="d-flex align-center flex-wrap gap-2">
+                <MudTextField @bind-Value="_token" Label="Access token" InputType="InputType.Password" Variant="Variant.Outlined"
+                              Margin="Margin.Dense" Style="min-width:340px;" Immediate="true" data-testid="loyverse-token" />
+                <BusyButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@string.IsNullOrWhiteSpace(_token)"
+                            OnClick="SaveTokenAsync" data-testid="loyverse-save">Save token</BusyButton>
+                @if (_settings.HasToken)
+                {
+                    <MudButton Variant="Variant.Text" OnClick="@(() => { _replacing = false; _token = string.Empty; })">Cancel</MudButton>
+                }
+            </div>
+            @if (_tokenError != null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-3">@_tokenError</MudAlert>
+            }
+        }
+    </MudPaper>
+
+    <MudPaper Class="pa-4 mb-4" Elevation="2" Style="max-width:900px;">
+        <MudText Typo="Typo.h6" Class="mb-1">2. Sync</MudText>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Brings over categories, products (with cost, price and barcode), stock and recent sales. You can run it again any time:
+            products are matched and updated, and a sale is only ever imported once.
+        </MudText>
+        <MudCheckBox @bind-Value="_updateStock" Disabled="IsRunning" Color="Color.Primary"
+                     Label="Set stock to Loyverse's counts (recorded as an adjustment: Migration from Loyverse)" />
+        <MudCheckBox @bind-Value="_importSales" Disabled="IsRunning" Color="Color.Primary"
+                     Label="Import sales as invoices (Loyverse only returns the last 31 days on a free plan). They never change stock." />
+
+        @if (_settings.LastSyncUtc is { } last)
+        {
+            <MudText Typo="Typo.caption" Class="d-block mb-2">
+                Last sync: @last.ToLocalTime().ToString("yyyy-MM-dd HH:mm") (@_settings.LastSyncSummary)
+            </MudText>
+        }
+
+        <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Sync"
+                    Disabled="@(!_settings.HasToken || IsRunning)" Busy="IsRunning" OnClick="StartAsync" data-testid="loyverse-sync">
+            @(IsRunning ? "Syncing..." : "Sync now")
+        </BusyButton>
+
+        @if (_syncError != null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@_syncError</MudAlert>
+        }
+    </MudPaper>
+
+    @if (_status is { Status: not "Idle" } status)
+    {
+        <MudPaper Class="pa-4 mb-4" Elevation="2" Style="max-width:900px;" data-testid="loyverse-status">
+            <div class="d-flex justify-space-between align-center mb-2">
+                <MudText Typo="Typo.h6">@StatusTitle(status)</MudText>
+                <MudText Typo="Typo.body2">@status.Stage</MudText>
+            </div>
+            @if (status.Status == "Running")
+            {
+                <MudProgressLinear Color="Color.Primary" Indeterminate="@(status.Total == 0)" Value="@Percent" Class="mb-3" />
+            }
+            @if (status.Status == "Failed")
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-3">@status.Error</MudAlert>
+            }
+            <div class="d-flex flex-wrap gap-4 mb-3">
+                <div><MudText Typo="Typo.h5">@status.ProductsCreated</MudText><MudText Typo="Typo.caption">Products added</MudText></div>
+                <div><MudText Typo="Typo.h5">@status.ProductsUpdated</MudText><MudText Typo="Typo.caption">Products updated</MudText></div>
+                <div><MudText Typo="Typo.h5">@status.CategoriesCreated</MudText><MudText Typo="Typo.caption">Categories added</MudText></div>
+                <div><MudText Typo="Typo.h5">@status.StockAdjusted</MudText><MudText Typo="Typo.caption">Stock adjustments</MudText></div>
+                <div><MudText Typo="Typo.h5">@status.SalesImported</MudText><MudText Typo="Typo.caption">Sales imported</MudText></div>
+                <div><MudText Typo="Typo.h5">@status.SalesAlreadyThere</MudText><MudText Typo="Typo.caption">Sales already there</MudText></div>
+            </div>
+            @if (status.SalesSkipped > 0)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                    @status.SalesSkipped sale(s) were skipped because they sold a product that is not in the catalog.
+                </MudAlert>
+            }
+            <div class="log" style="max-height:200px;overflow:auto;font-family:monospace;font-size:.8rem;">
+                @foreach (var line in status.Log)
+                {
+                    <div>@line</div>
+                }
+            </div>
+        </MudPaper>
+    }
+}
+
+@code {
+    private LoyverseSettingsDto? _settings;
+    private LoyverseSyncStatusDto? _status;
+    private LoyverseConnectionDto? _connection;
+    private string _token = string.Empty;
+    private string? _tokenError;
+    private string? _syncError;
+    private bool _replacing;
+    private bool _updateStock = true;
+    private bool _importSales = true;
+    private CancellationTokenSource? _pollCts;
+
+    private bool IsRunning => _status is { Status: "Running" };
+    private double Percent => _status is { Total: > 0 } s ? Math.Min(100, 100.0 * s.Processed / s.Total) : 0;
+
+    private static string StatusTitle(LoyverseSyncStatusDto s) => s.Status switch
+    {
+        "Running" => "Syncing",
+        "Completed" => "Sync finished",
+        "Failed" => "Sync stopped",
+        _ => "Sync"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive) return; // prerendering: the browser loads the data
+        try
+        {
+            _settings = await Api.GetSettingsAsync();
+            _status = await Api.GetStatusAsync();
+            if (IsRunning) _ = PollAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _syncError = "This page needs a connection to the server.";
+            _settings = new LoyverseSettingsDto();
+        }
+    }
+
+    private async Task SaveTokenAsync()
+    {
+        _tokenError = null;
+        var error = await Api.SaveTokenAsync(_token);
+        if (error != null) { _tokenError = error; return; }
+        _token = string.Empty;
+        _replacing = false;
+        _settings = await Api.GetSettingsAsync();
+        await TestAsync();
+    }
+
+    private async Task TestAsync()
+    {
+        try { _connection = await Api.TestAsync(); }
+        catch (HttpRequestException) { _connection = new LoyverseConnectionDto { Ok = false, Error = "Could not reach the server." }; }
+    }
+
+    private async Task RemoveAsync()
+    {
+        await Api.RemoveTokenAsync();
+        _connection = null;
+        _settings = await Api.GetSettingsAsync();
+        Snackbar.Add("Token removed.", Severity.Info);
+    }
+
+    private async Task StartAsync()
+    {
+        _syncError = null;
+        var error = await Api.StartAsync(new StartLoyverseSyncRequest { UpdateStock = _updateStock, ImportSales = _importSales });
+        if (error != null) { _syncError = error; return; }
+        _status = await Api.GetStatusAsync();
+        _ = PollAsync();
+    }
+
+    private async Task PollAsync()
+    {
+        _pollCts?.Cancel();
+        _pollCts = new CancellationTokenSource();
+        var token = _pollCts.Token;
+        try
+        {
+            while (!token.IsCancellationRequested)
+            {
+                await Task.Delay(1500, token);
+                _status = await Api.GetStatusAsync();
+                if (!IsRunning)
+                {
+                    _settings = await Api.GetSettingsAsync();
+                    await InvokeAsync(StateHasChanged);
+                    return;
+                }
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { /* page left; the sync keeps running on the server */ }
+        catch (HttpRequestException) { /* transient: the page can be reopened to resume */ }
+    }
+
+    public void Dispose()
+    {
+        _pollCts?.Cancel();
+        _pollCts?.Dispose();
+    }
+}

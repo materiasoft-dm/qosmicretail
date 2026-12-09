@@ -78,6 +78,8 @@
         {
             new("Audit Trail", "Every change and sign-in: who, when, where and what.", "audit-trail", "bi-clock-history",
                 Page(ModuleRegistry.Pages.ADMIN_AUDIT_TRAIL)),
+            new("Loyverse Sync", "Bring products, stock and recent sales over from Loyverse.", "loyverse-sync", "bi-arrow-repeat",
+                Page(ModuleRegistry.Pages.CONFIG_LOYVERSE_SYNC)),
             new("Database Backups", "Daily snapshots of the database, kept for up to 10 days.", "database-backups", "bi-database-down",
                 (user, me) => me.DatabaseBackupsEnabled && user.Can(ModuleRegistry.Pages.CONFIG_DATABASE_BACKUPS)),
             new("Logs", "Server log files, for troubleshooting.", "logs", "bi-terminal-fill",

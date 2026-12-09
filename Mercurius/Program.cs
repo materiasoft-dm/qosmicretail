@@ -301,6 +301,13 @@ builder.Services.AddSingleton<ImportJobTracker>();
 builder.Services.AddSingleton<ProductImportQueue>();
 builder.Services.AddHostedService<ProductImportBackgroundService>();
 
+// Loyverse sync (Settings, Loyverse sync): reads a Loyverse shop and brings it in, in the background.
+builder.Services.AddHttpClient<Mercurius.Services.Loyverse.LoyverseClient>();
+builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncTracker>();
+builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncQueue>();
+builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncService>();
+builder.Services.AddHostedService<Mercurius.Services.Loyverse.LoyverseSyncBackgroundService>();
+
 // ============================================
 // AUTHORIZATION
 // ============================================

@@ -641,6 +641,30 @@ purchase orders, so refunds/receiving work offline from a cold start), applying 
 optimistically to the local views, and deploy: this adds two migrations' worth of schema
 (`AddOfflineSupport`: `Products.DetailsVersion`, `IdempotencyRecords`) plus the earlier unreleased ones.
 
+### Loyverse sync (Settings → Loyverse Sync, `/loyverse-sync`)
+
+Brings a Loyverse shop into Mercurius through Loyverse's REST API (`https://api.loyverse.com/v1.0`, a personal
+access token; read-only, nothing is ever written to Loyverse). Permission `CONFIG_LOYVERSE_SYNC`. **Online only**
+(admin/settings, and it needs Loyverse's servers), so it's under `/api/admin/` which the offline worker never saves.
+
+- `LoyverseApiController` (`api/admin/loyverse`: settings, token PUT/DELETE, test, sync, status), the work in
+  `Services/Loyverse/` (`LoyverseClient` = HTTP + paging + 429 retry; `LoyverseSyncService`; `LoyverseSyncBackgroundService`
+  runs a queued job like the CSV import, progress in `LoyverseSyncTracker`, polled by the page).
+- The token lives in `IntegrationSettings` (per tenant + provider), encrypted with the data-protection keys; it is never
+  sent back to the browser. `Loyverse:BaseUrl` (config) points elsewhere, `Loyverse:PauseMilliseconds`/`RetryDelaySeconds`
+  tune throttling; the E2E suite uses `FakeLoyverseServer` through these.
+- **Re-runnable.** Product = Loyverse *variant*; its id is kept as `Product.SyncId`, so a re-run updates name, SKU,
+  barcode, category (created by name if new), cost, price and low-stock level. Items deleted in Loyverse come over
+  inactive. **Stock** is set to Loyverse's count by recording an `Adjustment` with reason "Migration from Loyverse"
+  (or "... (decrease)" when Loyverse is lower, e.g. negative stock), only for items whose stock Loyverse tracks and only
+  when it differs. **Sales** are history: one `Invoice` per receipt (`LV-<receipt number>`, SyncId derived from the
+  number so it is created once, `SourceChannel = "Loyverse"`), lines keep Loyverse's price/cost and a discounted line
+  keeps what was charged in `CustomTotalPrice`. They never change stock (Loyverse's count already includes them) and a
+  sale of an unknown product is skipped and counted. Loyverse only serves the last 31 days of receipts without its paid
+  "Unlimited sales history" plan; the page says so. Refunds and cancelled receipts are not imported yet.
+- Verified against the real account: sales (gross, discounts, net, cost, gross profit), stock units and stock cost value
+  all equal Loyverse's. Tests: `LoyverseSyncTests` (fake Loyverse). Migration `AddIntegrationSettings` (both providers).
+
 ### Receiving stock (`StockReceiving`, Shipments → Receive Shipment)
 
 Stock goes **up** through: a shipment recorded as **Received** (this), a manual batch

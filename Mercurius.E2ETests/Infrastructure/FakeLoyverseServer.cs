@@ -1,0 +1,116 @@
+using System.Net;
+using System.Text;
+
+namespace Mercurius.E2ETests.Infrastructure;
+
+/// <summary>
+/// A tiny stand-in for the Loyverse REST API (api.loyverse.com/v1.0), so the Loyverse sync can be
+/// tested end to end without a real Loyverse account. It accepts one token and serves a small shop:
+/// two categories, three items (one deleted in Loyverse, one whose stock isn't tracked), stock
+/// levels, a POS device and two sales (one with a line discount). The app is pointed here with the
+/// Loyverse__BaseUrl setting.
+/// </summary>
+public sealed class FakeLoyverseServer : IDisposable
+{
+    public const string Token = "e2e-loyverse-token-123";
+    public const string AspirinVariant = "11111111-1111-1111-1111-111111111111";
+    public const string CoughVariant = "22222222-2222-2222-2222-222222222222";
+    public const string OldVariant = "33333333-3333-3333-3333-333333333333";
+
+    private readonly HttpListener _listener = new();
+    private readonly CancellationTokenSource _stop = new();
+    public string BaseUrl { get; }
+
+    public FakeLoyverseServer()
+    {
+        var port = FreePort();
+        BaseUrl = $"http://localhost:{port}/v1.0";
+        _listener.Prefixes.Add($"http://localhost:{port}/");
+        _listener.Start();
+        _ = Task.Run(Loop);
+    }
+
+    private static int FreePort()
+    {
+        var l = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        var port = ((IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
+    }
+
+    private async Task Loop()
+    {
+        while (!_stop.IsCancellationRequested)
+        {
+            HttpListenerContext ctx;
+            try { ctx = await _listener.GetContextAsync(); }
+            catch { return; }
+            _ = Task.Run(() => Handle(ctx));
+        }
+    }
+
+    private static void Handle(HttpListenerContext ctx)
+    {
+        string body;
+        var status = 200;
+        if (ctx.Request.Headers["Authorization"] != "Bearer " + Token)
+        {
+            status = 401;
+            body = "{\"errors\":[{\"code\":\"UNAUTHORIZED\"}]}";
+        }
+        else
+        {
+            var path = ctx.Request.Url!.AbsolutePath.Replace("/v1.0/", "").Trim('/');
+            body = path switch
+            {
+                "merchant" => "{\"id\":\"m1\",\"business_name\":\"E2E Pharmacy\",\"currency\":{\"code\":\"PHP\"}}",
+                "categories" => "{\"categories\":[{\"id\":\"c1\",\"name\":\"Loy Pain Relief\"},{\"id\":\"c2\",\"name\":\"Loy Cough\"}],\"cursor\":null}",
+                "items" => Items,
+                "inventory" => $"{{\"inventory_levels\":[{{\"variant_id\":\"{AspirinVariant}\",\"store_id\":\"s1\",\"in_stock\":40}},{{\"variant_id\":\"{OldVariant}\",\"store_id\":\"s1\",\"in_stock\":0}}],\"cursor\":null}}",
+                "pos_devices" => "{\"pos_devices\":[{\"id\":\"d1\",\"name\":\"Front counter\"}],\"cursor\":null}",
+                "receipts" => Receipts,
+                _ => "{\"errors\":[{\"code\":\"NOT_FOUND\"}]}"
+            };
+            if (body.Contains("NOT_FOUND")) status = 404;
+        }
+        var bytes = Encoding.UTF8.GetBytes(body);
+        ctx.Response.StatusCode = status;
+        ctx.Response.ContentType = "application/json";
+        ctx.Response.OutputStream.Write(bytes);
+        ctx.Response.Close();
+    }
+
+    private static string Items => $$"""
+        {"items":[
+          {"id":"i1","item_name":"Loy Aspirin 500mg","description":"Pain","track_stock":true,"category_id":"c1","deleted_at":null,
+           "variants":[{"variant_id":"{{AspirinVariant}}","sku":"LOY-ASP","barcode":"4800001","cost":2.5,"default_price":5,
+             "stores":[{"store_id":"s1","price":5,"low_stock":10}],"deleted_at":null}]},
+          {"id":"i2","item_name":"Loy Cough Syrup","description":null,"track_stock":false,"category_id":"c2","deleted_at":null,
+           "variants":[{"variant_id":"{{CoughVariant}}","sku":"LOY-COUGH","barcode":null,"cost":40,"default_price":65,
+             "stores":[{"store_id":"s1","price":65,"low_stock":0}],"deleted_at":null}]},
+          {"id":"i3","item_name":"Loy Old Item","description":null,"track_stock":true,"category_id":"c1","deleted_at":"2026-01-01T00:00:00.000Z",
+           "variants":[{"variant_id":"{{OldVariant}}","sku":"LOY-OLD","barcode":null,"cost":1,"default_price":2,
+             "stores":[{"store_id":"s1","price":2,"low_stock":0}],"deleted_at":"2026-01-01T00:00:00.000Z"}]}
+        ],"cursor":null}
+        """;
+
+    private static string Receipts => $$"""
+        {"receipts":[
+          {"receipt_number":"9-1001","receipt_type":"SALE","receipt_date":"2026-12-01T09:30:00.000Z","cancelled_at":null,"total_money":10,
+           "note":null,"pos_device_id":"d1",
+           "line_items":[{"id":"aaaaaaaa-0000-0000-0000-000000000001","variant_id":"{{AspirinVariant}}","item_name":"Loy Aspirin 500mg","quantity":2,"price":5,"cost":2.5,"total_money":10}],
+           "payments":[{"name":"Cash","type":"CASH","money_amount":10}]},
+          {"receipt_number":"9-1002","receipt_type":"SALE","receipt_date":"2026-12-02T10:00:00.000Z","cancelled_at":null,"total_money":58.5,
+           "note":"discounted","pos_device_id":"d1",
+           "line_items":[{"id":"aaaaaaaa-0000-0000-0000-000000000002","variant_id":"{{CoughVariant}}","item_name":"Loy Cough Syrup","quantity":1,"price":65,"cost":40,"total_money":58.5}],
+           "payments":[{"name":"GCASH","type":"OTHER","money_amount":58.5}]}
+        ],"cursor":null}
+        """;
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        try { _listener.Stop(); } catch { /* already stopped */ }
+    }
+}

@@ -19,6 +19,9 @@ public class TestServerFixture : IAsyncLifetime
     public const string AdminEmail = "admin@mercurius.com";
     public const string AdminPassword = "Admin@123";
 
+    /// <summary>Stands in for Loyverse so the sync can be tested; the app is pointed at it below.</summary>
+    public FakeLoyverseServer FakeLoyverse { get; } = new();
+
     private Process? _process;
     private string _dbName = "";
     private string _mercuriusDir = "";
@@ -53,6 +56,8 @@ public class TestServerFixture : IAsyncLifetime
         };
         psi.Environment["MERCURIUS_DB"] = _dbName;
         psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+        psi.Environment["Loyverse__BaseUrl"] = FakeLoyverse.BaseUrl;
+        psi.Environment["Loyverse__PauseMilliseconds"] = "0";
 
         _process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start Mercurius process.");
 
@@ -134,6 +139,7 @@ public class TestServerFixture : IAsyncLifetime
 
     public async Task DisposeAsync()
     {
+        FakeLoyverse.Dispose();
         await StopAsync();
 
         foreach (var pattern in new[] { $"{_dbName}.sqlite", $"{_dbName}.sqlite-shm", $"{_dbName}.sqlite-wal" })
