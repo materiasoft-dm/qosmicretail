@@ -1,0 +1,25 @@
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject Mercurius.Client.Services.NavigationHistory History
+@* Back to where the user came from in the app, or to Fallback (the page's parent) when the page was opened
+   directly. Put it at the top of any page that isn't in the sidebar (details, editors, settings pages). *@
+<MudButton Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.ArrowBack" Class="back-button mb-2 px-1"
+           OnClick="GoBackAsync" data-testid="back-button">@Label</MudButton>
+
+@code {
+    /// <summary>Where Back goes when there is no earlier page in this session, e.g. "invoices".</summary>
+    [Parameter, EditorRequired] public string Fallback { get; set; } = "/";
+    [Parameter] public string Label { get; set; } = "Back";
+
+    private async Task GoBackAsync()
+    {
+        if (History.CanGoBack)
+        {
+            await JS.InvokeVoidAsync("history.back");
+        }
+        else
+        {
+            Nav.NavigateTo(Fallback);
+        }
+    }
+}

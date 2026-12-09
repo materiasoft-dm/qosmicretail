@@ -7,6 +7,8 @@
 
 <PageTitle>Invoice @Id</PageTitle>
 
+<BackButton Fallback="invoices" />
+
 @if (_invoice is null)
 {
     <MudText><em>Loading...</em></MudText>

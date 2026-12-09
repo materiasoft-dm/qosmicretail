@@ -60,6 +60,10 @@ public class RefundReasonInlineTests : BlazorTestBase
         await Assertions.Expect(dialog).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync(reasonName,
             new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+
+        // Back from the invoice returns to the Invoices list it was opened from.
+        await Page.GetByTestId("back-button").ClickAsync();
+        await Page.WaitForURLAsync(new System.Text.RegularExpressions.Regex(@"/invoices$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
         await AssertNoBlazorErrorAsync();
     }
 }

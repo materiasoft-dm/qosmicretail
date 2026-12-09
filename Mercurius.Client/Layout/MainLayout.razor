@@ -5,6 +5,8 @@
 @inject Mercurius.Client.Services.SyncService Sync
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@* Constructed here so it starts recording from the first page (BackButton reads it). *@
+@inject Mercurius.Client.Services.NavigationHistory NavHistory
 @implements IDisposable
 
 <MudThemeProvider Theme="MercuriusMudTheme.Theme" />

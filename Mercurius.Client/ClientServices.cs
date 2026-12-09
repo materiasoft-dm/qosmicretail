@@ -34,6 +34,7 @@ namespace Mercurius.Client
             services.AddCascadingAuthenticationState();
 
             services.AddScoped<CurrentUserState>();
+            services.AddScoped<NavigationHistory>();
             services.AddScoped<ProductsApiClient>();
             services.AddScoped<CustomersApiClient>();
             services.AddScoped<SuppliersApiClient>();

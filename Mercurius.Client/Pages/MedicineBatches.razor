@@ -5,6 +5,8 @@
 
 <PageTitle>Medicine Batches</PageTitle>
 
+<BackButton Fallback="@($"products/{ProductId}")" />
+
 <div class="d-flex justify-content-between align-items-center mb-4">
     <MudText Typo="Typo.h4">Batches — @(_result?.ProductName ?? "...")</MudText>
     <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _showCreate = true)">
