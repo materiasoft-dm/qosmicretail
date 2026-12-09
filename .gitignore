@@ -62,3 +62,6 @@ npm-debug.log*
 **/.nuget/
 # graphify knowledge graph output (regenerate with /graphify)
 graphify-out/
+
+# Local-only secrets (API tokens for one-off tools). Never commit.
+.secrets/
