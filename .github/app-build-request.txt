@@ -1,3 +1,4 @@
 Request a build of the Mercurius app (.github/workflows/app-build.yml). Changing this file on master starts one.
 1
 2
+3

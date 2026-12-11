@@ -11,6 +11,9 @@
         <TargetFrameworks>net10.0-android</TargetFrameworks>
         <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('osx'))">$(TargetFrameworks);net10.0-ios</TargetFrameworks>
         <TargetFrameworks Condition="$([MSBuild]::IsOSPlatform('windows'))">$(TargetFrameworks);net10.0-windows10.0.19041.0</TargetFrameworks>
+        <!-- The build workflow builds one platform per runner: -p:AppTarget=net10.0-windows10.0.19041.0
+             (a global TargetFrameworks would also be forced onto the referenced net10.0 libraries). -->
+        <TargetFrameworks Condition="'$(AppTarget)' != ''">$(AppTarget)</TargetFrameworks>
 
         <OutputType>Exe</OutputType>
         <RootNamespace>Mercurius.App</RootNamespace>
