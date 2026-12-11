@@ -4,7 +4,11 @@
              xmlns:core="clr-namespace:Mercurius.App.Core;assembly=Mercurius.App.Core"
              xmlns:web="clr-namespace:Microsoft.AspNetCore.Components.Web;assembly=Microsoft.AspNetCore.Components.Web"
              x:Class="Mercurius.App.MainPage"
-             BackgroundColor="#F9F9F8">
+             BackgroundColor="#F9F9F8"
+             SafeAreaEdges="Container">
+
+    <!-- SafeAreaEdges: keep the page clear of the phone's status and navigation bars (Android 15+ draws apps
+         edge to edge, which put the top bar under the clock). -->
 
     <!-- The whole app: the web's pages (Mercurius.UI) under the app's router (AppRoutes). -->
     <BlazorWebView x:Name="blazorWebView" HostPage="wwwroot/index.html">

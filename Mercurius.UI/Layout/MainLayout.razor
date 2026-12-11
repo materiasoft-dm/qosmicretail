@@ -161,7 +161,20 @@
 
     protected override async Task OnInitializedAsync()
     {
-        Profile ??= await ProfileSource.GetAsync();
+        // Signed out: the page is about to send them to sign in (RedirectToLogin); asking for the
+        // profile would only add a 401. (The web never gets here signed out: the server redirects first.)
+        var user = AuthState != null ? (await AuthState).User : null;
+        if (user?.Identity?.IsAuthenticated != true) return;
+        try
+        {
+            Profile ??= await ProfileSource.GetAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            // Offline and never saved on this device (the app's first start without a connection):
+            // the shell shows without tenant and branch names rather than failing.
+            Profile = new Mercurius.Shared.Account.CurrentUserDto();
+        }
         CurrentUser.Set(Profile);
     }
 
