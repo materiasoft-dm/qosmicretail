@@ -13,11 +13,16 @@ namespace Mercurius.Client.Services
         }
 
         // sortBy: number | date | due | status | paid (see InvoicesApiController.Get).
+        // from/to are this device's calendar days (inclusive); its UTC offset goes along so the
+        // server can turn them into UTC bounds.
         public async Task<InvoiceListResultDto> GetAsync(string? search, int page, int pageSize,
-            string? sortBy = null, bool desc = true, CancellationToken ct = default)
+            string? sortBy = null, bool desc = true, DateTime? from = null, DateTime? to = null, CancellationToken ct = default)
         {
             var url = $"api/invoice-list?search={Uri.EscapeDataString(search ?? string.Empty)}&page={page}&pageSize={pageSize}"
                 + $"&sortBy={Uri.EscapeDataString(sortBy ?? string.Empty)}&desc={(desc ? "true" : "false")}";
+            if (from.HasValue) url += $"&from={from.Value:yyyy-MM-dd}";
+            if (to.HasValue) url += $"&to={to.Value:yyyy-MM-dd}";
+            if (from.HasValue || to.HasValue) url += $"&utcOffsetMinutes={(int)DateTimeOffset.Now.Offset.TotalMinutes}";
             var result = await _http.GetFromJsonAsync<InvoiceListResultDto>(url, ct);
             return result ?? new InvoiceListResultDto();
         }

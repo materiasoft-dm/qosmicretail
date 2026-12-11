@@ -78,8 +78,9 @@ public class LoyverseSyncTests : BlazorTestBase
         await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("Migration from Loyverse",
             new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
 
-        // The sales are on the Invoices list, with the discounted line at what the customer paid.
-        await GotoAppAsync("invoices");
+        // The sales are on the Invoices list (opened on their dates; it shows today by default),
+        // with the discounted line at what the customer paid.
+        await GotoAppAsync("invoices?from=2026-11-25&to=2026-12-05");
         await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("LV-9-1002",
             new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
 
