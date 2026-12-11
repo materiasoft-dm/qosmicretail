@@ -25,6 +25,8 @@ namespace Mercurius.Shared.Loyverse
         /// <summary>Match each product's stock to Loyverse's count; what new sales don't explain is recorded as an adjustment.</summary>
         public bool UpdateStock { get; set; } = true;
         public bool ImportSales { get; set; } = true;
+        /// <summary>The browser's UTC offset, so times written into adjustment notes read in the shop's time.</summary>
+        public int? UtcOffsetMinutes { get; set; }
     }
 
     public class LoyverseSyncStatusDto

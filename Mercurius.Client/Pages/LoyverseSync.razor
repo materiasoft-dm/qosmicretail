@@ -258,7 +258,7 @@ else
     private async Task StartAsync()
     {
         _syncError = null;
-        var error = await Api.StartAsync(new StartLoyverseSyncRequest { UpdateStock = _updateStock, ImportSales = _importSales });
+        var error = await Api.StartAsync(new StartLoyverseSyncRequest { UpdateStock = _updateStock, ImportSales = _importSales, UtcOffsetMinutes = (int)DateTimeOffset.Now.Offset.TotalMinutes });
         if (error != null) { _syncError = error; return; }
         _status = await Api.GetStatusAsync();
         _ = PollAsync();

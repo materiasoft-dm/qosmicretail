@@ -155,6 +155,17 @@ public class LoyverseSyncTests : BlazorTestBase
             new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(adjustments).Not.ToContainTextAsync("Loyverse stock sync (decrease)");
         await Assertions.Expect(adjustments).Not.ToContainTextAsync("Migration from Loyverse (decrease)");
+
+        // The note says when Loyverse's count changed, what most likely changed it, and who ran the sync;
+        // opening the adjustment shows all of it.
+        await Page.GetByText("Loyverse stock sync").First.ClickAsync();
+        var details = Page.GetByTestId("adjustment-details");
+        await Assertions.Expect(details).ToContainTextAsync("+10", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(details).ToContainTextAsync("Loyverse's count changed 5 Dec 2026");
+        await Assertions.Expect(details).ToContainTextAsync("not by a sale or refund");
+        await Assertions.Expect(details).ToContainTextAsync("inventory change in Loyverse");
+        await Assertions.Expect(details).ToContainTextAsync("Synced by");
+        await Assertions.Expect(details).ToContainTextAsync("ran the Loyverse sync");
         await AssertNoBlazorErrorAsync();
 
         // ---- Refunds and cancellations. Loyverse (stock 47): 2 of sale 9-1003 refunded (+2), 1 of the old

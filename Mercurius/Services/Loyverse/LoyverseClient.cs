@@ -158,6 +158,8 @@ namespace Mercurius.Services.Loyverse
         public bool TrackStock { get; set; }
         public string? CategoryId { get; set; }
         public DateTime? DeletedAt { get; set; }
+        // Bumped whenever the item is saved in Loyverse (its edit screen), not by sales or inventory documents.
+        public DateTime? UpdatedAt { get; set; }
         public List<LvVariant> Variants { get; set; } = new();
     }
 
@@ -176,7 +178,13 @@ namespace Mercurius.Services.Loyverse
     }
 
     public sealed class LvVariantStore { public decimal? Price { get; set; } public decimal? LowStock { get; set; } }
-    public sealed class LvStock { public Guid VariantId { get; set; } public decimal? InStock { get; set; } }
+    public sealed class LvStock
+    {
+        public Guid VariantId { get; set; }
+        public decimal? InStock { get; set; }
+        // When this store's count last changed in Loyverse. Loyverse's API doesn't say who changed it, or how.
+        public DateTime? UpdatedAt { get; set; }
+    }
 
     public sealed class LvReceipt
     {

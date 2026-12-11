@@ -158,7 +158,12 @@
         margin-top: 6px;
     }
 
+    /* Two lines at most; the full note is in the details. */
     .adj-wrap ::deep .adj-card-note {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
         margin-top: 6px;
         font-size: 0.8rem;
         color: var(--mud-palette-text-secondary);

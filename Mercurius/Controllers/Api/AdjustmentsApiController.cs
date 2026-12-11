@@ -71,6 +71,13 @@ namespace Mercurius.Controllers.Api
                 ? new Dictionary<int, int>()
                 : _unitOfWork.Query<InvoiceItemRefund>().Where(r => refundIds.Contains(r.Id)).ToDictionary(r => r.Id, r => r.InvoiceId);
 
+            var userIds = pageItems.Select(a => a.CreatedBy.ToString()).Distinct().ToList();
+            var userLookup = _unitOfWork.Query<Mercurius.Repo.IdentityModel.MercuriusUser>().Where(u => userIds.Contains(u.Id))
+                .Select(u => new { u.Id, u.FirstName, u.LastName, u.Email }).ToList()
+                .ToDictionary(u => u.Id, u => ($"{u.FirstName} {u.LastName}".Trim() is { Length: > 0 } n) ? n : u.Email);
+            var locationIds = pageItems.Select(a => a.LocationId).Distinct().ToList();
+            var locationLookup = _unitOfWork.Query<Location>().Where(l => locationIds.Contains(l.Id)).ToDictionary(l => l.Id, l => l.Name);
+
             var items = pageItems.Select(a =>
             {
                 reasonLookup.TryGetValue(a.ReasonId, out var reason);
@@ -85,7 +92,12 @@ namespace Mercurius.Controllers.Api
                     IsInbound = reason?.IsInbound ?? false,
                     Quantity = a.Quantity,
                     Note = string.IsNullOrWhiteSpace(a.Note) ? null : a.Note,
-                    InvoiceId = a.InvoiceItemRefundId.HasValue && invoiceIdLookup.TryGetValue(a.InvoiceItemRefundId.Value, out var invId) ? invId : null
+                    InvoiceId = a.InvoiceItemRefundId.HasValue && invoiceIdLookup.TryGetValue(a.InvoiceItemRefundId.Value, out var invId) ? invId : null,
+                    ProductId = a.ProductId,
+                    ReasonDescription = string.IsNullOrWhiteSpace(reason?.Description) ? null : reason.Description,
+                    RecordedAt = a.CreatedDate,
+                    RecordedBy = userLookup.GetValueOrDefault(a.CreatedBy.ToString()),
+                    BranchName = locationLookup.GetValueOrDefault(a.LocationId)
                 };
             }).ToList();
 

@@ -143,7 +143,7 @@ public sealed class FakeLoyverseServer : IDisposable
                 "merchant" => "{\"id\":\"m1\",\"business_name\":\"E2E Pharmacy\",\"currency\":{\"code\":\"PHP\"}}",
                 "categories" => "{\"categories\":[{\"id\":\"c1\",\"name\":\"Loy Pain Relief\"},{\"id\":\"c2\",\"name\":\"Loy Cough\"}],\"cursor\":null}",
                 "items" => Items,
-                "inventory" => $"{{\"inventory_levels\":[{{\"variant_id\":\"{AspirinVariant}\",\"store_id\":\"s1\",\"in_stock\":{AspirinStock}}},{{\"variant_id\":\"{OldVariant}\",\"store_id\":\"s1\",\"in_stock\":0}}],\"cursor\":null}}",
+                "inventory" => $"{{\"inventory_levels\":[{{\"variant_id\":\"{AspirinVariant}\",\"store_id\":\"s1\",\"in_stock\":{AspirinStock},\"updated_at\":\"2026-12-05T03:15:00.000Z\"}},{{\"variant_id\":\"{OldVariant}\",\"store_id\":\"s1\",\"in_stock\":0}}],\"cursor\":null}}",
                 "pos_devices" => "{\"pos_devices\":[{\"id\":\"d1\",\"name\":\"Front counter\"}],\"cursor\":null}",
                 "receipts" => Receipts,
                 _ => "{\"errors\":[{\"code\":\"NOT_FOUND\"}]}"

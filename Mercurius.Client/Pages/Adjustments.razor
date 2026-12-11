@@ -34,7 +34,8 @@
 <div class="adj-wrap">
 <MudPaper Class="pa-2 adj-paper" Elevation="2">
     <MudTable T="AdjustmentListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
-              Breakpoint="Breakpoint.Xs" Class="adj-table">
+              Breakpoint="Breakpoint.Xs" Class="adj-table" RowStyle="cursor:pointer;"
+              OnRowClick="@((TableRowClickEventArgs<AdjustmentListItemDto> e) => OpenDetailsAsync(e.Item))">
         <HeaderContent>
             <MudTh><MudTableSortLabel T="AdjustmentListItemDto" SortLabel="date" InitialDirection="SortDirection.Descending" SortDirectionChanged="OnHeaderSort">Date</MudTableSortLabel></MudTh>
             <MudTh>Product</MudTh>
@@ -63,7 +64,7 @@
             <MudTd DataLabel="Refund" Class="adj-col">
                 @if (context.InvoiceId.HasValue)
                 {
-                    <MudLink Href="@($"invoices/{context.InvoiceId}")">Invoice #@context.InvoiceId</MudLink>
+                    <span @onclick:stopPropagation="true"><MudLink Href="@($"invoices/{context.InvoiceId}")">Invoice #@context.InvoiceId</MudLink></span>
                 }
             </MudTd>
             @* Phones: the whole adjustment as one card (the cells above are hidden there). *@
@@ -91,9 +92,11 @@
                         }
                         @if (context.InvoiceId.HasValue)
                         {
-                            <MudLink Href="@($"invoices/{context.InvoiceId}")" Class="adj-card-refund" Typo="Typo.body2">
-                                <MudIcon Icon="@Icons.Material.Filled.Receipt" Size="Size.Small" /> Refund of invoice #@context.InvoiceId
-                            </MudLink>
+                            <span @onclick:stopPropagation="true">
+                                <MudLink Href="@($"invoices/{context.InvoiceId}")" Class="adj-card-refund" Typo="Typo.body2">
+                                    <MudIcon Icon="@Icons.Material.Filled.Receipt" Size="Size.Small" /> Refund of invoice #@context.InvoiceId
+                                </MudLink>
+                            </span>
                         }
                     </div>
                     <div class="adj-card-qty @(context.IsInbound ? "adj-in" : "adj-out")" aria-label="@(context.IsInbound ? "Added" : "Removed") @context.Quantity.ToString("0.##")">
@@ -198,6 +201,14 @@
             : local.Year == today.Year ? local.ToString("d MMM")
             : local.ToString("d MMM yyyy");
         return $"{day} {local:HH:mm}";
+    }
+
+    private async Task OpenDetailsAsync(AdjustmentListItemDto? item)
+    {
+        if (item == null) return;
+        await DialogService.ShowAsync<AdjustmentDetailsDialog>("Stock adjustment",
+            new DialogParameters<AdjustmentDetailsDialog> { { d => d.Item, item } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true, CloseOnEscapeKey = true });
     }
 
     private async Task OpenCreateAsync()

@@ -13,6 +13,13 @@ namespace Mercurius.Shared.Adjustments
         public string? Note { get; set; }
         // Set when the adjustment restocked a refund — the refunded invoice.
         public int? InvoiceId { get; set; }
+
+        // Shown when an adjustment is opened.
+        public int ProductId { get; set; }
+        public string? ReasonDescription { get; set; }
+        public DateTime RecordedAt { get; set; }
+        public string? RecordedBy { get; set; }
+        public string? BranchName { get; set; }
     }
 
     public class AdjustmentReasonOptionDto

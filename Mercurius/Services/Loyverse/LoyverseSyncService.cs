@@ -3,10 +3,12 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Channels;
 using Mercurius.Common.Constants;
+using Mercurius.Repo.IdentityModel;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Shared.Loyverse;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 
 namespace Mercurius.Services.Loyverse
 {
@@ -17,6 +19,8 @@ namespace Mercurius.Services.Loyverse
         public int LocationId { get; set; }
         public bool UpdateStock { get; set; } = true;
         public bool ImportSales { get; set; } = true;
+        // The UTC offset of whoever started the sync; times in adjustment notes are written in it.
+        public int UtcOffsetMinutes { get; set; }
     }
 
     /// <summary>Progress of the sync, per tenant, kept in memory (a sync lives within one app run).</summary>
@@ -242,6 +246,7 @@ namespace Mercurius.Services.Loyverse
             var stock = new Dictionary<Guid, decimal>();
             foreach (var row in inventory) stock[row.VariantId] = stock.GetValueOrDefault(row.VariantId) + (row.InStock ?? 0);
             var products = BuildProducts(items, categoryNames, stock);
+            var stockHistory = StockChanges(items, inventory);
 
             _tracker.Step(t, "Saving products", $"0 of {products.Count:N0}", products.Count);
             foreach (var batch in products.Chunk(250))
@@ -323,7 +328,7 @@ namespace Mercurius.Services.Loyverse
                 _tracker.Step(t, "Matching stock to Loyverse", $"0 of {withStock.Count:N0} tracked products", withStock.Count);
                 foreach (var batch in withStock.Chunk(250))
                 {
-                    await ReconcileStockAsync(job, batch, firstStockSync, ct);
+                    await ReconcileStockAsync(job, batch, firstStockSync, stockHistory, ct);
                     _tracker.Update(t, s => { s.Processed += batch.Length; s.Detail = $"{s.Processed:N0} of {s.Total:N0} tracked products · {s.StockAdjusted:N0} adjusted"; });
                 }
                 _tracker.Log(t, _tracker.Get(t).StockAdjusted == 0
@@ -507,12 +512,14 @@ namespace Mercurius.Services.Loyverse
 
         // Brings each product to Loyverse's count, after this run's sales have already taken their share,
         // with an adjustment that says why. What is left is what Loyverse changed outside of sales.
-        private async Task ReconcileStockAsync(LoyverseSyncJob job, ProductRow[] batch, bool firstStockSync, CancellationToken ct)
+        private async Task ReconcileStockAsync(LoyverseSyncJob job, ProductRow[] batch, bool firstStockSync,
+            Dictionary<Guid, StockChange> history, CancellationToken ct)
         {
             var (scope, uow) = Open(job.TenantId);
             using (scope)
             {
                 var now = DateTime.UtcNow;
+                var syncedBy = await SyncedByAsync(uow, job.UserId, ct);
                 var ids = batch.Select(p => p.ExternalId).ToList();
                 var products = uow.Query<Product>().Where(p => ids.Contains(p.SyncId)).ToList().ToDictionary(p => p.SyncId);
                 AdjustmentReason? inReason = null, outReason = null;
@@ -535,7 +542,8 @@ namespace Mercurius.Services.Loyverse
                         CreatedBy = job.UserId,
                         CreatedDate = now,
                         ProductId = product.Id,
-                        Note = $"Stock was {product.CurrentStock:0.##}, Loyverse has {target:0.##}.",
+                        Note = StockNote(product.CurrentStock, target, firstStockSync, job.ImportSales,
+                            history.GetValueOrDefault(row.ExternalId), syncedBy, now, job.UtcOffsetMinutes),
                         LocationId = job.LocationId,
                         IsActive = true,
                         Filenames = ""
@@ -547,6 +555,57 @@ namespace Mercurius.Services.Loyverse
                 await uow.SaveChangesAsync(ct);
                 _tracker.Update(job.TenantId, s => s.StockAdjusted += adjusted);
             }
+        }
+
+        // When Loyverse's count last changed for a variant (latest across stores) and when its item was last saved.
+        internal sealed record StockChange(DateTime? StockChangedUtc, DateTime? ItemEditedUtc);
+
+        internal static Dictionary<Guid, StockChange> StockChanges(List<LvItem> items, List<LvStock> inventory)
+        {
+            var changed = new Dictionary<Guid, DateTime>();
+            foreach (var row in inventory)
+                if (row.UpdatedAt is DateTime at && (!changed.TryGetValue(row.VariantId, out var seen) || at > seen))
+                    changed[row.VariantId] = at;
+            var result = new Dictionary<Guid, StockChange>();
+            foreach (var item in items)
+                foreach (var v in item.Variants)
+                    result[v.VariantId] = new StockChange(changed.TryGetValue(v.VariantId, out var at) ? at : null, item.UpdatedAt);
+            return result;
+        }
+
+        // Loyverse saves the item and its count within a moment of each other when "In stock" is edited on the item.
+        private static readonly TimeSpan SameEdit = TimeSpan.FromMinutes(2);
+
+        // The adjustment's note: the counts, when and how Loyverse's count changed (as far as its API tells),
+        // and who ran the sync here. Loyverse's API has no stock history and doesn't say who changed a count.
+        internal static string StockNote(decimal was, decimal target, bool firstStockSync, bool salesImported,
+            StockChange? change, string? syncedBy, DateTime syncedUtc, int utcOffsetMinutes)
+        {
+            var parts = new List<string> { $"Stock was {was:0.##}, Loyverse has {target:0.##}." };
+            if (!firstStockSync && change?.StockChangedUtc is DateTime changedUtc)
+            {
+                var how = change.ItemEditedUtc is DateTime edited && (edited - changedUtc).Duration() <= SameEdit
+                    ? "the item was edited at the same time, so its stock count was most likely changed on the item screen"
+                    : "the item itself wasn't edited, so it was most likely an inventory change in Loyverse (stock count, received stock, or a stock adjustment)";
+                parts.Add($"Loyverse's count changed {Stamp(changedUtc, utcOffsetMinutes)}"
+                    + (salesImported ? ", not by a sale or refund: " : ": ") + how + ".");
+            }
+            parts.Add($"Synced{(string.IsNullOrWhiteSpace(syncedBy) ? "" : " by " + syncedBy)} {Stamp(syncedUtc, utcOffsetMinutes)}.");
+            return string.Join(" ", parts);
+        }
+
+        private static string Stamp(DateTime utc, int utcOffsetMinutes) =>
+            DateTime.SpecifyKind(utc, DateTimeKind.Utc).AddMinutes(utcOffsetMinutes)
+                .ToString("d MMM yyyy h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+
+        private static async Task<string?> SyncedByAsync(IUnitOfWork uow, Guid userId, CancellationToken ct)
+        {
+            var id = userId.ToString();
+            var user = await uow.Query<MercuriusUser>().Where(u => u.Id == id)
+                .Select(u => new { u.FirstName, u.LastName, u.Email }).FirstOrDefaultAsync(ct);
+            if (user == null) return null;
+            var name = $"{user.FirstName} {user.LastName}".Trim();
+            return name.Length > 0 ? name : user.Email;
         }
 
         private static async Task<AdjustmentReason> GetOrCreateReasonAsync(IUnitOfWork uow, bool inbound, bool firstStockSync, CancellationToken ct)

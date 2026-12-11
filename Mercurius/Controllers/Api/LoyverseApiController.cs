@@ -116,7 +116,9 @@ namespace Mercurius.Controllers.Api
                 UserId = UserId,
                 LocationId = await CurrentLocation.GetIdAsync(_unitOfWork, User),
                 UpdateStock = request.UpdateStock,
-                ImportSales = request.ImportSales
+                ImportSales = request.ImportSales,
+                UtcOffsetMinutes = Math.Clamp(request.UtcOffsetMinutes
+                    ?? (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).TotalMinutes, -14 * 60, 14 * 60)
             }, ct);
             return Accepted();
         }

@@ -1,0 +1,75 @@
+@* One stock adjustment, opened from the Adjustments list (a card on phones, a row elsewhere).
+   Everything comes from the list row already loaded, so it opens offline too. *@
+<MudDialog>
+    <DialogContent>
+        <div class="adj-detail" data-testid="adjustment-details">
+            <div class="adj-detail-head">
+                <div class="adj-detail-product">
+                    <MudLink Href="@($"products/{Item.ProductId}")" Class="adj-detail-name" Typo="Typo.subtitle1">@Item.ProductName</MudLink>
+                    @if (!string.IsNullOrEmpty(Item.ProductCode))
+                    {
+                        <div class="adj-detail-sub">SKU @Item.ProductCode</div>
+                    }
+                </div>
+                <div class="adj-detail-qty @(Item.IsInbound ? "adj-in" : "adj-out")">
+                    @(Item.IsInbound ? "+" : "−")@Item.Quantity.ToString("0.##")
+                    <span>@(Item.IsInbound ? "added" : "removed")</span>
+                </div>
+            </div>
+
+            <dl class="adj-detail-list">
+                <dt>Reason</dt>
+                <dd>
+                    <span class="adj-detail-chip @(IsLoyverse ? "loyverse" : "manual")">@Item.ReasonName</span>
+                    @if (!string.IsNullOrEmpty(Item.ReasonDescription))
+                    {
+                        <div class="adj-detail-sub">@Item.ReasonDescription</div>
+                    }
+                </dd>
+
+                <dt>Stock moved</dt>
+                <dd>@Full(Item.Date)</dd>
+
+                <dt>Recorded</dt>
+                <dd>
+                    @Full(Item.RecordedAt)
+                    <div class="adj-detail-sub">
+                        by @(Item.RecordedBy ?? "unknown user")@(IsLoyverse ? " (ran the Loyverse sync)" : "")
+                    </div>
+                </dd>
+
+                @if (!string.IsNullOrEmpty(Item.BranchName))
+                {
+                    <dt>Branch</dt>
+                    <dd>@Item.BranchName</dd>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(Item.Note))
+                {
+                    <dt>Note</dt>
+                    <dd class="adj-detail-note">@Item.Note</dd>
+                }
+
+                @if (Item.InvoiceId.HasValue)
+                {
+                    <dt>Refund</dt>
+                    <dd><MudLink Href="@($"invoices/{Item.InvoiceId}")">Invoice #@Item.InvoiceId</MudLink></dd>
+                }
+            </dl>
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="Close">Close</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public AdjustmentListItemDto Item { get; set; } = default!;
+
+    private bool IsLoyverse => Item.ReasonName.Contains("Loyverse", StringComparison.OrdinalIgnoreCase);
+
+    private static string Full(DateTime utc) => LocalTime.FromUtc(utc).ToString("ddd d MMM yyyy, h:mm tt");
+
+    private void Close() => MudDialog.Close();
+}
