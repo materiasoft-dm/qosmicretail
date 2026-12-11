@@ -7,7 +7,8 @@ namespace Mercurius.E2ETests.Infrastructure;
 /// A tiny stand-in for the Loyverse REST API (api.loyverse.com/v1.0), so the Loyverse sync can be
 /// tested end to end without a real Loyverse account. It accepts one token and serves a small shop:
 /// two categories, three items (one deleted in Loyverse, one whose stock isn't tracked), stock
-/// levels, a POS device and two sales (one with a line discount). The app is pointed here with the
+/// levels, a POS device and two sales (one with a line discount); a test can add
+/// sales, refunds and cancellations made "now". The app is pointed here with the
 /// Loyverse__BaseUrl setting.
 /// </summary>
 public sealed class FakeLoyverseServer : IDisposable
@@ -23,7 +24,7 @@ public sealed class FakeLoyverseServer : IDisposable
 
     /// <summary>Slows every answer down, so a test can watch the sync page while it is still running.</summary>
     public int ResponseDelayMs { get; set; }
-    private readonly List<string> _laterReceipts = new();
+    private readonly List<FakeReceipt> _laterReceipts = new();
     private readonly CancellationTokenSource _stop = new();
     public string BaseUrl { get; }
 
@@ -61,18 +62,61 @@ public sealed class FakeLoyverseServer : IDisposable
     /// </summary>
     public void SellAspirinNow(string receiptNumber, int quantity)
     {
-        var now = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
-        var total = quantity * 5;
         lock (_gate)
         {
             _aspirinStock -= quantity;
-            _laterReceipts.Add($$"""
-                {"receipt_number":"{{receiptNumber}}","receipt_type":"SALE","receipt_date":"{{now}}","created_at":"{{now}}","cancelled_at":null,"total_money":{{total}},
-                 "note":null,"pos_device_id":"d1",
-                 "line_items":[{"id":"{{Guid.NewGuid()}}","variant_id":"{{AspirinVariant}}","item_name":"Loy Aspirin 500mg","quantity":{{quantity}},"price":5,"cost":2.5,"total_money":{{total}}}],
-                 "payments":[{"name":"Cash","type":"CASH","money_amount":{{total}}}]}
-                """);
+            _laterReceipts.Add(new FakeReceipt(receiptNumber, "SALE", null, DateTime.UtcNow, quantity, Guid.NewGuid().ToString()));
         }
+    }
+
+    /// <summary>A refund of an Aspirin sale made "now", which (like Loyverse) puts the units back in stock.</summary>
+    public void RefundAspirinNow(string receiptNumber, string refundFor, int quantity)
+    {
+        lock (_gate)
+        {
+            _aspirinStock += quantity;
+            _laterReceipts.Add(new FakeReceipt(receiptNumber, "REFUND", refundFor, DateTime.UtcNow, quantity, Guid.NewGuid().ToString()));
+        }
+    }
+
+    /// <summary>
+    /// Cancels a receipt "now", as Loyverse Back Office does: a cancelled sale's units go back in stock and
+    /// a cancelled refund's come out again (Aspirin only; the cough syrup's stock isn't tracked).
+    /// </summary>
+    public void CancelReceipt(string receiptNumber)
+    {
+        lock (_gate)
+        {
+            var now = DateTime.UtcNow;
+            if (_cancelled.ContainsKey(receiptNumber)) return;
+            _cancelled[receiptNumber] = now;
+            var later = _laterReceipts.FirstOrDefault(r => r.Number == receiptNumber);
+            var (type, quantity, isAspirin) = later != null ? (later.Type, later.Quantity, true)
+                : receiptNumber == "9-1001" ? ("SALE", 2, true) : ("SALE", 1, false);
+            if (isAspirin) _aspirinStock += type == "SALE" ? quantity : -quantity;
+        }
+    }
+
+    private sealed record FakeReceipt(string Number, string Type, string? RefundFor, DateTime At, int Quantity, string LineId);
+    private readonly Dictionary<string, DateTime> _cancelled = new();
+
+    private static string Iso(DateTime utc) => utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+    private string Cancelled(string number) => _cancelled.TryGetValue(number, out var at) ? $"\"{Iso(at)}\"" : "null";
+
+    private string Render(FakeReceipt r)
+    {
+        var at = Iso(r.At);
+        var total = r.Quantity * 5;
+        // A refund line carries the id of the sale line it refunds, as in Loyverse's refund request.
+        var lineId = r.RefundFor != null ? _laterReceipts.FirstOrDefault(s => s.Number == r.RefundFor)?.LineId ?? Guid.NewGuid().ToString() : r.LineId;
+        return $$"""
+            {"receipt_number":"{{r.Number}}","receipt_type":"{{r.Type}}","refund_for":{{(r.RefundFor == null ? "null" : $"\"{r.RefundFor}\"")}},
+             "receipt_date":"{{at}}","created_at":"{{at}}","cancelled_at":{{Cancelled(r.Number)}},"total_money":{{total}},
+             "note":null,"pos_device_id":"d1",
+             "line_items":[{"id":"{{lineId}}","variant_id":"{{AspirinVariant}}","item_name":"Loy Aspirin 500mg","quantity":{{r.Quantity}},"price":5,"cost":2.5,"total_money":{{total}}}],
+             "payments":[{"name":"Cash","type":"CASH","money_amount":{{total}}}]}
+            """;
     }
 
     /// <summary>Stock received in Loyverse (a delivery), with no sale behind it.</summary>
@@ -133,11 +177,17 @@ public sealed class FakeLoyverseServer : IDisposable
     {
         get
         {
-            string later;
-            lock (_gate) later = string.Concat(_laterReceipts.Select(r => "," + r));
-            var initial = InitialReceipts;
-            var end = initial.LastIndexOf("],\"cursor\":null}", StringComparison.Ordinal);
-            return initial.Insert(end, later);
+            lock (_gate)
+            {
+                var later = string.Concat(_laterReceipts.Select(r => "," + Render(r)));
+                var initial = InitialReceipts
+                    .Replace("\"9-1001\",\"receipt_type\":\"SALE\",\"receipt_date\":\"2026-12-01T09:30:00.000Z\",\"cancelled_at\":null",
+                             $"\"9-1001\",\"receipt_type\":\"SALE\",\"receipt_date\":\"2026-12-01T09:30:00.000Z\",\"cancelled_at\":{Cancelled("9-1001")}")
+                    .Replace("\"9-1002\",\"receipt_type\":\"SALE\",\"receipt_date\":\"2026-12-02T10:00:00.000Z\",\"cancelled_at\":null",
+                             $"\"9-1002\",\"receipt_type\":\"SALE\",\"receipt_date\":\"2026-12-02T10:00:00.000Z\",\"cancelled_at\":{Cancelled("9-1002")}");
+                var end = initial.LastIndexOf("],\"cursor\":null}", StringComparison.Ordinal);
+                return initial.Insert(end, later);
+            }
         }
     }
 

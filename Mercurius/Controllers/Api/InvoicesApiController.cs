@@ -114,7 +114,8 @@ namespace Mercurius.Controllers.Api
             if (pageSize < 1) pageSize = 25;
             if (pageSize > 200) pageSize = 200;
 
-            var query = _unitOfWork.Query<InvoiceRefund>();
+            // An inactive refund was cancelled (e.g. in Loyverse) and has no lines left: not a refund any more.
+            var query = _unitOfWork.Query<InvoiceRefund>().Where(r => r.IsActive);
             if (!string.IsNullOrWhiteSpace(search))
             {
                 var s = search.Trim().ToLowerInvariant();

@@ -328,8 +328,19 @@ access token; read-only, nothing is ever written to Loyverse). Permission `CONFI
   inactive. **Sales**: one `Invoice` per receipt (`LV-<receipt number>`, SyncId derived from the number so it is
   created once, `SourceChannel = "Loyverse"`), lines keep Loyverse's price/cost and a discounted line keeps what was
   charged in `CustomTotalPrice`; a sale of an unknown product is skipped and counted. Loyverse only serves the last 31
-  days of receipts without its paid "Unlimited sales history" plan; the page says so. Refunds and cancelled receipts are
-  not imported yet.
+  days of receipts without its paid "Unlimited sales history" plan; the page says so.
+- **Refunds**: a `REFUND` receipt becomes an `InvoiceRefund` numbered `LV-<receipt number>` (created once) against the
+  imported sale named by `refund_for`, each line matched to a sale line with that much left to refund (by line id, else
+  product). Reason "Refunded in Loyverse" (created inactive, so the till doesn't offer it). A refund whose sale isn't here
+  is skipped and named in the activity list. The invoice turns Refunded when every line is.
+- **Cancelled receipts**: a cancelled sale never imported is ignored; one already imported is reversed (status `Deleted`,
+  which the dashboard leaves out; a note says when). A cancelled refund already imported has its lines removed and its
+  header kept inactive (the Refunds page lists active ones only). Loyverse only cancels a sale after its refunds are
+  cancelled, so refunds are undone first. Re-runs skip what is already reversed.
+- **Stock from refunds/cancellations** follows the sales rule with the event's own time (refund `created_at`,
+  `cancelled_at`): after the previous stock read it moves stock here with an adjustment ("Refund" linked to the refund
+  line, "Loyverse sale cancelled", "Loyverse refund cancelled"); before it, the stock count already had it. So the
+  "Loyverse stock sync" adjustment is left with only what none of them explain.
 - **Stock, in this order** (so a sale is recorded once, as a sale, never also as an adjustment): receipts are read
   *before* stock levels and the moment stock is read is kept in `IntegrationSettings.StockSyncedUtc`. An imported sale
   that Loyverse received (`created_at`) after the *previous* stock read takes its units out of `CurrentStock`; older

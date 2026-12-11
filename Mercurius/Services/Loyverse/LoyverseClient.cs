@@ -186,6 +186,8 @@ namespace Mercurius.Services.Loyverse
         // When Loyverse's server received it (an offline till can send a receipt hours after its date).
         public DateTime? CreatedAt { get; set; }
         public DateTime? CancelledAt { get; set; }
+        // On a REFUND receipt: the number of the sale it refunds.
+        public string? RefundFor { get; set; }
         public decimal TotalMoney { get; set; }
         public string? Note { get; set; }
         public string? PosDeviceId { get; set; }
