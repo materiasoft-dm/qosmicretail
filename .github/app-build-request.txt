@@ -1,11 +1,1 @@
-Request a build of the Mercurius app (.github/workflows/app-build.yml). Changing this file on master starts one.
-1
-2
-3
-4
-5
-6
-7
-8
-9
-10
+Fri Dec 11 16:16:16 UTC 2026

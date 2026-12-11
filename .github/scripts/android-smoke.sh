@@ -14,6 +14,13 @@ adb exec-out screencap -p > "$shot"
 adb logcat -d > "$log"
 # The app's own warnings and errors (AppLoggerProvider writes them to the console = logcat).
 grep " mercurius " "$log" | head -8 | while IFS= read -r l; do echo "::warning title=App log::${l:0:2000}"; done
+# Anything else that looks like an error from the app's process (WebView console, .NET runtime).
+apppid=$(adb shell pidof "$pkg" | tr -d '\r')
+if [ -n "$apppid" ]; then
+  grep -E " $apppid " "$log" | grep -iE "error|exception|fail|CONSOLE|blazor" | grep -v " mercurius " | head -15 \
+    | while IFS= read -r l; do echo "::warning title=App process::${l:0:1500}"; done
+fi
+grep -ciE " mercurius |DOTNET" "$log" | sed 's/^/::notice title=Android 4b::DOTNET lines in logcat: /'
 if adb shell pidof "$pkg" > /dev/null; then
   echo "::notice title=Android 4::The app started on the emulator and was still running after 40 s"
 else
