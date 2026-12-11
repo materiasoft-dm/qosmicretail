@@ -1,0 +1,46 @@
+.sp-filter { width: 190px; }
+.sp-filter-wide { width: 280px; }
+
+/* Wide tables scroll sideways inside the card (iPad, phones); the item column stays put. */
+.sp-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+.sp-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.875rem; }
+.sp-table th, .sp-table td {
+    padding: 8px 12px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+    vertical-align: top;
+    text-align: left;
+}
+.sp-table thead th {
+    position: sticky; top: 0; z-index: 2;
+    background: var(--mud-palette-surface);
+    font-weight: 600; white-space: nowrap;
+    border-bottom: 2px solid var(--mud-palette-lines-default);
+}
+.sp-table .sp-item {
+    position: sticky; left: 0; z-index: 1;
+    background: var(--mud-palette-surface);
+    min-width: 200px; max-width: 280px;
+    box-shadow: 1px 0 0 var(--mud-palette-lines-default);
+}
+.sp-table thead .sp-item { z-index: 3; }
+.sp-table .sp-num { text-align: right; white-space: nowrap; }
+.sp-table .sp-supplier { min-width: 120px; }
+.sp-table .sp-best { min-width: 170px; }
+.sp-name { font-weight: 500; color: var(--mud-palette-text-primary); text-decoration: none; }
+.sp-name:hover { text-decoration: underline; }
+.sp-sub { font-size: 0.75rem; color: var(--mud-palette-text-secondary); }
+.sp-cost { font-weight: 600; font-size: 0.95rem; }
+.sp-empty { color: var(--mud-palette-text-disabled); }
+.sp-low { color: var(--mud-palette-error); font-weight: 500; }
+.sp-cheapest { background: rgba(46, 160, 67, 0.12); }
+.sp-cheapest .sp-cost { color: var(--mud-palette-success-darken); }
+.sp-last { box-shadow: inset 0 0 0 2px rgba(120, 120, 120, 0.25); }
+.sp-tag {
+    display: inline-block; margin-top: 4px; padding: 1px 8px; border-radius: 10px;
+    font-size: 0.7rem; font-weight: 600;
+    background: var(--mud-palette-success); color: var(--mud-palette-success-text);
+}
+.sp-tag-last { background: var(--mud-palette-action-default-hover); color: var(--mud-palette-text-secondary); }
+.sp-best-name { font-weight: 600; }
+.sp-save { color: var(--mud-palette-success-darken); font-weight: 500; }

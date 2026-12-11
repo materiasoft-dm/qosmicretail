@@ -62,6 +62,7 @@ namespace Mercurius.Common
                     ModuleRegistry.Pages.REPORT_REFUND_PRINT,
                                         ModuleRegistry.Pages.REPORT_ADJUSTMENTS,
                     ModuleRegistry.Pages.REPORT_ADJUSTMENTS_PRINT,
+                    ModuleRegistry.Pages.REPORT_SUPPLIER_PRICES,
 
                     ModuleRegistry.Pages.CLIENT_DASHBOARD_MonthlySalesWidget,
                     ModuleRegistry.Pages.CLIENT_DASHBOARD_MonthlyNewCustomers,
@@ -167,6 +168,9 @@ namespace Mercurius.Common
 
             public const string REPORT_ADJUSTMENTS = "Report - Adjustments";
             public const string REPORT_ADJUSTMENTS_PRINT = "Report - Adjustments - Print";
+
+            // Side-by-side unit costs per supplier (from received shipments and PO quotes), to decide where to order.
+            public const string REPORT_SUPPLIER_PRICES = "Report - Supplier Price Comparison";
 
             public const string CLIENT_DASHBOARD_MonthlySalesWidget = "Dashboard Widget - Monthly Sales";
             public const string CLIENT_DASHBOARD_MonthlyNewCustomers = "Dashboard Widget - Monthly New Customers";

@@ -393,6 +393,15 @@ changed a label — don't reintroduce either.
 - Write-offs (outbound adjustments, including a CSV count lower than the system's) also come out of the
   batches, oldest first (`AdjustmentService`), so the batches keep adding up to the stock.
 
+### Supplier price comparison (Reports → `/reports/supplier-prices`, `ReportsApiController`)
+
+There is no supplier price list in Mercurius, so a supplier's price for an item is derived from purchasing history:
+the unit cost on its latest **Received** shipment line, replaced by a purchase order's `EstimatedUnitCost` when the PO
+is newer (shown as "PO <date>"). `GET api/reports/supplier-prices?months=N` (0 = all time) returns every priced item
+once; search, category, supplier choice, low-stock and "2+ suppliers" filters, sorting, CSV and print run on the page.
+"Last bought" = supplier of the most recent delivery; "saving" = its price minus the cheapest. Permission
+`REPORT_SUPPLIER_PRICES`. Offline: read-only, works from the worker's saved copy once opened online.
+
 ### Concurrent updates (`IVersioned`, `ConcurrencyRetry`)
 
 `Product`, `MedicineBatch` and `Invoice` carry an int `Version` concurrency token that

@@ -1,0 +1,364 @@
+@page "/reports/supplier-prices"
+@attribute [Authorize(Policy = ModuleRegistry.Pages.REPORT_SUPPLIER_PRICES)]
+@inject ReportsApiClient Api
+@inject CurrentUserState CurrentUser
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Supplier price comparison</PageTitle>
+
+<div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-1">
+    <div class="d-flex align-center gap-1">
+        <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="reports" aria-label="Back to reports" />
+        <MudText Typo="Typo.h4">Supplier price comparison</MudText>
+    </div>
+    <div class="d-flex gap-2">
+        <BusyButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download" OnClick="DownloadCsvAsync" Disabled="@(_report == null)">CSV</BusyButton>
+        <BusyButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync" Disabled="@(_report == null)">Print</BusyButton>
+    </div>
+</div>
+<MudText Class="mud-text-secondary mb-4">
+    Each supplier's latest unit cost for an item: what it was last received at, or a newer price on a purchase order.
+    The cheapest is highlighted, so you can see which supplier to order each item from.
+</MudText>
+
+<div class="d-flex flex-wrap align-center gap-3 mb-3">
+    <div class="sp-filter-wide">
+        <MudTextField T="string" @bind-Value="_search" Label="Search item or SKU" Variant="Variant.Outlined" Immediate="true" DebounceInterval="200"
+                      Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+    </div>
+    <div class="sp-filter">
+        <MudSelect T="int?" @bind-Value="_categoryId" Label="Category" Variant="Variant.Outlined" Clearable="true">
+            @foreach (var c in Categories)
+            {
+                <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Name</MudSelectItem>
+            }
+        </MudSelect>
+    </div>
+    <div class="sp-filter-wide">
+        <MudSelect T="int" Label="Suppliers to compare" Variant="Variant.Outlined" MultiSelection="true" SelectAll="true" SelectAllText="All suppliers"
+                   SelectedValues="_supplierIds" SelectedValuesChanged="OnSuppliersChanged" MultiSelectionTextFunc="SuppliersText">
+            @foreach (var s in _report?.Suppliers ?? new())
+            {
+                <MudSelectItem T="int" Value="@s.Id">@s.Name@(s.IsActive ? "" : " (inactive)")</MudSelectItem>
+            }
+        </MudSelect>
+    </div>
+    <div class="sp-filter">
+        <MudSelect T="int" Value="_months" ValueChanged="OnMonthsChanged" Label="Prices from" Variant="Variant.Outlined">
+            <MudSelectItem T="int" Value="3">Last 3 months</MudSelectItem>
+            <MudSelectItem T="int" Value="6">Last 6 months</MudSelectItem>
+            <MudSelectItem T="int" Value="12">Last 12 months</MudSelectItem>
+            <MudSelectItem T="int" Value="24">Last 2 years</MudSelectItem>
+            <MudSelectItem T="int" Value="0">All time</MudSelectItem>
+        </MudSelect>
+    </div>
+    <div class="sp-filter">
+        <MudSelect T="string" @bind-Value="_sort" Label="Sort by" Variant="Variant.Outlined">
+            <MudSelectItem T="string" Value="@("name")">Item name</MudSelectItem>
+            <MudSelectItem T="string" Value="@("saving")">Biggest saving</MudSelectItem>
+            <MudSelectItem T="string" Value="@("stock")">Lowest stock first</MudSelectItem>
+        </MudSelect>
+    </div>
+    <MudSwitch T="bool" @bind-Value="_lowStockOnly" Color="Color.Error" Label="Low stock only" />
+    <MudSwitch T="bool" @bind-Value="_comparableOnly" Color="Color.Primary" Label="Sold by 2+ suppliers" />
+</div>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+}
+else if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-3">@_error</MudAlert>
+}
+else if (_report != null)
+{
+    var rows = VisibleRows();
+    var withSaving = rows.Where(r => r.Saving > 0).ToList();
+
+    <div class="d-flex flex-wrap gap-2 mb-3" id="supplierPriceSummary">
+        <MudChip T="string" Variant="Variant.Outlined">@rows.Count @(rows.Count == 1 ? "item" : "items")</MudChip>
+        <MudChip T="string" Variant="Variant.Outlined">@VisibleSuppliers.Count @(VisibleSuppliers.Count == 1 ? "supplier" : "suppliers")</MudChip>
+        @if (withSaving.Count > 0)
+        {
+            <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined">
+                @withSaving.Count @(withSaving.Count == 1 ? "item is" : "items are") cheaper from another supplier than where you last bought
+            </MudChip>
+        }
+    </div>
+
+    @if (_report.Rows.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">
+            No supplier prices @(_months > 0 ? $"in the last {MonthsText}" : "yet"). Prices come from shipments recorded as Received
+            (Purchasing → Shipments) and from unit costs entered on purchase orders, so they appear here once you've bought from your suppliers.
+        </MudAlert>
+    }
+    else if (rows.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">No items match these filters.</MudAlert>
+    }
+    else
+    {
+        <MudPaper Elevation="2" Class="sp-wrap">
+            <table class="sp-table" id="supplierPriceTable">
+                <thead>
+                    <tr>
+                        <th class="sp-item">Item</th>
+                        <th class="sp-num">Stock</th>
+                        @foreach (var s in VisibleSuppliers)
+                        {
+                            <th class="sp-num sp-supplier">@s.Name</th>
+                        }
+                        <th class="sp-best">Best buy</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in rows)
+                    {
+                        <tr>
+                            <td class="sp-item">
+                                <a href="@($"products/{row.Row.ProductId}")" class="sp-name">@row.Row.Name</a>
+                                <div class="sp-sub">@JoinParts(row.Row.ProductCode, row.Row.CategoryName)</div>
+                            </td>
+                            <td class="sp-num">
+                                <span class="@(row.IsLowStock ? "sp-low" : "")">@Qty(row.Row.CurrentStock)</span>
+                                @if (row.IsLowStock)
+                                {
+                                    <div class="sp-sub sp-low">Low (≤ @Qty(row.Row.LowStockCount))</div>
+                                }
+                            </td>
+                            @foreach (var s in VisibleSuppliers)
+                            {
+                                var cell = row.Cells.FirstOrDefault(c => c.SupplierId == s.Id);
+                                if (cell == null)
+                                {
+                                    <td class="sp-num sp-empty">—</td>
+                                }
+                                else
+                                {
+                                    var cheapest = row.Cells.Count > 1 && cell.UnitCost == row.MinCost;
+                                    <td class="@($"sp-num sp-price{(cheapest ? " sp-cheapest" : "")}{(cell.SupplierId == row.LastBought?.SupplierId ? " sp-last" : "")}")">
+                                        <div class="sp-cost">@Money.Format(cell.UnitCost)</div>
+                                        <div class="sp-sub">@SourceText(cell)</div>
+                                        @if (cell.TimesReceived > 0)
+                                        {
+                                            <div class="sp-sub">@HistoryText(cell)</div>
+                                        }
+                                        @if (cheapest)
+                                        {
+                                            <div class="sp-tag">Cheapest</div>
+                                        }
+                                        else if (cell.SupplierId == row.LastBought?.SupplierId)
+                                        {
+                                            <div class="sp-tag sp-tag-last">Last bought</div>
+                                        }
+                                    </td>
+                                }
+                            }
+                            <td class="sp-best">
+                                @if (row.Cells.Count == 1)
+                                {
+                                    <span>@SupplierName(row.Cells[0].SupplierId)</span>
+                                    <div class="sp-sub">Only supplier</div>
+                                }
+                                else
+                                {
+                                    <span class="sp-best-name">@string.Join(", ", row.Cheapest.Select(c => SupplierName(c.SupplierId)))</span>
+                                    @if (row.Saving > 0 && row.LastBought != null)
+                                    {
+                                        <div class="sp-sub sp-save">@Money.Format(row.Saving) less per unit than @SupplierName(row.LastBought.SupplierId)</div>
+                                    }
+                                    else if (row.MaxCost > row.MinCost)
+                                    {
+                                        <div class="sp-sub">@Money.Format(row.MaxCost - row.MinCost) below the dearest</div>
+                                    }
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </MudPaper>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+            "Received" prices are the unit cost on a shipment recorded as Received; "PO" prices are the estimated unit cost on a purchase order
+            newer than the last delivery. "Last bought" is the supplier of the most recent delivery.
+        </MudText>
+    }
+}
+
+@code {
+    private SupplierPriceReportDto? _report;
+    private bool _loading = true;
+    private string? _error;
+
+    private string _search = string.Empty;
+    private int? _categoryId;
+    private IReadOnlyCollection<int> _supplierIds = Array.Empty<int>();
+    private int _months = 12;
+    private string _sort = "name";
+    private bool _lowStockOnly;
+    private bool _comparableOnly;
+
+    // One report row with the comparison worked out for the suppliers being compared.
+    private sealed class ComparedRow
+    {
+        public required SupplierPriceRowDto Row { get; init; }
+        public required List<SupplierPriceCellDto> Cells { get; init; }
+        public decimal MinCost => Cells.Min(c => c.UnitCost);
+        public decimal MaxCost => Cells.Max(c => c.UnitCost);
+        public List<SupplierPriceCellDto> Cheapest => Cells.Where(c => c.UnitCost == MinCost).ToList();
+        public SupplierPriceCellDto? LastBought => Cells.Where(c => c.LastReceivedDate.HasValue).OrderByDescending(c => c.LastReceivedDate).FirstOrDefault();
+        // How much less per unit the cheapest supplier is than the one last bought from.
+        public decimal Saving => LastBought == null ? 0 : Math.Max(0, LastBought.UnitCost - MinCost);
+        public bool IsLowStock => Row.CurrentStock <= Row.LowStockCount;
+    }
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _report = await Api.GetSupplierPricesAsync(_months);
+            _supplierIds = _report.Suppliers.Select(s => s.Id).ToHashSet();
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Couldn't load supplier prices. Check the connection and try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnMonthsChanged(int months)
+    {
+        _months = months;
+        await LoadAsync();
+    }
+
+    private void OnSuppliersChanged(IReadOnlyCollection<int>? ids) => _supplierIds = (ids ?? Array.Empty<int>()).ToHashSet();
+
+    private string SuppliersText(IReadOnlyList<string> selected)
+    {
+        var total = _report?.Suppliers.Count ?? 0;
+        return selected.Count == total ? "All suppliers" : $"{selected.Count} of {total} suppliers";
+    }
+
+    private List<SupplierPriceColumnDto> VisibleSuppliers =>
+        (_report?.Suppliers ?? new()).Where(s => _supplierIds.Contains(s.Id)).ToList();
+
+    private IEnumerable<(int Id, string Name)> Categories =>
+        (_report?.Rows ?? new()).Where(r => r.CategoryId.HasValue && r.CategoryName.Length > 0)
+            .Select(r => (r.CategoryId!.Value, r.CategoryName)).Distinct().OrderBy(c => c.CategoryName);
+
+    private List<ComparedRow> VisibleRows()
+    {
+        if (_report == null) return new();
+        var selected = _supplierIds.ToHashSet();
+        var search = _search?.Trim() ?? string.Empty;
+
+        var rows = _report.Rows
+            .Where(r => search.Length == 0
+                || r.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+                || r.ProductCode.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .Where(r => _categoryId == null || r.CategoryId == _categoryId)
+            .Select(r => new ComparedRow { Row = r, Cells = r.Prices.Where(p => selected.Contains(p.SupplierId)).ToList() })
+            .Where(r => r.Cells.Count > 0)
+            .Where(r => !_lowStockOnly || r.IsLowStock)
+            .Where(r => !_comparableOnly || r.Cells.Count > 1);
+
+        return (_sort switch
+        {
+            "saving" => rows.OrderByDescending(r => r.Saving).ThenByDescending(r => r.MaxCost - r.MinCost).ThenBy(r => r.Row.Name),
+            "stock" => rows.OrderBy(r => r.Row.CurrentStock - r.Row.LowStockCount).ThenBy(r => r.Row.Name),
+            _ => rows.OrderBy(r => r.Row.Name, StringComparer.OrdinalIgnoreCase)
+        }).ToList();
+    }
+
+    private string SupplierName(int id) => _report?.Suppliers.FirstOrDefault(s => s.Id == id)?.Name ?? "?";
+
+    private string MonthsText => _months switch { 24 => "2 years", 12 => "12 months", _ => $"{_months} months" };
+
+    private static string Qty(decimal value) => value.ToString("#,0.##");
+
+    private static string JoinParts(params string[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
+
+    private static string SourceText(SupplierPriceCellDto cell) =>
+        (cell.Source == SupplierPriceSources.Ordered ? "PO " : "Received ") + LocalTime.FormatDate(cell.Date);
+
+    private static string HistoryText(SupplierPriceCellDto cell)
+    {
+        var text = $"{cell.TimesReceived}× · {Qty(cell.UnitsReceived)} units";
+        if (cell.MinReceivedCost.HasValue && cell.MaxReceivedCost.HasValue && cell.MinReceivedCost != cell.MaxReceivedCost)
+            text += $" · {Money.Format(cell.MinReceivedCost.Value)}–{Money.Format(cell.MaxReceivedCost.Value)}";
+        return text;
+    }
+
+    private string Subtitle()
+    {
+        var period = _months > 0 ? $"Prices from the last {MonthsText}" : "Prices from all history";
+        var parts = new List<string?> { CurrentUser.User.TenantName, period, $"Printed {DateTime.Now:yyyy-MM-dd HH:mm}" };
+        if (_lowStockOnly) parts.Add("Low stock only");
+        if (_categoryId != null) parts.Add(Categories.FirstOrDefault(c => c.Id == _categoryId).Name);
+        return string.Join(" · ", parts.Where(p => !string.IsNullOrEmpty(p)));
+    }
+
+    // The same rows and columns as the screen: one column per supplier being compared.
+    private (List<string> Columns, List<List<string>> Rows) ExportTable()
+    {
+        var suppliers = VisibleSuppliers;
+        var columns = new List<string> { "Item", "SKU", "Category", "Stock", "Low stock level" };
+        columns.AddRange(suppliers.Select(s => s.Name));
+        columns.AddRange(new[] { "Cheapest supplier", "Cheapest unit cost", "Last bought from", "Saving per unit" });
+
+        var rows = VisibleRows().Select(r =>
+        {
+            var line = new List<string> { r.Row.Name, r.Row.ProductCode, r.Row.CategoryName, Qty(r.Row.CurrentStock), Qty(r.Row.LowStockCount) };
+            line.AddRange(suppliers.Select(s => r.Cells.FirstOrDefault(c => c.SupplierId == s.Id) is { } c ? c.UnitCost.ToString("0.00") : ""));
+            line.Add(string.Join(", ", r.Cheapest.Select(c => SupplierName(c.SupplierId))));
+            line.Add(r.MinCost.ToString("0.00"));
+            line.Add(r.LastBought == null ? "" : SupplierName(r.LastBought.SupplierId));
+            line.Add(r.Saving > 0 ? r.Saving.ToString("0.00") : "");
+            return line;
+        }).ToList();
+        return (columns, rows);
+    }
+
+    private static string Csv(string value) =>
+        value.IndexOfAny(new[] { ',', '"', '\n', '\r' }) >= 0 ? "\"" + value.Replace("\"", "\"\"") + "\"" : value;
+
+    private async Task DownloadCsvAsync()
+    {
+        var (columns, rows) = ExportTable();
+        var lines = new[] { columns }.Concat(rows).Select(l => string.Join(",", l.Select(Csv)));
+        await JS.InvokeVoidAsync("mercuriusDownload.text", $"supplier-prices-{DateTime.Now:yyyy-MM-dd}.csv",
+            "﻿" + string.Join("\r\n", lines), "text/csv");
+    }
+
+    private async Task PrintAsync()
+    {
+        var (columns, rows) = ExportTable();
+        var visible = VisibleRows();
+        var opened = await JS.InvokeAsync<bool>("mercuriusPrint.printReport", new
+        {
+            title = "Supplier price comparison",
+            subtitle = Subtitle(),
+            summary = new[]
+            {
+                new { label = "Items", value = visible.Count.ToString() },
+                new { label = "Suppliers", value = VisibleSuppliers.Count.ToString() },
+                new { label = "Cheaper elsewhere", value = visible.Count(r => r.Saving > 0).ToString() }
+            },
+            columns,
+            rightAligned = Enumerable.Range(3, 2 + VisibleSuppliers.Count).Append(columns.Count - 3).Append(columns.Count - 1),
+            rows
+        });
+        if (!opened) Snackbar.Add("Allow pop-ups for this site to print the report.", Severity.Warning);
+    }
+}

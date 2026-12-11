@@ -281,7 +281,7 @@ else
         new("Customers", "customers", "bi-people", u => u.Can(ModuleRegistry.Pages.CUSTOMER_LIST)),
         new("Invoices", "invoices", "bi-receipt", u => u.Can(ModuleRegistry.Pages.INVOICE_INDEX)),
         new("Reports", "reports", "bi-bar-chart-line", u => u.CanAny(ModuleRegistry.Pages.REPORT_SALES, ModuleRegistry.Pages.REPORT_INVENTORY,
-            ModuleRegistry.Pages.REPORT_SHIPMENT, ModuleRegistry.Pages.REPORT_REFUND, ModuleRegistry.Pages.REPORT_ADJUSTMENTS)),
+            ModuleRegistry.Pages.REPORT_SHIPMENT, ModuleRegistry.Pages.REPORT_REFUND, ModuleRegistry.Pages.REPORT_ADJUSTMENTS, ModuleRegistry.Pages.REPORT_SUPPLIER_PRICES)),
     };
 
     private ClaimsPrincipal _user = new();

@@ -86,3 +86,18 @@ window.mercuriusPrint = {
         return true;
     }
 };
+
+// Saves text made in the page (e.g. a report's CSV) as a file, without a round trip to the server.
+window.mercuriusDownload = {
+    text: function (filename, content, mimeType) {
+        var blob = new Blob([content], { type: (mimeType || 'text/plain') + ';charset=utf-8' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    }
+};

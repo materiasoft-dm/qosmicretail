@@ -1,7 +1,52 @@
 @page "/reports"
 @attribute [Authorize]
+@using System.Security.Claims
 
 <PageTitle>Reports</PageTitle>
 
-<MudText Typo="Typo.h4" Class="mb-3">Reports</MudText>
-<MudText Color="Color.Secondary">No reports are configured yet — this mirrors the original page, which was also an empty shell.</MudText>
+<MudText Typo="Typo.h4" Class="mb-1">Reports</MudText>
+<MudText Class="mud-text-secondary mb-5">Look across your stock, sales and purchasing.</MudText>
+
+@{ var visible = Items.Where(i => _user.Can(i.Permission)).ToList(); }
+@if (visible.Count == 0)
+{
+    <MudText Color="Color.Secondary">You don't have access to any reports yet. Ask an administrator.</MudText>
+}
+else
+{
+    <MudGrid Spacing="3">
+        @foreach (var item in visible)
+        {
+            <MudItem xs="12" sm="6" lg="4">
+                <MudCard Elevation="1" Class="h-100">
+                    <MudCardContent Class="d-flex gap-3">
+                        <MudIcon Icon="@item.Icon" Color="Color.Primary" Size="Size.Large" />
+                        <div class="flex-grow-1">
+                            <MudText Typo="Typo.h6">@item.Title</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@item.Description</MudText>
+                        </div>
+                    </MudCardContent>
+                    <MudCardActions Class="px-4 pb-3">
+                        <MudButton Href="@item.Href" Variant="Variant.Text" Color="Color.Primary" EndIcon="@Icons.Material.Filled.ArrowForward">Open</MudButton>
+                    </MudCardActions>
+                </MudCard>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private ClaimsPrincipal _user = new();
+
+    private record ReportItem(string Title, string Description, string Href, string Icon, string Permission);
+
+    private static readonly List<ReportItem> Items = new()
+    {
+        new("Supplier price comparison", "Each supplier's latest price for every item side by side, so you know where to order from.",
+            "reports/supplier-prices", Icons.Material.Filled.CompareArrows, ModuleRegistry.Pages.REPORT_SUPPLIER_PRICES),
+    };
+
+    protected override async Task OnInitializedAsync() => _user = (await AuthState).User;
+}

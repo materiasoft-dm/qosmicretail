@@ -98,7 +98,7 @@
     }
 
     @if (_user.CanAny(ModuleRegistry.Pages.REPORT_INVENTORY, ModuleRegistry.Pages.REPORT_SALES, ModuleRegistry.Pages.REPORT_SHIPMENT,
-        ModuleRegistry.Pages.REPORT_REFUND, ModuleRegistry.Pages.REPORT_ADJUSTMENTS))
+        ModuleRegistry.Pages.REPORT_REFUND, ModuleRegistry.Pages.REPORT_ADJUSTMENTS, ModuleRegistry.Pages.REPORT_SUPPLIER_PRICES))
     {
         <NavLink class="nav-link standalone" href="reports" @onclick="CloseMobile">
             <i class="bi bi-bar-chart-line-fill"></i> <span>Reports</span>
