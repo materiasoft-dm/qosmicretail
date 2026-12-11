@@ -24,25 +24,33 @@ namespace Mercurius.Controllers
         }
 
         [HttpGet("Windows")]
-        public Task<IActionResult> Windows() => Serve(MobileAppDownloads.WindowsZipFileName, "application/zip", "Windows");
+        public Task<IActionResult> Windows() => Serve(MobileAppDownloads.WindowsZipFileName, "application/zip", "Windows POS app");
 
         [HttpGet("Android")]
-        public Task<IActionResult> Android() => Serve(MobileAppDownloads.AndroidApkFileName, "application/vnd.android.package-archive", "Android");
+        public Task<IActionResult> Android() => Serve(MobileAppDownloads.AndroidApkFileName, "application/vnd.android.package-archive", "Android POS app");
 
-        private async Task<IActionResult> Serve(string fileName, string contentType, string platform)
+        // The installable Mercurius app. The app itself downloads its update from here too (signed in
+        // with its token), so these never redirect to a page.
+        [HttpGet("App/Windows")]
+        public Task<IActionResult> AppWindows() => Serve(MobileAppDownloads.AppWindowsFileName, "application/vnd.microsoft.portable-executable", "Mercurius Windows app", MobileAppDownloads.AppDirectory(_env), notFoundRedirect: false);
+
+        [HttpGet("App/Android")]
+        public Task<IActionResult> AppAndroid() => Serve(MobileAppDownloads.AppAndroidFileName, "application/vnd.android.package-archive", "Mercurius Android app", MobileAppDownloads.AppDirectory(_env), notFoundRedirect: false);
+
+        private async Task<IActionResult> Serve(string fileName, string contentType, string platform, string? directory = null, bool notFoundRedirect = true)
         {
-            var path = Path.Combine(MobileAppDownloads.Directory(_env), fileName);
+            var path = Path.Combine(directory ?? MobileAppDownloads.Directory(_env), fileName);
             if (!System.IO.File.Exists(path))
             {
                 // Not published to this server yet — back to the page that says so.
-                return Redirect("~/downloads");
+                return notFoundRedirect ? Redirect("~/downloads") : NotFound();
             }
 
             // One audit row per download, not per resumed chunk.
             if (!Request.Headers.ContainsKey("Range"))
             {
                 await _auditLogger.LogAsync(Mercurius.Services.Auditing.AuditActions.MobileAppDownloaded,
-                    $"Downloaded the {platform} POS app ({fileName})");
+                    $"Downloaded the {platform} ({fileName})");
             }
 
             return PhysicalFile(path, contentType, fileName, enableRangeProcessing: true);

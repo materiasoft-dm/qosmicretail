@@ -11,10 +11,20 @@
 #   Mercurius-Android-1.0.N.apk Android phones/tablets (sideloaded). Always signed with the same key
 #                               (Mercurius.App/Platforms/Android/Signing, or the secrets that replace it).
 # and the same files as run artifacts.
+#
+# Publishing to the live site's Install page (Downloads/app on the server, over FTP, no site restart):
+# only when asked, by "[publish]" in the pushed commit's message or the "publish" box on Run workflow,
+# and only when both the Windows and Android builds passed. Files: Mercurius-Setup.exe, Mercurius.apk,
+# app-version.json. The site deploy never deletes extra files, so they survive deploys.
 name: Build Mercurius app
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Put this build on the live site's Install page
+        type: boolean
+        default: false
   push:
     branches: [master]
     paths: [.github/app-build-request.txt]
@@ -220,3 +230,30 @@ jobs:
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
             --title "Mercurius app $VERSION" --notes "$NOTES"
           echo "::notice title=Release::Published $TAG: $(ls dist | tr '\n' ' ')"
+
+      - name: Put it on the live site's Install page
+        if: ${{ needs.windows.result == 'success' && needs.android.result == 'success' && (inputs.publish || contains(github.event.head_commit.message, '[publish]')) }}
+        env:
+          LFTP_PASSWORD: ${{ secrets.MYASP_DEPLOY_PWD || secrets.WEBDEPLOY_PASSWORD }}
+          FTP_HOST: win8089.site4now.net
+          FTP_USER: darkmaster-002
+          FTP_DIR: site1/Downloads/app
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+          mkdir -p up
+          cp "dist/Mercurius-Setup-$VERSION.exe" up/Mercurius-Setup.exe
+          cp "dist/Mercurius-Android-$VERSION.apk" up/Mercurius.apk
+          printf '{"version":"%s","commit":"%s","builtUtc":"%s"}' "$VERSION" "${GITHUB_SHA::7}" "$(date -u +%FT%TZ)" > up/app-version.json
+          cat > "$RUNNER_TEMP/lftprc" <<'RC'
+          set ftp:ssl-allow yes
+          set ssl:verify-certificate no
+          set net:max-retries 3
+          set net:timeout 60
+          set cmd:fail-exit yes
+          RC
+          L="lftp --rcfile $RUNNER_TEMP/lftprc --env-password -u $FTP_USER $FTP_HOST"
+          $L -e "mkdir -p -f $FTP_DIR; bye"
+          # The version file goes last, so the page never names a version whose files aren't there yet.
+          $L -e "put -O $FTP_DIR up/Mercurius-Setup.exe; put -O $FTP_DIR up/Mercurius.apk; put -O $FTP_DIR up/app-version.json; bye"
+          echo "::notice title=Install page::Uploaded $VERSION to $FTP_DIR"
+          echo "::notice title=Install page files::$($L -e "cls -l $FTP_DIR/; bye" | tr '\n' ' ' | head -c 800)"

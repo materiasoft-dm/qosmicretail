@@ -3,6 +3,7 @@
 @attribute [Authorize]
 @inject HttpClient Http
 @inject Mercurius.Client.Services.PwaService Pwa
+@inject Mercurius.Client.Services.IAppHost Host
 
 <PageTitle>Install Mercurius</PageTitle>
 
@@ -10,9 +11,73 @@
 
 <MudText Typo="Typo.h4" Class="mb-1">Install Mercurius</MudText>
 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
-    Install this web app on a counter PC, laptop or tablet. It then opens from the Start menu or taskbar in its own window,
-    keeps working when the internet drops, and sends everything to the server as soon as the connection is back.
+    The Mercurius app for Windows and Android looks and works like this website, opens from the Start menu or home screen,
+    keeps everything it needs on the device so it works without internet, and sends sales to the server as soon as the connection is back.
 </MudText>
+
+@* The installable app (Mercurius.App, .NET MAUI), published to Downloads/app by .github/workflows/app-build.yml. *@
+<MudGrid Class="mb-4" id="appDownloads">
+    <MudItem xs="12" lg="6">
+        <MudPaper Class="pa-6" Elevation="2" Style="height:100%;">
+            <div class="d-flex align-center gap-4 mb-4">
+                <MudIcon Icon="@Icons.Custom.Brands.MicrosoftWindows" Color="Color.Primary" Size="Size.Large" />
+                <div>
+                    <MudText Typo="Typo.h5">Mercurius for Windows</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Counter PCs and laptops · Windows 10 or 11 (64-bit)</MudText>
+                </div>
+            </div>
+            @if (_info?.App.Windows.Available == true)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Download"
+                           Href="@Host.ServerUrl("/Downloads/App/Windows")" Target="_self" id="downloadAppWindowsButton">Download for Windows</MudButton>
+                <MudText Typo="Typo.caption" Class="d-block mt-2">@AppCaption(_info.App.Windows, "installer")</MudText>
+            }
+            else if (_info != null)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Not published to this server yet.</MudAlert>
+            }
+            <MudDivider Class="my-4" />
+            <ol class="ps-5 mb-0">
+                <li class="mb-2">Run <b>Mercurius-Setup.exe</b>. It installs for you only, no administrator needed.</li>
+                <li class="mb-2">If Windows says <em>"Windows protected your PC"</em> (the app isn't code-signed), click <b>More info</b> → <b>Run anyway</b>.</li>
+                <li>Sign in once with a connection. After that it opens and sells without one.</li>
+            </ol>
+            <MudText Typo="Typo.caption" Class="d-block mt-3">To update, run the new installer: sign-in and unsent sales are kept.</MudText>
+        </MudPaper>
+    </MudItem>
+    <MudItem xs="12" lg="6">
+        <MudPaper Class="pa-6" Elevation="2" Style="height:100%;">
+            <div class="d-flex align-center gap-4 mb-4">
+                <MudIcon Icon="@Icons.Material.Filled.PhoneAndroid" Color="Color.Success" Size="Size.Large" />
+                <div>
+                    <MudText Typo="Typo.h5">Mercurius for Android</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">Tablets and phones · Android 7.0 or later</MudText>
+                </div>
+            </div>
+            @if (_info?.App.Android.Available == true)
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.Download"
+                           Href="@Host.ServerUrl("/Downloads/App/Android")" Target="_self" id="downloadAppAndroidButton">Download APK</MudButton>
+                <MudText Typo="Typo.caption" Class="d-block mt-2">@AppCaption(_info.App.Android, "APK")</MudText>
+            }
+            else if (_info != null)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true">Not published to this server yet.</MudAlert>
+            }
+            <MudDivider Class="my-4" />
+            <ol class="ps-5 mb-0">
+                <li class="mb-2">On the tablet, sign in to this website and tap <b>Download APK</b>.</li>
+                <li class="mb-2">Open the file. If Android asks, allow your browser to <b>install unknown apps</b>, then tap <b>Install</b> (Play Protect: <b>More details</b> → <b>Install anyway</b>).</li>
+                <li>Open <b>Mercurius</b> and sign in once with a connection.</li>
+            </ol>
+            <MudText Typo="Typo.caption" Class="d-block mt-3">To update, install the new APK over the old one: sign-in and unsent sales are kept.</MudText>
+        </MudPaper>
+    </MudItem>
+</MudGrid>
+
+@if (!Host.IsNativeApp)
+{
+<MudText Typo="Typo.h6" Class="mb-2">Or install it from the browser</MudText>
 
 <MudPaper Class="pa-6 mb-4" Elevation="2" id="installCard">
     <div class="d-flex align-center gap-4 flex-wrap">
@@ -75,6 +140,8 @@
         </MudPaper>
     </MudItem>
 </MudGrid>
+
+}
 
 @* The native MAUI apps (Mercurius.Mobile) are paused: no new features, but terminals that already
    run them keep working (their sync API is unchanged), so the downloads stay available. *@
@@ -195,6 +262,9 @@
         _canPrompt = outcome == "unavailable" ? false : _canPrompt && outcome != "accepted";
         _installed = outcome == "accepted";
     }
+
+    private string AppCaption(DownloadFileDto file, string kind) =>
+        (string.IsNullOrEmpty(_info?.App.Version) ? "" : $"Version {_info!.App.Version} · ") + Describe(file, kind);
 
     private static string Describe(DownloadFileDto file, string kind) =>
         $"{file.SizeMb:0.#} MB {kind}" + (file.BuiltUtc.HasValue ? $" · built {LocalTime.FromUtc(file.BuiltUtc.Value):MMM d, yyyy}" : "");

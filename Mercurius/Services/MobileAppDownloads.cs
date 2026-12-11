@@ -20,13 +20,22 @@ namespace Mercurius.Services
 
         public static string Directory(IWebHostEnvironment env) => Path.Combine(env.ContentRootPath, "Downloads");
 
+        // The installable Mercurius app (Mercurius.App): uploaded to Downloads/app by the
+        // app-build workflow (over FTP, straight to the live site), with app-version.json.
+        public const string AppWindowsFileName = "Mercurius-Setup.exe";
+        public const string AppAndroidFileName = "Mercurius.apk";
+        public const string AppVersionFileName = "app-version.json";
+
+        public static string AppDirectory(IWebHostEnvironment env) => Path.Combine(Directory(env), "app");
+
         public static MobileAppDownloadsDto Describe(IWebHostEnvironment env)
         {
             var directory = Directory(env);
             var info = new MobileAppDownloadsDto
             {
                 Windows = DescribeFile(new FileInfo(Path.Combine(directory, WindowsZipFileName))),
-                Android = DescribeFile(new FileInfo(Path.Combine(directory, AndroidApkFileName)))
+                Android = DescribeFile(new FileInfo(Path.Combine(directory, AndroidApkFileName))),
+                App = DescribeApp(env)
             };
 
             // Written by the publish script; optional — the page still works without it.
@@ -45,6 +54,27 @@ namespace Mercurius.Services
                 }
             }
             return info;
+        }
+
+        private static AppDownloadsDto DescribeApp(IWebHostEnvironment env)
+        {
+            var directory = AppDirectory(env);
+            var app = new AppDownloadsDto
+            {
+                Windows = DescribeFile(new FileInfo(Path.Combine(directory, AppWindowsFileName))),
+                Android = DescribeFile(new FileInfo(Path.Combine(directory, AppAndroidFileName)))
+            };
+            var versionFile = Path.Combine(directory, AppVersionFileName);
+            if (File.Exists(versionFile))
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(File.ReadAllText(versionFile));
+                    app.Version = doc.RootElement.TryGetProperty("version", out var v) ? v.GetString() : null;
+                }
+                catch (JsonException) { }
+            }
+            return app;
         }
 
         private static DownloadFileDto DescribeFile(FileInfo file) => file.Exists

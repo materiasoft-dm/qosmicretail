@@ -8,6 +8,17 @@ namespace Mercurius.Shared.Admin
         public int? Build { get; set; }
         public DownloadFileDto Windows { get; set; } = new();
         public DownloadFileDto Android { get; set; } = new();
+
+        // The installable Mercurius app (Mercurius.App), published by .github/workflows/app-build.yml.
+        public AppDownloadsDto App { get; set; } = new();
+    }
+
+    public class AppDownloadsDto
+    {
+        /// <summary>"1.0.12": the app compares it with its own to offer an update.</summary>
+        public string? Version { get; set; }
+        public DownloadFileDto Windows { get; set; } = new();
+        public DownloadFileDto Android { get; set; } = new();
     }
 
     public class DownloadFileDto

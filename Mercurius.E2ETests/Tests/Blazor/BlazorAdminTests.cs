@@ -70,6 +70,9 @@ public class BlazorAdminTests : BlazorTestBase
 
         await GotoAppAsync("install");
         await Assertions.Expect(Page.Locator("#installCard")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        // The Windows/Android app cards show even before anything is published to this server.
+        await Assertions.Expect(Page.Locator("#appDownloads")).ToContainTextAsync("Mercurius for Windows");
+        await Assertions.Expect(Page.Locator("#appDownloads")).ToContainTextAsync("Not published to this server yet");
         // The paused native apps are still downloadable, under their own panel (the old /downloads address too).
         await GotoAppAsync("downloads");
         await Page.GetByText("Older native apps").ClickAsync();
