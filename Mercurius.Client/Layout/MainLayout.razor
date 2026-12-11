@@ -9,7 +9,10 @@
 @inject Mercurius.Client.Services.NavigationHistory NavHistory
 @implements IDisposable
 
-<MudThemeProvider Theme="MercuriusMudTheme.Theme" />
+@* Always light. MudBlazor 9 follows the device's dark mode by default (ObserveSystemDarkModeChange
+   starts true): when a phone switched to night mode it swapped only MudBlazor's colours, so cards and
+   tables went black on an otherwise light page. *@
+<MudThemeProvider Theme="MercuriusMudTheme.Theme" IsDarkMode="false" ObserveSystemDarkModeChange="false" />
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
