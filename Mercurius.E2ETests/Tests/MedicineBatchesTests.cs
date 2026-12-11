@@ -22,7 +22,7 @@ public class MedicineBatchesTests : BlazorTestBase
 
         // The products grid links straight to the product's batches.
         await GotoAppAsync("products");
-        await SearchAsync("Search by name, SKU or barcode...", productName);
+        await SearchAsync("Search name, SKU, barcode or category", productName);
         var row = Page.Locator(".mud-table-body tr.mud-table-row").Filter(new LocatorFilterOptions { HasTextString = productName });
         await Assertions.Expect(row).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         await row.GetByRole(AriaRole.Link, new LocatorGetByRoleOptions { Name = "Batches" }).ClickAsync();

@@ -113,7 +113,7 @@ public class ShipmentTests : BlazorTestBase
 
         // ...and the stock is really on the shelf: the product now has 25 in stock, in batch LOT-E2E-1.
         await GotoAppAsync("products");
-        await Page.GetByLabel("Search by name, SKU or barcode...").FillAsync(productName);
+        await Page.GetByLabel("Search name, SKU, barcode or category").FillAsync(productName);
         var productRow = Page.Locator(".mud-table-body tr.mud-table-row").Filter(new LocatorFilterOptions { HasTextString = productName });
         await Assertions.Expect(productRow).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(productRow).ToContainTextAsync("25");

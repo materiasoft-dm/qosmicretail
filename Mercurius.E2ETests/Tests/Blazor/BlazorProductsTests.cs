@@ -55,7 +55,7 @@ public class BlazorProductsTests : BlazorTestBase
 
         await SelectOptionAsync("Category", "Baby Care");
         await FillFieldAsync("Material", "Cotton");
-        await Page.Locator(".mud-checkbox").Filter(new LocatorFilterOptions { HasTextString = "Hypoallergenic" }).ClickAsync();
+        await Page.Locator(".mud-switch").Filter(new LocatorFilterOptions { HasTextString = "Hypoallergenic" }).ClickAsync();
 
         await Page.SetInputFilesAsync("input[type=file]", new FilePayload { Name = "photo.png", MimeType = "image/png", Buffer = MinimalPng });
         await Assertions.Expect(Page.GetByText("photo.png is uploaded when you save.")).ToBeVisibleAsync();
@@ -78,9 +78,46 @@ public class BlazorProductsTests : BlazorTestBase
             null, new PageWaitForFunctionOptions { Timeout = UiTimeoutMs });
 
         await GotoAppAsync("products");
-        await Page.GetByLabel("Search by name, SKU or barcode...").FillAsync(barcode);
+        await Page.GetByLabel("Search name, SKU, barcode or category").FillAsync(barcode);
         await Assertions.Expect(Page.Locator(".mud-table-body tr.mud-table-row")).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(Page.Locator(".mud-table-body tr.mud-table-row").First).ToContainTextAsync(name);
+        await AssertNoBlazorErrorAsync();
+    }
+
+    /// <summary>
+    /// The Products search also matches the category name, starts again from page 1, and is kept in the
+    /// address so opening a product and going back returns to the same results.
+    /// </summary>
+    [Fact]
+    public async Task ProductSearch_MatchesCategory_AndSurvivesOpeningAProduct()
+    {
+        await LoginAsAdminAsync();
+        var stamp = Stamp();
+        var name = $"Blazor Search {stamp}";
+        await GotoAppAsync("products/new");
+        await FillFieldAsync("Item name", name);
+        await FillFieldAsync("SKU", $"SRCH-{stamp}");
+        await FillFieldAsync("Cost price", "10");
+        await SelectOptionAsync("Category", "Baby Care");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create product" }).ClickAsync();
+        await Page.WaitForURLAsync(new Regex(@"/products/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+
+        await GotoAppAsync("products");
+        var rows = Page.Locator(".mud-table-body tr.mud-table-row");
+        await Page.GetByLabel("Search name, SKU, barcode or category").FillAsync("baby care");
+        await Assertions.Expect(rows.Filter(new LocatorFilterOptions { HasTextString = name })).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+
+        await Page.GetByLabel("Search name, SKU, barcode or category").FillAsync($"srch-{stamp}");
+        await Assertions.Expect(rows).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+        await Page.WaitForURLAsync(new Regex(@"[?&]q=srch-"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+
+        await rows.First.ClickAsync();
+        await Page.WaitForURLAsync(new Regex(@"/products/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+        await Page.GoBackAsync();
+        await WaitForInteractiveAsync();
+        await Assertions.Expect(Page.GetByLabel("Search name, SKU, barcode or category")).ToHaveValueAsync($"srch-{stamp}");
+        await Assertions.Expect(rows).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(rows.First).ToContainTextAsync(name);
         await AssertNoBlazorErrorAsync();
     }
 
@@ -102,7 +139,7 @@ public class BlazorProductsTests : BlazorTestBase
         await Assertions.Expect(Page.Locator("article.content .mud-chip").First).ToHaveTextAsync("Inactive");
 
         await GotoAppAsync("products");
-        await Page.GetByLabel("Search by name, SKU or barcode...").FillAsync($"BLZ-{stamp}");
+        await Page.GetByLabel("Search name, SKU, barcode or category").FillAsync($"BLZ-{stamp}");
         var row = Page.Locator(".mud-table-body tr.mud-table-row").Filter(new LocatorFilterOptions { HasTextString = name });
         await Assertions.Expect(row).ToContainTextAsync("Inactive", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
         await AssertNoBlazorErrorAsync();
@@ -128,7 +165,7 @@ public class BlazorProductsTests : BlazorTestBase
         await Assertions.Expect(summary).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = 30000 });
 
         await GotoAppAsync("products");
-        await Page.GetByLabel("Search by name, SKU or barcode...").FillAsync($"IMP-{stamp}");
+        await Page.GetByLabel("Search name, SKU, barcode or category").FillAsync($"IMP-{stamp}");
         await Assertions.Expect(Page.Locator(".mud-table-body tr.mud-table-row")).ToHaveCountAsync(2, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         var first = Page.Locator(".mud-table-body tr.mud-table-row").Filter(new LocatorFilterOptions { HasTextString = $"Imported One {stamp}" });
         await Assertions.Expect(first).ToContainTextAsync("₱3.00");
@@ -175,7 +212,7 @@ public class BlazorProductsTests : BlazorTestBase
         await Assertions.Expect(removed).ToContainTextAsync("−2", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
 
         await GotoAppAsync("products");
-        await Page.GetByLabel("Search by name, SKU or barcode...").FillAsync($"RE-{stamp}-C");
+        await Page.GetByLabel("Search name, SKU, barcode or category").FillAsync($"RE-{stamp}-C");
         var blankCount = Page.Locator(".mud-table-body tr.mud-table-row").Filter(new LocatorFilterOptions { HasTextString = $"Re C {stamp}" });
         await Assertions.Expect(blankCount).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(blankCount).ToContainTextAsync("4");

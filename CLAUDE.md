@@ -321,7 +321,7 @@ Install page `/install`) and keeps working without a connection. Pieces:
   **Keep theirs** (discard). An edit made online hits the same check.
 - **Offline reading** works for what this browser has already opened online (pages and API GETs are saved
   by the service worker as they're used) and for the till (device catalog). A page or record never opened
-  online shows "This page needs a connection". The Outbox does not yet show pending changes inside the
+  online shows "This page needs a connection". The Products list searches the device catalog offline (name, SKU, barcode, category; active products, no cost). The Outbox does not yet show pending changes inside the
   lists/records they affect (e.g. an offline customer isn't in the customers list until sent).
 
 **Still to build:** warming the saved views in the background (recent invoices, customers, suppliers,

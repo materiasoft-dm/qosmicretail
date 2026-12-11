@@ -75,7 +75,7 @@ else
 
             <MudItem xs="12">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">Description</MudText>
-                <MudText Style="white-space:pre-wrap;">@(string.IsNullOrWhiteSpace(_product.Description) ? "â€”" : _product.Description)</MudText>
+                <MudText Style="white-space:pre-wrap;">@(string.IsNullOrWhiteSpace(_product.Description) ? "—" : _product.Description)</MudText>
             </MudItem>
 
             @if (_product.CustomFields.Count > 0)
@@ -119,7 +119,7 @@ else
     {
         <MudItem xs="12" sm="6" md="4">
             <MudText Typo="Typo.caption" Class="mud-text-secondary">@label</MudText>
-            <MudText>@(string.IsNullOrWhiteSpace(value) ? "â€”" : value)</MudText>
+            <MudText>@(string.IsNullOrWhiteSpace(value) ? "—" : value)</MudText>
         </MudItem>
     };
 

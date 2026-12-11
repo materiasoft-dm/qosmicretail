@@ -2,6 +2,8 @@
 @attribute [Authorize(Policy = ModuleRegistry.Pages.PRODUCTS_INDEX)]
 @inject ProductsApiClient Api
 @inject NavigationManager Nav
+@inject OfflineStoreService OfflineStore
+@inject SyncService Sync
 
 <PageTitle>Products</PageTitle>
 
@@ -20,16 +22,30 @@
     }
 </div>
 
-<div class="d-flex flex-wrap gap-4 mb-4">
-    <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Label="Search by name, SKU or barcode..." Variant="Variant.Outlined"
-                  Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Style="max-width:340px;" Clearable="true" />
-    <MudSelect T="int?" Value="_categoryId" ValueChanged="OnCategoryChanged" Label="Category" Variant="Variant.Outlined" Style="max-width:260px;" Clearable="true">
-        @foreach (var c in _categories)
-        {
-            <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Name</MudSelectItem>
-        }
-    </MudSelect>
-</div>
+@* Search sits at the top of the list and wraps to full width on a phone. What's typed is kept in the
+   address (?q=&category=) so going into a product and back returns to the same results. *@
+<MudGrid Spacing="3" Class="mb-4" id="productFilters">
+    <MudItem xs="12" sm="7" md="5">
+        <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Label="Search name, SKU, barcode or category" Variant="Variant.Outlined"
+                      Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
+                      InputMode="InputMode.search" InputId="productSearch" />
+    </MudItem>
+    <MudItem xs="12" sm="5" md="3">
+        <MudSelect T="int?" Value="_categoryId" ValueChanged="OnCategoryChanged" Label="Category" Variant="Variant.Outlined" Clearable="true">
+            @foreach (var c in _categories)
+            {
+                <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Name</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+</MudGrid>
+
+@if (_usingOfflineCatalog)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3" id="productsOfflineNotice">
+        Offline: searching this computer's copy of the catalog (active products only, no cost prices).
+    </MudAlert>
+}
 
 <MudPaper Class="pa-2" Elevation="2">
     <MudTable T="ProductListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
@@ -77,7 +93,7 @@
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <MudText>No products found.</MudText>
+            <MudText>@(string.IsNullOrWhiteSpace(_search) && _categoryId is null ? "No products found." : "No products match your search.")</MudText>
         </NoRecordsContent>
         <LoadingContent>
             <MudText>Loading...</MudText>
@@ -90,6 +106,8 @@
 
 @code {
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    [SupplyParameterFromQuery(Name = "q")] public string? SearchQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "category")] public int? CategoryQuery { get; set; }
 
     private System.Security.Claims.ClaimsPrincipal _user = new();
     private MudTable<ProductListItemDto>? _table;
@@ -97,19 +115,78 @@
     private int? _categoryId;
     private CancellationTokenSource? _debounce;
     private List<Mercurius.Shared.Configuration.ProductCategoryDto> _categories = new();
+    private bool _usingOfflineCatalog;
+    // The search the table last loaded, so a new search starts again from page 1.
+    private string? _lastFilterKey;
 
     protected override async Task OnInitializedAsync()
     {
+        _search = SearchQuery ?? string.Empty;
+        _categoryId = CategoryQuery is > 0 ? CategoryQuery : null;
         _user = (await AuthState).User;
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
-        _categories = await Api.GetCategoryOptionsAsync();
+        try
+        {
+            _categories = await Api.GetCategoryOptionsAsync();
+        }
+        catch (HttpRequestException)
+        {
+            // Offline and never opened online: the category list stays empty, search still works.
+        }
     }
 
     private async Task<TableData<ProductListItemDto>> LoadPageAsync(TableState state, CancellationToken token)
     {
-        var result = await Api.GetAsync(_search, state.Page + 1, state.PageSize, _categoryId,
-            state.SortLabel, state.SortDirection == SortDirection.Descending, token);
-        return new TableData<ProductListItemDto> { Items = result.Items, TotalItems = result.Total };
+        var filterKey = $"{_search.Trim()}|{_categoryId}";
+        var page = filterKey == _lastFilterKey ? state.Page : 0;
+        _lastFilterKey = filterKey;
+        try
+        {
+            if (!Sync.Status.BrowserOnline) throw new HttpRequestException("offline");
+            var result = await Api.GetAsync(_search, page + 1, state.PageSize, _categoryId,
+                state.SortLabel, state.SortDirection == SortDirection.Descending, token);
+            _usingOfflineCatalog = false;
+            if (page != state.Page) _ = InvokeAsync(() => _table?.NavigateTo(page));
+            return new TableData<ProductListItemDto> { Items = result.Items, TotalItems = result.Total };
+        }
+        catch (HttpRequestException)
+        {
+            return await LoadFromDeviceCatalogAsync(state, page);
+        }
+    }
+
+    // Offline: the same search over the till's copy of the catalog (kept fresh by SyncService).
+    private async Task<TableData<ProductListItemDto>> LoadFromDeviceCatalogAsync(TableState state, int page)
+    {
+        var offline = await OfflineStore.GetAllProductsAsync();
+        IEnumerable<OfflineProductDto> filtered = offline;
+        if (_categoryId > 0) filtered = filtered.Where(p => p.CategoryId == _categoryId);
+        if (!string.IsNullOrWhiteSpace(_search))
+        {
+            var s = _search.Trim();
+            filtered = filtered.Where(p => p.Name.Contains(s, StringComparison.OrdinalIgnoreCase)
+                || p.ProductCode.Contains(s, StringComparison.OrdinalIgnoreCase)
+                || (p.Barcode != null && p.Barcode.Contains(s, StringComparison.OrdinalIgnoreCase))
+                || (p.Category != null && p.Category.Contains(s, StringComparison.OrdinalIgnoreCase)));
+        }
+        var desc = state.SortDirection == SortDirection.Descending;
+        filtered = (state.SortLabel ?? string.Empty) switch
+        {
+            "code" => desc ? filtered.OrderByDescending(p => p.ProductCode) : filtered.OrderBy(p => p.ProductCode),
+            "price" => desc ? filtered.OrderByDescending(p => p.SalePrice) : filtered.OrderBy(p => p.SalePrice),
+            "stock" => desc ? filtered.OrderByDescending(p => p.Stock) : filtered.OrderBy(p => p.Stock),
+            _ => desc ? filtered.OrderByDescending(p => p.Name) : filtered.OrderBy(p => p.Name)
+        };
+        var list = filtered.ToList();
+        _usingOfflineCatalog = true;
+        StateHasChanged();
+        return new TableData<ProductListItemDto>
+        {
+            TotalItems = list.Count,
+            Items = list.Skip(page * state.PageSize).Take(state.PageSize)
+                .Select(p => new ProductListItemDto { Id = p.Id, ProductCode = p.ProductCode, Barcode = p.Barcode, Name = p.Name, Category = p.Category, Stock = p.Stock, SalePrice = p.SalePrice, LowStockCount = p.LowStockCount, IsActive = true })
+                .ToList()
+        };
     }
 
     private async Task OnSearchChanged(string value)
@@ -121,17 +198,29 @@
         try
         {
             await Task.Delay(300, token);
+            KeepFiltersInAddress();
             if (_table != null) await _table.ReloadServerData();
         }
         catch (TaskCanceledException)
         {
-            // Superseded by a newer keystroke â€” ignore.
+            // Superseded by a newer keystroke: ignore.
         }
     }
 
     private async Task OnCategoryChanged(int? value)
     {
         _categoryId = value;
+        KeepFiltersInAddress();
         if (_table != null) await _table.ReloadServerData();
+    }
+
+    private void KeepFiltersInAddress()
+    {
+        var url = Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            ["q"] = string.IsNullOrWhiteSpace(_search) ? null : _search.Trim(),
+            ["category"] = _categoryId
+        });
+        Nav.NavigateTo(url, new NavigationOptions { ReplaceHistoryEntry = true });
     }
 }

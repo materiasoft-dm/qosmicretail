@@ -67,7 +67,8 @@ namespace Mercurius.Controllers.Api
                 query = query.Where(p =>
                     (p.Name != null && p.Name.ToLower().Contains(s)) ||
                     (p.ProductCode != null && p.ProductCode.ToLower().Contains(s)) ||
-                    (p.Barcode != null && p.Barcode.ToLower().Contains(s)));
+                    (p.Barcode != null && p.Barcode.ToLower().Contains(s)) ||
+                    (p.ProductCategory != null && p.ProductCategory.Name != null && p.ProductCategory.Name.ToLower().Contains(s)));
             }
             if (categoryId.HasValue && categoryId.Value > 0)
             {

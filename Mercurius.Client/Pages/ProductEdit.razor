@@ -135,7 +135,7 @@ else
                 </MudItem>
                 @foreach (var field in _customFields)
                 {
-                    <MudItem xs="12" sm="6" md="4">
+                    <MudItem xs="12" sm="6" md="4" Class="@(field.FieldType == "checkbox" ? "d-flex align-center" : null)">
                         @switch (field.FieldType)
                         {
                             case "select":
@@ -147,8 +147,9 @@ else
                                 </MudSelect>
                                 break;
                             case "checkbox":
-                                <MudCheckBox T="bool" Value="@(field.Value == "true")" ValueChanged="@((bool v) => field.Value = v ? "true" : null)"
-                                             Label="@FieldLabel(field)" Color="Color.Primary" />
+                                @* A switch, like the Active switch above, so every yes/no on the form looks the same. *@
+                                <MudSwitch T="bool" Value="@(field.Value == "true")" ValueChanged="@((bool v) => field.Value = v ? "true" : null)"
+                                           Label="@FieldLabel(field)" Color="Color.Primary" />
                                 break;
                             case "textarea":
                                 <MudTextField T="string" @bind-Value="field.Value" Label="@FieldLabel(field)" Lines="2" Variant="Variant.Outlined" />

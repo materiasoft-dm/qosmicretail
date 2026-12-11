@@ -66,6 +66,28 @@ public class BlazorOfflineTests : BlazorTestBase
         await AssertNoBlazorErrorAsync();
     }
 
+    /// <summary>Offline, the Products search falls back to the device's catalog instead of breaking the page.</summary>
+    [Fact]
+    public async Task ProductSearch_Offline_UsesTheDeviceCatalog()
+    {
+        await LoginAsAdminAsync();
+        var productName = await CreateTestProductAsync("E2E Offline Search");
+
+        await GotoAppAsync("products");
+        await Page.WaitForFunctionAsync("() => navigator.serviceWorker && navigator.serviceWorker.controller !== null",
+            null, new PageWaitForFunctionOptions { Timeout = OfflineTimeoutMs });
+        await WaitUntilAsync($"async () => (await window.mercuriusOfflineStore.getAllProducts()).some(p => p.name === {System.Text.Json.JsonSerializer.Serialize(productName)})");
+
+        await Context.SetOfflineAsync(true);
+        await Page.Locator("#productSearch").FillAsync(productName);
+        await Assertions.Expect(Page.Locator("#productsOfflineNotice")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        var rows = Page.Locator(".mud-table-body tr.mud-table-row");
+        await Assertions.Expect(rows).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(rows.First).ToContainTextAsync(productName);
+        await AssertNoBlazorErrorAsync();
+        await Context.SetOfflineAsync(false);
+    }
+
     [Fact]
     public async Task OfflineWithNothingSaved_ShowsAMessage_InsteadOfBreakingTheApp()
     {

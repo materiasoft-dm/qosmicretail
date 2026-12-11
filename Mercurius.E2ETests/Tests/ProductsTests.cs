@@ -27,7 +27,7 @@ public class ProductsTests : BlazorTestBase
         await CreateProductViaFormAsync(name, $"E2E-L-{stamp}");
 
         await GotoAppAsync("products");
-        await SearchAsync("Search by name, SKU or barcode...", name);
+        await SearchAsync("Search name, SKU, barcode or category", name);
         var row = Page.Locator(".mud-table-body tr.mud-table-row").Filter(new LocatorFilterOptions { HasTextString = name });
         await Assertions.Expect(row).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(row).ToContainTextAsync("Active");
