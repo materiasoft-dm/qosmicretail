@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">
 
-  <!-- The interactive half of the Blazor Web App: every page and the layout live here and run
-       in the browser on WebAssembly, after being prerendered by the Mercurius host. -->
+  <!-- The interactive half of the Blazor Web App: the WebAssembly entry point (Program.cs) and the
+       files served from the site root (service worker, manifest, icons). The pages and layout live
+       in Mercurius.UI, shared with the installable app (Mercurius.App), and run here in the browser
+       after being prerendered by the Mercurius host. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
@@ -13,11 +15,11 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Authentication" Version="10.0.16" />
-    <PackageReference Include="MudBlazor" Version="9.10.0" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Mercurius.Shared\Mercurius.Shared.csproj" />
+    <ProjectReference Include="..\Mercurius.UI\Mercurius.UI.csproj" />
   </ItemGroup>
 
 </Project>
