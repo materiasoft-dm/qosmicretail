@@ -157,6 +157,8 @@ namespace Mercurius.Services.Loyverse
         public string ReceiptNumber { get; set; } = "";
         public string? ReceiptType { get; set; }
         public DateTime ReceiptDate { get; set; }
+        // When Loyverse's server received it (an offline till can send a receipt hours after its date).
+        public DateTime? CreatedAt { get; set; }
         public DateTime? CancelledAt { get; set; }
         public decimal TotalMoney { get; set; }
         public string? Note { get; set; }

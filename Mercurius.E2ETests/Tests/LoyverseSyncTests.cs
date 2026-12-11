@@ -8,7 +8,8 @@ namespace Mercurius.E2ETests.Tests;
 /// <summary>
 /// Settings, Loyverse sync: save a token, run the sync against a fake Loyverse (FakeLoyverseServer),
 /// and check what lands in Mercurius: products with category/price/barcode, stock set through an
-/// adjustment, sales as history that don't touch stock, and that running it again doesn't double anything.
+/// adjustment, old sales as history that don't touch stock, running it again doesn't double anything, and a
+/// later sale takes its own units out of stock while only a delivery shows up as an adjustment.
 /// </summary>
 public class LoyverseSyncTests : BlazorTestBase
 {
@@ -105,7 +106,30 @@ public class LoyverseSyncTests : BlazorTestBase
         await Assertions.Expect(Counter("Products updated")).ToContainTextAsync("3");
         await Assertions.Expect(Counter("Sales imported")).ToContainTextAsync("0");
         await Assertions.Expect(Counter("Sales already there")).ToContainTextAsync("2");
-        Assert.Equal(40m, (await LoyProductsAsync()).Single(p => p.GetProperty("name").GetString() == "Loy Aspirin 500mg").GetProperty("stock").GetDecimal());
+        Assert.Equal(40m, AspirinStock(await LoyProductsAsync()));
+        await Assertions.Expect(Counter("Stock adjustments")).ToContainTextAsync("0");
+
+        // Later in Loyverse: 3 sold, then 10 delivered (40 - 3 + 10 = 47).
+        Fixture.Server.FakeLoyverse.SellAspirinNow("9-1003", 3);
+        Fixture.Server.FakeLoyverse.ReceiveAspirin(10);
+
+        // The new sale takes its 3 out of stock as a sale; only the delivery is an adjustment (+10),
+        // under the ongoing reason, not "Migration", and no decrease is recorded for the sale.
+        await RunSyncAsync();
+        await Assertions.Expect(Counter("Sales imported")).ToContainTextAsync("1");
+        await Assertions.Expect(Counter("Units sold from stock")).ToContainTextAsync("3");
+        await Assertions.Expect(Counter("Stock adjustments")).ToContainTextAsync("1");
+        Assert.Equal(47m, AspirinStock(await LoyProductsAsync()));
+
+        await GotoAppAsync("adjustments");
+        var adjustments = Page.Locator("article.content");
+        await Assertions.Expect(adjustments).ToContainTextAsync("Loyverse stock sync",
+            new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(adjustments).Not.ToContainTextAsync("Loyverse stock sync (decrease)");
+        await Assertions.Expect(adjustments).Not.ToContainTextAsync("Migration from Loyverse (decrease)");
         await AssertNoBlazorErrorAsync();
     }
+
+    private static decimal AspirinStock(List<JsonElement> products) =>
+        products.Single(p => p.GetProperty("name").GetString() == "Loy Aspirin 500mg").GetProperty("stock").GetDecimal();
 }

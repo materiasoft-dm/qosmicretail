@@ -15,7 +15,7 @@ namespace Mercurius.Repo.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.13");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Mercurius.Repo.IdentityModel.MercuriusRole", b =>
                 {
@@ -694,6 +694,9 @@ namespace Mercurius.Repo.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Provider")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("StockSyncedUtc")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("TenantId")

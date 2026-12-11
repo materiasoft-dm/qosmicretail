@@ -59,7 +59,8 @@ namespace Mercurius.Services.Loyverse
                 {
                     Status = s.Status, Stage = s.Stage, ProductsCreated = s.ProductsCreated, ProductsUpdated = s.ProductsUpdated,
                     CategoriesCreated = s.CategoriesCreated, StockAdjusted = s.StockAdjusted, SalesImported = s.SalesImported,
-                    SalesAlreadyThere = s.SalesAlreadyThere, SalesSkipped = s.SalesSkipped, Total = s.Total, Processed = s.Processed,
+                    SalesAlreadyThere = s.SalesAlreadyThere, SalesSkipped = s.SalesSkipped,
+                    SalesDeductedStock = s.SalesDeductedStock, UnitsSold = s.UnitsSold, Total = s.Total, Processed = s.Processed,
                     Error = s.Error, Log = s.Log.ToList(), StartedAt = s.StartedAt, CompletedAt = s.CompletedAt
                 };
             }
@@ -107,9 +108,16 @@ namespace Mercurius.Services.Loyverse
     /// <summary>
     /// Brings a Loyverse shop into Mercurius: categories, products (items and their variants), stock and
     /// recent sales. Safe to run again: a product is matched by its Loyverse variant id (kept as its
-    /// SyncId) and updated; a sale by its receipt number and created once. Stock is set to Loyverse's count
-    /// by recording an adjustment ("Migration from Loyverse"), so the Adjustments report explains it. Sales
-    /// are history: they never touch stock, because Loyverse's count already includes them.
+    /// SyncId) and updated; a sale by its receipt number and created once.
+    ///
+    /// Stock, in this order:
+    ///   1. Receipts are read before stock levels, and the moment stock is read is remembered
+    ///      (IntegrationSetting.StockSyncedUtc).
+    ///   2. An imported sale that Loyverse received after the previous stock read takes its quantity out of
+    ///      stock, like a sale rung up here. Older ones are history only: that earlier count already had them.
+    ///   3. Whatever difference is left to Loyverse's count is recorded as an adjustment: deliveries, recounts
+    ///      and write-offs done in Loyverse. The very first stock sync is labelled "Migration from Loyverse";
+    ///      later ones "Loyverse stock sync". So a sale shows up once, as a sale, not again as an adjustment.
     /// </summary>
     public sealed class LoyverseSyncService
     {
@@ -117,6 +125,8 @@ namespace Mercurius.Services.Loyverse
         public const string TokenPurpose = "Mercurius.Integrations.Token";
         public const string StockInReason = "Migration from Loyverse";
         public const string StockOutReason = "Migration from Loyverse (decrease)";
+        public const string SyncInReason = "Loyverse stock sync";
+        public const string SyncOutReason = "Loyverse stock sync (decrease)";
 
         private readonly LoyverseClient _client;
         private readonly IServiceScopeFactory _scopes;
@@ -154,16 +164,41 @@ namespace Mercurius.Services.Loyverse
             }
         }
 
+        private async Task<DateTime?> GetStockSyncedUtcAsync(int tenantId, CancellationToken ct)
+        {
+            var (scope, uow) = Open(tenantId);
+            using (scope)
+            {
+                var setting = (await uow.Repository<IntegrationSetting>().FindAsync(s => s.Provider == Provider, ct)).FirstOrDefault();
+                return setting?.StockSyncedUtc;
+            }
+        }
+
         public async Task RunAsync(LoyverseSyncJob job, CancellationToken ct)
         {
             var t = job.TenantId;
             var token = await GetTokenAsync(t, ct) ?? throw new InvalidOperationException("No Loyverse access token is saved.");
+            var previousStockRead = await GetStockSyncedUtcAsync(t, ct);
 
             _tracker.Update(t, s => s.Stage = "Reading products from Loyverse");
             var categories = await _client.GetAllAsync<LvCategory>(token, "categories", true, ct);
             var items = await _client.GetAllAsync<LvItem>(token, "items", true, ct);
-            var inventory = await _client.GetAllAsync<LvStock>(token, "inventory", false, ct);
             var devices = await _client.GetAllAsync<LvDevice>(token, "pos_devices", false, ct);
+
+            // Receipts before stock: a sale made while this runs is then either in the count read below or
+            // received after it (and so deducted by the next sync), never neither.
+            List<LvReceipt> sales = new();
+            if (job.ImportSales)
+            {
+                _tracker.Update(t, s => s.Stage = "Reading sales from Loyverse");
+                var receipts = await _client.GetAllAsync<LvReceipt>(token, "receipts", false, ct, planLimit => _tracker.Log(t, planLimit));
+                sales = receipts.Where(r => r.ReceiptType == "SALE" && r.CancelledAt == null && r.LineItems.Count > 0).ToList();
+                var left = receipts.Count - sales.Count;
+                _tracker.Log(t, $"{sales.Count} sales in Loyverse" + (left > 0 ? $" ({left} refunds or cancelled receipts are not imported yet)." : "."));
+            }
+
+            var stockReadUtc = DateTime.UtcNow;
+            var inventory = await _client.GetAllAsync<LvStock>(token, "inventory", false, ct);
             _tracker.Log(t, $"Loyverse has {items.Count} items, {categories.Count} categories, {inventory.Count} stock levels.");
 
             var categoryNames = categories.ToDictionary(c => c.Id, c => c.Name);
@@ -182,28 +217,43 @@ namespace Mercurius.Services.Loyverse
             var salesNote = "";
             if (job.ImportSales)
             {
-                _tracker.Update(t, s => { s.Stage = "Reading sales from Loyverse"; s.Total = 0; s.Processed = 0; });
-                var receipts = await _client.GetAllAsync<LvReceipt>(token, "receipts", false, ct, planLimit => _tracker.Log(t, planLimit));
+                // Only products whose stock Loyverse tracks lose stock to a sale; the rest have no count.
+                var tracked = products.Where(p => p.Stock.HasValue).Select(p => p.ExternalId).ToHashSet();
                 var deviceNames = devices.ToDictionary(d => d.Id, d => d.Name);
-                var sales = receipts.Where(r => r.ReceiptType == "SALE" && r.CancelledAt == null && r.LineItems.Count > 0).ToList();
-                var left = receipts.Count - sales.Count;
-                _tracker.Log(t, $"{sales.Count} sales to import" + (left > 0 ? $" ({left} refunds or cancelled receipts are not imported yet)." : "."));
-                _tracker.Update(t, s => { s.Stage = "Importing sales"; s.Total = sales.Count; });
+                _tracker.Update(t, s => { s.Stage = "Importing sales"; s.Total = sales.Count; s.Processed = 0; });
                 foreach (var batch in sales.Chunk(100))
                 {
-                    await ImportSalesAsync(job, batch, deviceNames, ct);
+                    await ImportSalesAsync(job, batch, deviceNames, previousStockRead, tracked, ct);
                     _tracker.Update(t, s => s.Processed += batch.Length);
                 }
-                salesNote = $", {_tracker.Get(t).SalesImported} sales";
+                var st = _tracker.Get(t);
+                salesNote = $", {st.SalesImported} sales";
+                if (st.SalesDeductedStock > 0)
+                    _tracker.Log(t, $"{st.SalesDeductedStock} new sales took {st.UnitsSold:0.##} units out of stock.");
+            }
+
+            if (job.UpdateStock)
+            {
+                var firstStockSync = previousStockRead == null;
+                var withStock = products.Where(p => p.Stock.HasValue).ToList();
+                _tracker.Update(t, s => { s.Stage = "Matching stock to Loyverse"; s.Total = withStock.Count; s.Processed = 0; });
+                foreach (var batch in withStock.Chunk(250))
+                {
+                    await ReconcileStockAsync(job, batch, firstStockSync, ct);
+                    _tracker.Update(t, s => s.Processed += batch.Length);
+                }
+                _tracker.Log(t, _tracker.Get(t).StockAdjusted == 0
+                    ? "Stock matches Loyverse; no adjustments needed."
+                    : $"{_tracker.Get(t).StockAdjusted} products adjusted to Loyverse's count ({(firstStockSync ? StockInReason : SyncInReason)}).");
             }
 
             var summary = $"{_tracker.Get(t).ProductsCreated + _tracker.Get(t).ProductsUpdated} products{salesNote}";
-            await SaveResultAsync(t, summary, ct);
+            await SaveResultAsync(t, summary, job.UpdateStock ? stockReadUtc : null, ct);
             _tracker.Log(t, "Finished: " + summary);
             _tracker.Update(t, s => { s.Status = "Completed"; s.Stage = "Done"; s.CompletedAt = DateTime.UtcNow; });
         }
 
-        private async Task SaveResultAsync(int tenantId, string summary, CancellationToken ct)
+        private async Task SaveResultAsync(int tenantId, string summary, DateTime? stockReadUtc, CancellationToken ct)
         {
             var (scope, uow) = Open(tenantId);
             using (scope)
@@ -212,6 +262,7 @@ namespace Mercurius.Services.Loyverse
                 if (setting == null) return;
                 setting.LastSyncUtc = DateTime.UtcNow;
                 setting.LastSyncSummary = summary;
+                if (stockReadUtc != null) setting.StockSyncedUtc = stockReadUtc;
                 await uow.Repository<IntegrationSetting>().UpdateAsync(setting, ct);
                 await uow.SaveChangesAsync(ct);
             }
@@ -260,7 +311,6 @@ namespace Mercurius.Services.Loyverse
                     .GroupBy(c => c.Name.Trim().ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
                 var ids = batch.Select(p => p.ExternalId).ToList();
                 var existing = uow.Query<Product>().Where(p => ids.Contains(p.SyncId)).ToList().ToDictionary(p => p.SyncId);
-                var touched = new List<(Product Product, decimal Target)>();
                 int created = 0, updated = 0, newCategories = 0;
 
                 foreach (var row in batch)
@@ -326,57 +376,72 @@ namespace Mercurius.Services.Loyverse
                         await uow.Repository<Product>().AddAsync(product, ct);
                         created++;
                     }
-                    if (job.UpdateStock && row.Stock.HasValue) touched.Add((product, row.Stock.Value));
                 }
                 await uow.SaveChangesAsync(ct);
 
-                // Stock: bring each product to Loyverse's count with an adjustment that says why.
-                var adjusted = 0;
-                if (touched.Count > 0)
-                {
-                    AdjustmentReason? inReason = null, outReason = null;
-                    foreach (var (product, target) in touched)
-                    {
-                        var delta = target - product.CurrentStock;
-                        if (delta == 0) continue;
-                        var inbound = delta > 0;
-                        var reason = inbound ? inReason ??= await GetOrCreateReasonAsync(uow, true, ct) : outReason ??= await GetOrCreateReasonAsync(uow, false, ct);
-                        await uow.Repository<Adjustment>().AddAsync(new Adjustment
-                        {
-                            AdjustmentDate = now,
-                            ReasonId = reason.Id,
-                            Quantity = Math.Abs(delta),
-                            CreatedBy = job.UserId,
-                            CreatedDate = now,
-                            ProductId = product.Id,
-                            Note = $"Stock was {product.CurrentStock:0.##}, Loyverse has {target:0.##}.",
-                            LocationId = job.LocationId,
-                            IsActive = true,
-                            Filenames = ""
-                        }, ct);
-                        product.CurrentStock = target;
-                        await uow.Repository<Product>().UpdateAsync(product, ct);
-                        adjusted++;
-                    }
-                    await uow.SaveChangesAsync(ct);
-                }
-
                 _tracker.Update(job.TenantId, s =>
                 {
-                    s.ProductsCreated += created; s.ProductsUpdated += updated; s.CategoriesCreated += newCategories; s.StockAdjusted += adjusted;
+                    s.ProductsCreated += created; s.ProductsUpdated += updated; s.CategoriesCreated += newCategories;
                 });
             }
         }
 
-        private static async Task<AdjustmentReason> GetOrCreateReasonAsync(IUnitOfWork uow, bool inbound, CancellationToken ct)
+        // Brings each product to Loyverse's count, after this run's sales have already taken their share,
+        // with an adjustment that says why. What is left is what Loyverse changed outside of sales.
+        private async Task ReconcileStockAsync(LoyverseSyncJob job, ProductRow[] batch, bool firstStockSync, CancellationToken ct)
         {
-            var name = inbound ? StockInReason : StockOutReason;
+            var (scope, uow) = Open(job.TenantId);
+            using (scope)
+            {
+                var now = DateTime.UtcNow;
+                var ids = batch.Select(p => p.ExternalId).ToList();
+                var products = uow.Query<Product>().Where(p => ids.Contains(p.SyncId)).ToList().ToDictionary(p => p.SyncId);
+                AdjustmentReason? inReason = null, outReason = null;
+                var adjusted = 0;
+                foreach (var row in batch)
+                {
+                    if (!row.Stock.HasValue || !products.TryGetValue(row.ExternalId, out var product)) continue;
+                    var target = row.Stock.Value;
+                    var delta = target - product.CurrentStock;
+                    if (delta == 0) continue;
+                    var inbound = delta > 0;
+                    var reason = inbound
+                        ? inReason ??= await GetOrCreateReasonAsync(uow, true, firstStockSync, ct)
+                        : outReason ??= await GetOrCreateReasonAsync(uow, false, firstStockSync, ct);
+                    await uow.Repository<Adjustment>().AddAsync(new Adjustment
+                    {
+                        AdjustmentDate = now,
+                        ReasonId = reason.Id,
+                        Quantity = Math.Abs(delta),
+                        CreatedBy = job.UserId,
+                        CreatedDate = now,
+                        ProductId = product.Id,
+                        Note = $"Stock was {product.CurrentStock:0.##}, Loyverse has {target:0.##}.",
+                        LocationId = job.LocationId,
+                        IsActive = true,
+                        Filenames = ""
+                    }, ct);
+                    product.CurrentStock = target;
+                    await uow.Repository<Product>().UpdateAsync(product, ct);
+                    adjusted++;
+                }
+                await uow.SaveChangesAsync(ct);
+                _tracker.Update(job.TenantId, s => s.StockAdjusted += adjusted);
+            }
+        }
+
+        private static async Task<AdjustmentReason> GetOrCreateReasonAsync(IUnitOfWork uow, bool inbound, bool firstStockSync, CancellationToken ct)
+        {
+            var name = firstStockSync ? (inbound ? StockInReason : StockOutReason) : (inbound ? SyncInReason : SyncOutReason);
             var found = (await uow.Repository<AdjustmentReason>().FindAsync(r => r.Name == name, ct)).FirstOrDefault();
             if (found != null) return found;
             var created = new AdjustmentReason
             {
                 Name = name,
-                Description = inbound ? "Stock loaded from Loyverse when the shop moved over." : "Stock was lower in Loyverse than here.",
+                Description = firstStockSync
+                    ? (inbound ? "Stock loaded from Loyverse when the shop moved over." : "Stock was lower in Loyverse than here.")
+                    : (inbound ? "Loyverse had more stock than here (a delivery or recount done in Loyverse)."
+                               : "Loyverse had less stock than here, after sales (a write-off or recount done in Loyverse)."),
                 IsActive = true,
                 IsInbound = inbound
             };
@@ -387,7 +452,13 @@ namespace Mercurius.Services.Loyverse
 
         // ------------------------------------------------------------------ sales
 
-        private async Task ImportSalesAsync(LoyverseSyncJob job, LvReceipt[] batch, Dictionary<string, string?> deviceNames, CancellationToken ct)
+        // A sale Loyverse received after the previous stock read isn't in the stock copied then, so it takes
+        // its quantity out of stock here (tracked products only). Before any stock read, nothing is deducted.
+        internal static bool DeductsStock(LvReceipt receipt, DateTime? previousStockRead) =>
+            previousStockRead is DateTime cutoff && (receipt.CreatedAt ?? receipt.ReceiptDate) >= cutoff;
+
+        private async Task ImportSalesAsync(LoyverseSyncJob job, LvReceipt[] batch, Dictionary<string, string?> deviceNames,
+            DateTime? previousStockRead, HashSet<Guid> trackedVariants, CancellationToken ct)
         {
             var (scope, uow) = Open(job.TenantId);
             using (scope)
@@ -396,15 +467,17 @@ namespace Mercurius.Services.Loyverse
                 var syncList = syncIds.Values.ToList();
                 var already = uow.Query<Invoice>().Where(i => syncList.Contains(i.SyncId)).Select(i => i.SyncId).ToList().ToHashSet();
                 var variantIds = batch.SelectMany(r => r.LineItems).Select(l => l.VariantId).Distinct().ToList();
-                var products = uow.Query<Product>().Where(p => variantIds.Contains(p.SyncId))
-                    .Select(p => new { p.SyncId, p.Id }).ToList().ToDictionary(p => p.SyncId, p => p.Id);
+                var products = uow.Query<Product>().Where(p => variantIds.Contains(p.SyncId)).ToList().ToDictionary(p => p.SyncId);
 
-                int created = 0, existed = 0, skipped = 0;
+                int created = 0, existed = 0, skipped = 0, deducting = 0;
+                decimal units = 0;
+                var stockChanged = new HashSet<Product>();
                 foreach (var receipt in batch)
                 {
                     var syncId = syncIds[receipt.ReceiptNumber];
                     if (already.Contains(syncId)) { existed++; continue; }
                     if (receipt.LineItems.Any(l => !products.ContainsKey(l.VariantId))) { skipped++; continue; }
+                    var deduct = DeductsStock(receipt, previousStockRead);
 
                     var date = DateTime.SpecifyKind(receipt.ReceiptDate, DateTimeKind.Utc);
                     var payment = receipt.Payments.FirstOrDefault();
@@ -435,7 +508,7 @@ namespace Mercurius.Services.Loyverse
                             // The repository only stamps the tenant on the invoice it is given, not on lines added
                             // through it: without this the lines are hidden by the tenant filter (zero sales).
                             TenantId = job.TenantId,
-                            ProductId = products[line.VariantId],
+                            ProductId = products[line.VariantId].Id,
                             Quantity = line.Quantity,
                             SalePrice = line.Price,
                             CostPrice = line.Cost ?? 0,
@@ -443,12 +516,25 @@ namespace Mercurius.Services.Loyverse
                             Remarks = "",
                             StatusId = (int)StatusCollection.InvoiceStatus.Completed
                         });
+                        if (deduct && trackedVariants.Contains(line.VariantId))
+                        {
+                            var product = products[line.VariantId];
+                            product.CurrentStock -= line.Quantity;
+                            stockChanged.Add(product);
+                            units += line.Quantity;
+                        }
                     }
                     await uow.Repository<Invoice>().AddAsync(invoice, ct);
                     created++;
+                    if (deduct) deducting++;
                 }
+                foreach (var product in stockChanged) await uow.Repository<Product>().UpdateAsync(product, ct);
                 await uow.SaveChangesAsync(ct);
-                _tracker.Update(job.TenantId, s => { s.SalesImported += created; s.SalesAlreadyThere += existed; s.SalesSkipped += skipped; });
+                _tracker.Update(job.TenantId, s =>
+                {
+                    s.SalesImported += created; s.SalesAlreadyThere += existed; s.SalesSkipped += skipped;
+                    s.SalesDeductedStock += deducting; s.UnitsSold += units;
+                });
             }
         }
 

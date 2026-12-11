@@ -22,7 +22,7 @@ namespace Mercurius.Shared.Loyverse
 
     public class StartLoyverseSyncRequest
     {
-        /// <summary>Set each product's stock to Loyverse's count (recorded as an adjustment).</summary>
+        /// <summary>Match each product's stock to Loyverse's count; what new sales don't explain is recorded as an adjustment.</summary>
         public bool UpdateStock { get; set; } = true;
         public bool ImportSales { get; set; } = true;
     }
@@ -39,6 +39,9 @@ namespace Mercurius.Shared.Loyverse
         public int SalesImported { get; set; }
         public int SalesAlreadyThere { get; set; }
         public int SalesSkipped { get; set; }
+        /// <summary>New sales (made after the last stock sync) that took their quantity out of stock, and how many units.</summary>
+        public int SalesDeductedStock { get; set; }
+        public decimal UnitsSold { get; set; }
         public int Total { get; set; }
         public int Processed { get; set; }
         public string? Error { get; set; }

@@ -17,7 +17,7 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -728,6 +728,9 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
 
                     b.Property<string>("Provider")
                         .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("StockSyncedUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<int>("TenantId")
                         .HasColumnType("int");

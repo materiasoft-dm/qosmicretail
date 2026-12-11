@@ -18,6 +18,9 @@ public sealed class FakeLoyverseServer : IDisposable
     public const string OldVariant = "33333333-3333-3333-3333-333333333333";
 
     private readonly HttpListener _listener = new();
+    private readonly object _gate = new();
+    private decimal _aspirinStock = 40;
+    private readonly List<string> _laterReceipts = new();
     private readonly CancellationTokenSource _stop = new();
     public string BaseUrl { get; }
 
@@ -50,7 +53,32 @@ public sealed class FakeLoyverseServer : IDisposable
         }
     }
 
-    private static void Handle(HttpListenerContext ctx)
+    /// <summary>
+    /// A sale rung up in Loyverse "now": a receipt Loyverse received just now, and the stock it took.
+    /// </summary>
+    public void SellAspirinNow(string receiptNumber, int quantity)
+    {
+        var now = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        var total = quantity * 5;
+        lock (_gate)
+        {
+            _aspirinStock -= quantity;
+            _laterReceipts.Add($$"""
+                {"receipt_number":"{{receiptNumber}}","receipt_type":"SALE","receipt_date":"{{now}}","created_at":"{{now}}","cancelled_at":null,"total_money":{{total}},
+                 "note":null,"pos_device_id":"d1",
+                 "line_items":[{"id":"{{Guid.NewGuid()}}","variant_id":"{{AspirinVariant}}","item_name":"Loy Aspirin 500mg","quantity":{{quantity}},"price":5,"cost":2.5,"total_money":{{total}}}],
+                 "payments":[{"name":"Cash","type":"CASH","money_amount":{{total}}}]}
+                """);
+        }
+    }
+
+    /// <summary>Stock received in Loyverse (a delivery), with no sale behind it.</summary>
+    public void ReceiveAspirin(int quantity)
+    {
+        lock (_gate) _aspirinStock += quantity;
+    }
+
+    private void Handle(HttpListenerContext ctx)
     {
         string body;
         var status = 200;
@@ -67,7 +95,7 @@ public sealed class FakeLoyverseServer : IDisposable
                 "merchant" => "{\"id\":\"m1\",\"business_name\":\"E2E Pharmacy\",\"currency\":{\"code\":\"PHP\"}}",
                 "categories" => "{\"categories\":[{\"id\":\"c1\",\"name\":\"Loy Pain Relief\"},{\"id\":\"c2\",\"name\":\"Loy Cough\"}],\"cursor\":null}",
                 "items" => Items,
-                "inventory" => $"{{\"inventory_levels\":[{{\"variant_id\":\"{AspirinVariant}\",\"store_id\":\"s1\",\"in_stock\":40}},{{\"variant_id\":\"{OldVariant}\",\"store_id\":\"s1\",\"in_stock\":0}}],\"cursor\":null}}",
+                "inventory" => $"{{\"inventory_levels\":[{{\"variant_id\":\"{AspirinVariant}\",\"store_id\":\"s1\",\"in_stock\":{AspirinStock}}},{{\"variant_id\":\"{OldVariant}\",\"store_id\":\"s1\",\"in_stock\":0}}],\"cursor\":null}}",
                 "pos_devices" => "{\"pos_devices\":[{\"id\":\"d1\",\"name\":\"Front counter\"}],\"cursor\":null}",
                 "receipts" => Receipts,
                 _ => "{\"errors\":[{\"code\":\"NOT_FOUND\"}]}"
@@ -80,6 +108,8 @@ public sealed class FakeLoyverseServer : IDisposable
         ctx.Response.OutputStream.Write(bytes);
         ctx.Response.Close();
     }
+
+    private decimal AspirinStock { get { lock (_gate) return _aspirinStock; } }
 
     private static string Items => $$"""
         {"items":[
@@ -95,7 +125,19 @@ public sealed class FakeLoyverseServer : IDisposable
         ],"cursor":null}
         """;
 
-    private static string Receipts => $$"""
+    private string Receipts
+    {
+        get
+        {
+            string later;
+            lock (_gate) later = string.Concat(_laterReceipts.Select(r => "," + r));
+            var initial = InitialReceipts;
+            var end = initial.LastIndexOf("],\"cursor\":null}", StringComparison.Ordinal);
+            return initial.Insert(end, later);
+        }
+    }
+
+    private static string InitialReceipts => $$"""
         {"receipts":[
           {"receipt_number":"9-1001","receipt_type":"SALE","receipt_date":"2026-12-01T09:30:00.000Z","cancelled_at":null,"total_money":10,
            "note":null,"pos_device_id":"d1",

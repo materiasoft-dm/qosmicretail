@@ -68,9 +68,9 @@ else
             products are matched and updated, and a sale is only ever imported once.
         </MudText>
         <MudCheckBox @bind-Value="_updateStock" Disabled="IsRunning" Color="Color.Primary"
-                     Label="Set stock to Loyverse's counts (recorded as an adjustment: Migration from Loyverse)" />
+                     Label="Match stock to Loyverse's counts. New sales take their own units out; anything else (deliveries, recounts) is recorded as an adjustment." />
         <MudCheckBox @bind-Value="_importSales" Disabled="IsRunning" Color="Color.Primary"
-                     Label="Import sales as invoices (Loyverse only returns the last 31 days on a free plan). They never change stock." />
+                     Label="Import sales as invoices (Loyverse only returns the last 31 days on a free plan). Sales made since the last stock sync take their units out of stock; older ones are history only." />
 
         @if (_settings.LastSyncUtc is { } last)
         {
@@ -112,6 +112,7 @@ else
                 <div><MudText Typo="Typo.h5">@status.StockAdjusted</MudText><MudText Typo="Typo.caption">Stock adjustments</MudText></div>
                 <div><MudText Typo="Typo.h5">@status.SalesImported</MudText><MudText Typo="Typo.caption">Sales imported</MudText></div>
                 <div><MudText Typo="Typo.h5">@status.SalesAlreadyThere</MudText><MudText Typo="Typo.caption">Sales already there</MudText></div>
+                <div><MudText Typo="Typo.h5">@status.UnitsSold.ToString("0.##")</MudText><MudText Typo="Typo.caption">Units sold from stock</MudText></div>
             </div>
             @if (status.SalesSkipped > 0)
             {

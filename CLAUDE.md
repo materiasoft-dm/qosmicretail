@@ -325,13 +325,19 @@ access token; read-only, nothing is ever written to Loyverse). Permission `CONFI
   tune throttling; the E2E suite uses `FakeLoyverseServer` through these.
 - **Re-runnable.** Product = Loyverse *variant*; its id is kept as `Product.SyncId`, so a re-run updates name, SKU,
   barcode, category (created by name if new), cost, price and low-stock level. Items deleted in Loyverse come over
-  inactive. **Stock** is set to Loyverse's count by recording an `Adjustment` with reason "Migration from Loyverse"
-  (or "... (decrease)" when Loyverse is lower, e.g. negative stock), only for items whose stock Loyverse tracks and only
-  when it differs. **Sales** are history: one `Invoice` per receipt (`LV-<receipt number>`, SyncId derived from the
-  number so it is created once, `SourceChannel = "Loyverse"`), lines keep Loyverse's price/cost and a discounted line
-  keeps what was charged in `CustomTotalPrice`. They never change stock (Loyverse's count already includes them) and a
-  sale of an unknown product is skipped and counted. Loyverse only serves the last 31 days of receipts without its paid
-  "Unlimited sales history" plan; the page says so. Refunds and cancelled receipts are not imported yet.
+  inactive. **Sales**: one `Invoice` per receipt (`LV-<receipt number>`, SyncId derived from the number so it is
+  created once, `SourceChannel = "Loyverse"`), lines keep Loyverse's price/cost and a discounted line keeps what was
+  charged in `CustomTotalPrice`; a sale of an unknown product is skipped and counted. Loyverse only serves the last 31
+  days of receipts without its paid "Unlimited sales history" plan; the page says so. Refunds and cancelled receipts are
+  not imported yet.
+- **Stock, in this order** (so a sale is recorded once, as a sale, never also as an adjustment): receipts are read
+  *before* stock levels and the moment stock is read is kept in `IntegrationSettings.StockSyncedUtc`. An imported sale
+  that Loyverse received (`created_at`) after the *previous* stock read takes its units out of `CurrentStock`; older
+  ones are history only (that count already had them), and before the first stock sync nothing is deducted. Then each
+  tracked product is brought to Loyverse's count with an `Adjustment` for whatever is left (deliveries, recounts,
+  write-offs done in Loyverse): reason "Migration from Loyverse" / "... (decrease)" on the very first stock sync,
+  "Loyverse stock sync" / "... (decrease)" after that. Only items whose stock Loyverse tracks, only when it differs.
+  Migration `AddLoyverseStockSyncedUtc` seeds `StockSyncedUtc = LastSyncUtc` for shops that had already synced.
 - Verified against the real account: sales (gross, discounts, net, cost, gross profit), stock units and stock cost value
   all equal Loyverse's. Tests: `LoyverseSyncTests` (fake Loyverse). Migration `AddIntegrationSettings` (both providers).
 
