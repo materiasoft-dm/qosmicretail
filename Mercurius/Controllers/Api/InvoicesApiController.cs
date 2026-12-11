@@ -35,9 +35,14 @@ namespace Mercurius.Controllers.Api
         }
 
         // sortBy: number | date (default) | due | status | paid.
+        // from/to: calendar days (yyyy-MM-dd), both inclusive, in the viewer's time zone
+        // (utcOffsetMinutes, e.g. 480 for Manila). Invoice dates are stored in UTC, so the range is
+        // the viewer's days turned into UTC bounds — same as the dashboard's "today". Either may be
+        // left out for an open-ended range.
         [HttpGet]
         public ActionResult<InvoiceListResultDto> Get(string? search = null, int page = 1, int pageSize = 25,
-            string? sortBy = null, bool desc = true, CancellationToken ct = default)
+            string? sortBy = null, bool desc = true, DateTime? from = null, DateTime? to = null,
+            int? utcOffsetMinutes = null, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
             if (page < 1) page = 1;
@@ -45,6 +50,20 @@ namespace Mercurius.Controllers.Api
             if (pageSize > 200) pageSize = 200;
 
             var query = _unitOfWork.Query<Invoice>();
+            if (from.HasValue && to.HasValue && from.Value.Date > to.Value.Date)
+                (from, to) = (to, from);
+            var offset = TimeSpan.FromMinutes(Math.Clamp(
+                utcOffsetMinutes ?? (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).TotalMinutes, -14 * 60, 14 * 60));
+            if (from.HasValue)
+            {
+                var fromUtc = DateTime.SpecifyKind(from.Value.Date - offset, DateTimeKind.Utc);
+                query = query.Where(i => i.InvoiceDate >= fromUtc);
+            }
+            if (to.HasValue)
+            {
+                var toUtcExclusive = DateTime.SpecifyKind(to.Value.Date.AddDays(1) - offset, DateTimeKind.Utc);
+                query = query.Where(i => i.InvoiceDate < toUtcExclusive);
+            }
             if (!string.IsNullOrWhiteSpace(search))
             {
                 var s = search.Trim().ToLowerInvariant();
