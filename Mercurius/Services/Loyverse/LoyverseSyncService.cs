@@ -26,7 +26,13 @@ namespace Mercurius.Services.Loyverse
 
         public bool TryStart(int tenantId)
         {
-            var fresh = new LoyverseSyncStatusDto { Status = "Running", Stage = "Starting", StartedAt = DateTime.UtcNow };
+            var now = DateTime.UtcNow;
+            var fresh = new LoyverseSyncStatusDto
+            {
+                Status = "Running", Stage = "Starting", Detail = "Waiting for the sync worker to pick this up…",
+                StartedAt = now, StageStartedAt = now,
+                Entries = { new LoyverseLogEntryDto { AtUtc = now, Message = "Sync requested", Kind = "step" } }
+            };
             while (true)
             {
                 if (_states.TryGetValue(tenantId, out var current))
@@ -44,11 +50,24 @@ namespace Mercurius.Services.Loyverse
             lock (state) change(state);
         }
 
-        public void Log(int tenantId, string message) => Update(tenantId, s =>
+        public void Log(int tenantId, string message, string kind = "info") => Update(tenantId, s => AddEntry(s, message, kind));
+
+        /// <summary>A new stage: shown as the heading, logged, and its own timer restarted.</summary>
+        public void Step(int tenantId, string stage, string? detail = null, int total = 0) => Update(tenantId, s =>
         {
-            s.Log.Add($"{DateTime.UtcNow:HH:mm:ss}  {message}");
-            if (s.Log.Count > 200) s.Log.RemoveAt(0);
+            s.Stage = stage; s.Detail = detail; s.StageStartedAt = DateTime.UtcNow;
+            s.Total = total; s.Processed = 0;
+            AddEntry(s, stage, "step");
         });
+
+        /// <summary>What is happening within the stage right now. Not logged: it changes too often.</summary>
+        public void Detail(int tenantId, string detail) => Update(tenantId, s => s.Detail = detail);
+
+        private static void AddEntry(LoyverseSyncStatusDto s, string message, string kind)
+        {
+            s.Entries.Add(new LoyverseLogEntryDto { AtUtc = DateTime.UtcNow, Message = message, Kind = kind });
+            if (s.Entries.Count > 300) s.Entries.RemoveAt(0);
+        }
 
         public LoyverseSyncStatusDto Get(int tenantId)
         {
@@ -57,11 +76,11 @@ namespace Mercurius.Services.Loyverse
             {
                 return new LoyverseSyncStatusDto
                 {
-                    Status = s.Status, Stage = s.Stage, ProductsCreated = s.ProductsCreated, ProductsUpdated = s.ProductsUpdated,
+                    Status = s.Status, Stage = s.Stage, Detail = s.Detail, StageStartedAt = s.StageStartedAt, ProductsCreated = s.ProductsCreated, ProductsUpdated = s.ProductsUpdated,
                     CategoriesCreated = s.CategoriesCreated, StockAdjusted = s.StockAdjusted, SalesImported = s.SalesImported,
                     SalesAlreadyThere = s.SalesAlreadyThere, SalesSkipped = s.SalesSkipped,
                     SalesDeductedStock = s.SalesDeductedStock, UnitsSold = s.UnitsSold, Total = s.Total, Processed = s.Processed,
-                    Error = s.Error, Log = s.Log.ToList(), StartedAt = s.StartedAt, CompletedAt = s.CompletedAt
+                    Error = s.Error, Entries = s.Entries.ToList(), StartedAt = s.StartedAt, CompletedAt = s.CompletedAt
                 };
             }
         }
@@ -98,8 +117,8 @@ namespace Mercurius.Services.Loyverse
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Loyverse sync failed");
-                    _tracker.Log(job.TenantId, "Sync failed: " + ex.Message);
-                    _tracker.Update(job.TenantId, s => { s.Status = "Failed"; s.Error = ex.Message; s.CompletedAt = DateTime.UtcNow; });
+                    _tracker.Log(job.TenantId, "Sync failed: " + ex.Message, "error");
+                    _tracker.Update(job.TenantId, s => { s.Status = "Failed"; s.Error = ex.Message; s.Detail = null; s.CompletedAt = DateTime.UtcNow; });
                 }
             }
         }
@@ -177,42 +196,55 @@ namespace Mercurius.Services.Loyverse
         public async Task RunAsync(LoyverseSyncJob job, CancellationToken ct)
         {
             var t = job.TenantId;
+            _tracker.Step(t, "Preparing", "Loading the saved access token…");
             var token = await GetTokenAsync(t, ct) ?? throw new InvalidOperationException("No Loyverse access token is saved.");
             var previousStockRead = await GetStockSyncedUtcAsync(t, ct);
+            _tracker.Log(t, previousStockRead is DateTime last
+                ? $"Last stock sync was {Ago(last)}. Sales Loyverse received since then will take their units out of stock."
+                : "No stock sync yet: this run sets the opening stock, and imported sales are history only.");
+            _tracker.Log(t, "Options: " + (job.UpdateStock ? "match stock" : "leave stock alone") + ", " + (job.ImportSales ? "import sales" : "skip sales") + ".");
 
-            _tracker.Update(t, s => s.Stage = "Reading products from Loyverse");
-            var categories = await _client.GetAllAsync<LvCategory>(token, "categories", true, ct);
-            var items = await _client.GetAllAsync<LvItem>(token, "items", true, ct);
-            var devices = await _client.GetAllAsync<LvDevice>(token, "pos_devices", false, ct);
+            _tracker.Step(t, "Connecting to Loyverse", "Checking the access token…");
+            var merchant = await _client.GetMerchantAsync(token, ct);
+            _tracker.Log(t, $"Connected to {merchant?.BusinessName ?? "Loyverse"}.");
+
+            _tracker.Step(t, "Reading products from Loyverse");
+            var categories = await FetchAsync<LvCategory>(t, token, "categories", "categories", true, ct);
+            var items = await FetchAsync<LvItem>(t, token, "items", "items", true, ct);
+            var devices = await FetchAsync<LvDevice>(t, token, "pos_devices", "POS devices", false, ct);
+            _tracker.Log(t, $"Got {N(items.Count, "item")} ({N(items.Sum(i => i.Variants.Count), "variant")}), {N(categories.Count, "category", "categories")}, {N(devices.Count, "POS device")}.");
 
             // Receipts before stock: a sale made while this runs is then either in the count read below or
             // received after it (and so deducted by the next sync), never neither.
             List<LvReceipt> sales = new();
             if (job.ImportSales)
             {
-                _tracker.Update(t, s => s.Stage = "Reading sales from Loyverse");
-                var receipts = await _client.GetAllAsync<LvReceipt>(token, "receipts", false, ct, planLimit => _tracker.Log(t, planLimit));
+                _tracker.Step(t, "Reading sales from Loyverse");
+                var receipts = await FetchAsync<LvReceipt>(t, token, "receipts", "receipts", false, ct,
+                    planLimit => _tracker.Log(t, planLimit, "warn"));
                 sales = receipts.Where(r => r.ReceiptType == "SALE" && r.CancelledAt == null && r.LineItems.Count > 0).ToList();
                 var left = receipts.Count - sales.Count;
-                _tracker.Log(t, $"{sales.Count} sales in Loyverse" + (left > 0 ? $" ({left} refunds or cancelled receipts are not imported yet)." : "."));
+                _tracker.Log(t, $"Got {N(receipts.Count, "receipt")}: {N(sales.Count, "sale")}" + (left > 0 ? $", {left:N0} refunded or cancelled (not imported yet)." : "."));
             }
 
+            _tracker.Step(t, "Reading stock levels from Loyverse");
             var stockReadUtc = DateTime.UtcNow;
-            var inventory = await _client.GetAllAsync<LvStock>(token, "inventory", false, ct);
-            _tracker.Log(t, $"Loyverse has {items.Count} items, {categories.Count} categories, {inventory.Count} stock levels.");
+            var inventory = await FetchAsync<LvStock>(t, token, "inventory", "stock levels", false, ct);
+            _tracker.Log(t, $"Got {N(inventory.Count, "stock level")}.");
 
             var categoryNames = categories.ToDictionary(c => c.Id, c => c.Name);
             var stock = new Dictionary<Guid, decimal>();
             foreach (var row in inventory) stock[row.VariantId] = stock.GetValueOrDefault(row.VariantId) + (row.InStock ?? 0);
             var products = BuildProducts(items, categoryNames, stock);
 
-            _tracker.Update(t, s => { s.Stage = "Importing products"; s.Total = products.Count; s.Processed = 0; });
+            _tracker.Step(t, "Saving products", $"0 of {products.Count:N0}", products.Count);
             foreach (var batch in products.Chunk(250))
             {
                 await ImportProductsAsync(job, batch, ct);
-                _tracker.Update(t, s => s.Processed += batch.Length);
+                _tracker.Update(t, s => { s.Processed += batch.Length; s.Detail = $"{s.Processed:N0} of {s.Total:N0} · {s.ProductsCreated:N0} new, {s.ProductsUpdated:N0} updated"; });
             }
-            _tracker.Log(t, "Products done.");
+            var ps = _tracker.Get(t);
+            _tracker.Log(t, $"Products saved: {ps.ProductsCreated:N0} new, {ps.ProductsUpdated:N0} updated, {N(ps.CategoriesCreated, "new category", "new categories")}.");
 
             var salesNote = "";
             if (job.ImportSales)
@@ -220,38 +252,59 @@ namespace Mercurius.Services.Loyverse
                 // Only products whose stock Loyverse tracks lose stock to a sale; the rest have no count.
                 var tracked = products.Where(p => p.Stock.HasValue).Select(p => p.ExternalId).ToHashSet();
                 var deviceNames = devices.ToDictionary(d => d.Id, d => d.Name);
-                _tracker.Update(t, s => { s.Stage = "Importing sales"; s.Total = sales.Count; s.Processed = 0; });
+                _tracker.Step(t, "Saving sales", $"Checking 0 of {sales.Count:N0}", sales.Count);
                 foreach (var batch in sales.Chunk(100))
                 {
                     await ImportSalesAsync(job, batch, deviceNames, previousStockRead, tracked, ct);
-                    _tracker.Update(t, s => s.Processed += batch.Length);
+                    _tracker.Update(t, s => { s.Processed += batch.Length; s.Detail = $"Checked {s.Processed:N0} of {s.Total:N0} · {s.SalesImported:N0} new, {s.SalesAlreadyThere:N0} already here"; });
                 }
                 var st = _tracker.Get(t);
-                salesNote = $", {st.SalesImported} sales";
+                salesNote = ", " + N(st.SalesImported, "new sale");
+                _tracker.Log(t, $"Sales saved: {st.SalesImported:N0} new, {st.SalesAlreadyThere:N0} already here" + (st.SalesSkipped > 0 ? $", {st.SalesSkipped:N0} skipped (unknown product)." : "."),
+                    st.SalesSkipped > 0 ? "warn" : "info");
                 if (st.SalesDeductedStock > 0)
-                    _tracker.Log(t, $"{st.SalesDeductedStock} new sales took {st.UnitsSold:0.##} units out of stock.");
+                    _tracker.Log(t, $"{N(st.SalesDeductedStock, "new sale")} took {st.UnitsSold:0.##} {(st.UnitsSold == 1 ? "unit" : "units")} out of stock.");
             }
 
             if (job.UpdateStock)
             {
                 var firstStockSync = previousStockRead == null;
                 var withStock = products.Where(p => p.Stock.HasValue).ToList();
-                _tracker.Update(t, s => { s.Stage = "Matching stock to Loyverse"; s.Total = withStock.Count; s.Processed = 0; });
+                _tracker.Step(t, "Matching stock to Loyverse", $"0 of {withStock.Count:N0} tracked products", withStock.Count);
                 foreach (var batch in withStock.Chunk(250))
                 {
                     await ReconcileStockAsync(job, batch, firstStockSync, ct);
-                    _tracker.Update(t, s => s.Processed += batch.Length);
+                    _tracker.Update(t, s => { s.Processed += batch.Length; s.Detail = $"{s.Processed:N0} of {s.Total:N0} tracked products · {s.StockAdjusted:N0} adjusted"; });
                 }
                 _tracker.Log(t, _tracker.Get(t).StockAdjusted == 0
                     ? "Stock matches Loyverse; no adjustments needed."
-                    : $"{_tracker.Get(t).StockAdjusted} products adjusted to Loyverse's count ({(firstStockSync ? StockInReason : SyncInReason)}).");
+                    : $"{N(_tracker.Get(t).StockAdjusted, "product")} adjusted to Loyverse's count ({(firstStockSync ? StockInReason : SyncInReason)}).");
             }
 
-            var summary = $"{_tracker.Get(t).ProductsCreated + _tracker.Get(t).ProductsUpdated} products{salesNote}";
+            _tracker.Step(t, "Finishing", "Saving the sync result…");
+            var summary = N(_tracker.Get(t).ProductsCreated + _tracker.Get(t).ProductsUpdated, "product") + salesNote;
             await SaveResultAsync(t, summary, job.UpdateStock ? stockReadUtc : null, ct);
-            _tracker.Log(t, "Finished: " + summary);
-            _tracker.Update(t, s => { s.Status = "Completed"; s.Stage = "Done"; s.CompletedAt = DateTime.UtcNow; });
+            _tracker.Log(t, "Finished: " + summary, "done");
+            _tracker.Update(t, s => { s.Status = "Completed"; s.Stage = "Done"; s.Detail = null; s.CompletedAt = DateTime.UtcNow; });
         }
+
+        private static string N(int n, string one, string? many = null) => $"{n:N0} {(n == 1 ? one : many ?? one + "s")}";
+
+        private static string Ago(DateTime utc)
+        {
+            var span = DateTime.UtcNow - DateTime.SpecifyKind(utc, DateTimeKind.Utc);
+            if (span.TotalMinutes < 2) return "just now";
+            if (span.TotalHours < 2) return $"{span.TotalMinutes:0} minutes ago";
+            if (span.TotalDays < 2) return $"{span.TotalHours:0} hours ago";
+            return $"{span.TotalDays:0} days ago";
+        }
+
+        // One list endpoint, every page, with the page and count shown as it goes and any wait logged.
+        private Task<List<T>> FetchAsync<T>(int t, string token, string path, string noun, bool showDeleted, CancellationToken ct,
+            Action<string>? onPlanLimit = null) =>
+            _client.GetAllAsync<T>(token, path, showDeleted, ct, onPlanLimit,
+                onPage: (page, sofar) => _tracker.Detail(t, page == 1 ? $"Downloading {noun}…" : $"Downloading {noun}: page {page} · {sofar:N0} so far"),
+                onWait: message => { _tracker.Log(t, message, "wait"); _tracker.Detail(t, message); });
 
         private async Task SaveResultAsync(int tenantId, string summary, DateTime? stockReadUtc, CancellationToken ct)
         {

@@ -31,7 +31,11 @@ namespace Mercurius.Shared.Loyverse
     {
         /// <summary>Idle, Running, Completed or Failed.</summary>
         public string Status { get; set; } = "Idle";
+        /// <summary>The current step, e.g. "Reading sales from Loyverse".</summary>
         public string Stage { get; set; } = string.Empty;
+        /// <summary>What exactly is happening within the step right now, e.g. "Page 3 · 750 receipts so far".</summary>
+        public string? Detail { get; set; }
+        public DateTime? StageStartedAt { get; set; }
         public int ProductsCreated { get; set; }
         public int ProductsUpdated { get; set; }
         public int CategoriesCreated { get; set; }
@@ -45,8 +49,17 @@ namespace Mercurius.Shared.Loyverse
         public int Total { get; set; }
         public int Processed { get; set; }
         public string? Error { get; set; }
-        public List<string> Log { get; set; } = new();
+        /// <summary>The activity feed, oldest first (the last 300 entries).</summary>
+        public List<LoyverseLogEntryDto> Entries { get; set; } = new();
         public DateTime? StartedAt { get; set; }
         public DateTime? CompletedAt { get; set; }
+    }
+
+    public class LoyverseLogEntryDto
+    {
+        public DateTime AtUtc { get; set; }
+        public string Message { get; set; } = string.Empty;
+        /// <summary>step (a new stage began), info, wait (throttled/retrying), warn, error, done.</summary>
+        public string Kind { get; set; } = "info";
     }
 }

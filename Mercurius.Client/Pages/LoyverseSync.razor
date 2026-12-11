@@ -93,13 +93,32 @@ else
     @if (_status is { Status: not "Idle" } status)
     {
         <MudPaper Class="pa-4 mb-4" Elevation="2" Style="max-width:900px;" data-testid="loyverse-status">
-            <div class="d-flex justify-space-between align-center mb-2">
+            <div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-3">
                 <MudText Typo="Typo.h6">@StatusTitle(status)</MudText>
-                <MudText Typo="Typo.body2">@status.Stage</MudText>
+                <MudText Typo="Typo.body2" Style="color:var(--mc-text-muted);" data-testid="loyverse-elapsed">@ElapsedLabel(status)</MudText>
             </div>
             @if (status.Status == "Running")
             {
-                <MudProgressLinear Color="Color.Primary" Indeterminate="@(status.Total == 0)" Value="@Percent" Class="mb-3" />
+                <div class="lv-now" data-testid="loyverse-now">
+                    <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" Class="lv-now-spinner" />
+                    <div class="lv-now-text">
+                        <div class="lv-now-stage">
+                            @status.Stage
+                            @if (status.StageStartedAt is DateTime stageAt)
+                            {
+                                <span class="lv-muted"> · @Duration(DateTime.UtcNow - DateTime.SpecifyKind(stageAt, DateTimeKind.Utc))</span>
+                            }
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(status.Detail))
+                        {
+                            <div class="lv-now-detail">@status.Detail</div>
+                        }
+                    </div>
+                </div>
+                <MudProgressLinear Color="Color.Primary" Indeterminate="@(status.Total == 0)" Value="@Percent" Class="mb-1" />
+                <div class="lv-muted mb-3" style="font-size:.78rem;">
+                    @(status.Total > 0 ? $"{status.Processed:N0} of {status.Total:N0} ({Percent:0}%)" : "Downloading from Loyverse; the total isn't known until the last page")
+                </div>
             }
             @if (status.Status == "Failed")
             {
@@ -120,12 +139,17 @@ else
                     @status.SalesSkipped sale(s) were skipped because they sold a product that is not in the catalog.
                 </MudAlert>
             }
-            <div class="log" style="max-height:200px;overflow:auto;font-family:monospace;font-size:.8rem;">
-                @foreach (var line in status.Log)
+            <div class="lv-feed-head">Activity</div>
+            <ol class="lv-feed" data-testid="loyverse-log">
+                @foreach (var entry in Enumerable.Reverse(status.Entries))
                 {
-                    <div>@line</div>
+                    <li class="lv-entry lv-@entry.Kind">
+                        <span class="lv-time">@LocalTime.FromUtc(entry.AtUtc).ToString("HH:mm:ss")</span>
+                        <span class="lv-icon">@KindIcon(entry.Kind)</span>
+                        <span class="lv-msg">@entry.Message</span>
+                    </li>
                 }
-            </div>
+            </ol>
         </MudPaper>
     }
 }
@@ -144,6 +168,33 @@ else
 
     private bool IsRunning => _status is { Status: "Running" };
     private double Percent => _status is { Total: > 0 } s ? Math.Min(100, 100.0 * s.Processed / s.Total) : 0;
+
+    private static string Duration(TimeSpan span)
+    {
+        if (span < TimeSpan.Zero) span = TimeSpan.Zero; // server and browser clocks can disagree a little
+        return span.TotalHours >= 1 ? $"{(int)span.TotalHours}h {span.Minutes}m"
+            : span.TotalMinutes >= 1 ? $"{span.Minutes}m {span.Seconds:00}s"
+            : $"{span.Seconds}s";
+    }
+
+    private static string ElapsedLabel(LoyverseSyncStatusDto s)
+    {
+        if (s.StartedAt is not DateTime start) return string.Empty;
+        var startUtc = DateTime.SpecifyKind(start, DateTimeKind.Utc);
+        if (s.Status == "Running") return $"Running for {Duration(DateTime.UtcNow - startUtc)}";
+        var end = s.CompletedAt is DateTime c ? DateTime.SpecifyKind(c, DateTimeKind.Utc) : DateTime.UtcNow;
+        return $"Took {Duration(end - startUtc)} · started {LocalTime.FromUtc(startUtc):MMM d, h:mm tt}";
+    }
+
+    private static string KindIcon(string kind) => kind switch
+    {
+        "step" => "▸",
+        "wait" => "⏳",
+        "warn" => "⚠",
+        "error" => "✕",
+        "done" => "✓",
+        _ => "·"
+    };
 
     private static string StatusTitle(LoyverseSyncStatusDto s) => s.Status switch
     {
@@ -212,7 +263,7 @@ else
         {
             while (!token.IsCancellationRequested)
             {
-                await Task.Delay(1500, token);
+                await Task.Delay(1000, token);
                 _status = await Api.GetStatusAsync();
                 if (!IsRunning)
                 {

@@ -56,20 +56,28 @@ namespace Mercurius.Services.Loyverse
             return root.Deserialize<LvMerchant>(Json);
         }
 
-        /// <summary>Every record of a list endpoint, following the cursor to the end.</summary>
-        public async Task<List<T>> GetAllAsync<T>(string token, string path, bool showDeleted, CancellationToken ct, Action<string>? onPlanLimit = null)
+        /// <summary>
+        /// Every record of a list endpoint, following the cursor to the end. <paramref name="onPage"/> is told
+        /// before each page is requested (page number, records so far) and <paramref name="onWait"/> whenever
+        /// Loyverse throttles us or a request has to be retried, so the sync page can say what is going on.
+        /// </summary>
+        public async Task<List<T>> GetAllAsync<T>(string token, string path, bool showDeleted, CancellationToken ct,
+            Action<string>? onPlanLimit = null, Action<int, int>? onPage = null, Action<string>? onWait = null)
         {
             var all = new List<T>();
             string? cursor = null;
+            var page = 0;
             do
             {
+                page++;
+                onPage?.Invoke(page, all.Count);
                 var query = new List<string> { "limit=250" };
                 if (showDeleted) query.Add("show_deleted=true");
                 if (cursor != null) query.Add("cursor=" + Uri.EscapeDataString(cursor));
                 JsonDocument doc;
                 try
                 {
-                    doc = await GetAsync(token, path, string.Join("&", query), ct);
+                    doc = await GetAsync(token, path, string.Join("&", query), ct, onWait);
                 }
                 catch (LoyversePlanException ex) when (onPlanLimit != null)
                 {
@@ -95,18 +103,36 @@ namespace Mercurius.Services.Loyverse
             return all;
         }
 
-        private async Task<JsonDocument> GetAsync(string token, string path, string? query, CancellationToken ct)
+        private async Task<JsonDocument> GetAsync(string token, string path, string? query, CancellationToken ct, Action<string>? onWait = null)
         {
             var url = path + (string.IsNullOrEmpty(query) ? "" : "?" + query);
+            const int maxAttempts = 6;
             for (var attempt = 0; ; attempt++)
             {
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
                 request.Headers.Authorization = new("Bearer", token);
                 request.Headers.Accept.ParseAdd("application/json");
-                using var response = await _http.SendAsync(request, ct);
-                if (response.StatusCode == HttpStatusCode.TooManyRequests && attempt < 6)
+                HttpResponseMessage response;
+                try
                 {
-                    await Task.Delay(_retryDelay * (attempt + 1), ct);
+                    response = await _http.SendAsync(request, ct);
+                }
+                catch (Exception ex) when ((ex is HttpRequestException or TaskCanceledException) && !ct.IsCancellationRequested && attempt < maxAttempts - 1)
+                {
+                    // A dropped connection or a timeout: wait and try the same page again.
+                    var wait = _retryDelay * (attempt + 1);
+                    onWait?.Invoke($"Loyverse didn't answer ({(ex is TaskCanceledException ? "timed out" : "connection problem")}); trying again in {wait.TotalSeconds:0}s (attempt {attempt + 2} of {maxAttempts})");
+                    await Task.Delay(wait, ct);
+                    continue;
+                }
+                using var _ = response;
+                if ((response.StatusCode == HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500) && attempt < maxAttempts - 1)
+                {
+                    var wait = _retryDelay * (attempt + 1);
+                    onWait?.Invoke(response.StatusCode == HttpStatusCode.TooManyRequests
+                        ? $"Loyverse asked us to slow down; waiting {wait.TotalSeconds:0}s before the next request"
+                        : $"Loyverse had a server error ({(int)response.StatusCode}); trying again in {wait.TotalSeconds:0}s (attempt {attempt + 2} of {maxAttempts})");
+                    await Task.Delay(wait, ct);
                     continue;
                 }
                 if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) throw new LoyverseAuthException();

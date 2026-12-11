@@ -1,0 +1,81 @@
+/* "Now doing" panel: the current step, how long it has been on it, and what exactly it is doing. */
+.lv-now {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    border-radius: var(--mc-radius-sm);
+    background: var(--mc-primary-light);
+    border: 1px solid #b7ebd3;
+}
+
+.lv-now ::deep .lv-now-spinner { flex: none; margin-top: 2px; }
+
+.lv-now-text { min-width: 0; }
+
+.lv-now-stage {
+    font-weight: 650;
+    color: var(--mc-text);
+}
+
+.lv-now-detail {
+    margin-top: 2px;
+    font-size: .86rem;
+    color: var(--mc-text-secondary);
+    overflow-wrap: anywhere;
+    font-variant-numeric: tabular-nums;
+}
+
+.lv-muted {
+    color: var(--mc-text-muted);
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+}
+
+/* Activity feed, newest first. */
+.lv-feed-head {
+    margin-bottom: 6px;
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--mc-text-muted);
+}
+
+.lv-feed {
+    list-style: none;
+    margin: 0;
+    padding: 6px 0;
+    max-height: 260px;
+    overflow: auto;
+    border: 1px solid var(--mc-border);
+    border-radius: var(--mc-radius-sm);
+    background: #fafaf9;
+    font-size: .82rem;
+}
+
+.lv-entry {
+    display: grid;
+    grid-template-columns: auto 1.2em minmax(0, 1fr);
+    gap: 8px;
+    padding: 3px 12px;
+    color: var(--mc-text-secondary);
+}
+
+.lv-time {
+    color: var(--mc-text-muted);
+    font-variant-numeric: tabular-nums;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: .78rem;
+}
+
+.lv-icon { text-align: center; }
+.lv-msg { overflow-wrap: anywhere; }
+
+.lv-step .lv-msg { font-weight: 650; color: var(--mc-text); }
+.lv-step .lv-icon { color: var(--mc-primary-text); }
+.lv-wait .lv-msg, .lv-wait .lv-icon { color: #b45309; }
+.lv-warn .lv-msg, .lv-warn .lv-icon { color: #b45309; font-weight: 600; }
+.lv-error .lv-msg, .lv-error .lv-icon { color: #b91c1c; font-weight: 600; }
+.lv-done .lv-msg, .lv-done .lv-icon { color: var(--mc-primary-text); font-weight: 650; }

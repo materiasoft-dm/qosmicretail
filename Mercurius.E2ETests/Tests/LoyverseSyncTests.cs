@@ -113,9 +113,27 @@ public class LoyverseSyncTests : BlazorTestBase
         Fixture.Server.FakeLoyverse.SellAspirinNow("9-1003", 3);
         Fixture.Server.FakeLoyverse.ReceiveAspirin(10);
 
+        // While it runs, the page says what it is doing right now (slow the fake down to see it).
+        Fixture.Server.FakeLoyverse.ResponseDelayMs = 700;
+        try
+        {
+            await Page.GetByTestId("loyverse-sync").ClickAsync();
+            var now = Page.GetByTestId("loyverse-now");
+            await Assertions.Expect(now).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+            await Assertions.Expect(now).ToContainTextAsync("Downloading", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+            await Assertions.Expect(Page.GetByTestId("loyverse-elapsed")).ToContainTextAsync("Running for");
+            await Assertions.Expect(Page.GetByTestId("loyverse-log")).ToContainTextAsync("Connected to E2E Pharmacy");
+        }
+        finally
+        {
+            Fixture.Server.FakeLoyverse.ResponseDelayMs = 0;
+        }
+
         // The new sale takes its 3 out of stock as a sale; only the delivery is an adjustment (+10),
         // under the ongoing reason, not "Migration", and no decrease is recorded for the sale.
-        await RunSyncAsync();
+        await Assertions.Expect(Page.GetByTestId("loyverse-status")).ToContainTextAsync("Sync finished",
+            new LocatorAssertionsToContainTextOptions { Timeout = 60000 });
+        await Assertions.Expect(Page.GetByTestId("loyverse-log")).ToContainTextAsync("Finished:");
         await Assertions.Expect(Counter("Sales imported")).ToContainTextAsync("1");
         await Assertions.Expect(Counter("Units sold from stock")).ToContainTextAsync("3");
         await Assertions.Expect(Counter("Stock adjustments")).ToContainTextAsync("1");

@@ -20,6 +20,9 @@ public sealed class FakeLoyverseServer : IDisposable
     private readonly HttpListener _listener = new();
     private readonly object _gate = new();
     private decimal _aspirinStock = 40;
+
+    /// <summary>Slows every answer down, so a test can watch the sync page while it is still running.</summary>
+    public int ResponseDelayMs { get; set; }
     private readonly List<string> _laterReceipts = new();
     private readonly CancellationTokenSource _stop = new();
     public string BaseUrl { get; }
@@ -80,6 +83,7 @@ public sealed class FakeLoyverseServer : IDisposable
 
     private void Handle(HttpListenerContext ctx)
     {
+        if (ResponseDelayMs > 0) Thread.Sleep(ResponseDelayMs);
         string body;
         var status = 200;
         if (ctx.Request.Headers["Authorization"] != "Bearer " + Token)
