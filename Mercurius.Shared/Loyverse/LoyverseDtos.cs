@@ -46,6 +46,20 @@ namespace Mercurius.Shared.Loyverse
         /// <summary>New sales (made after the last stock sync) that took their quantity out of stock, and how many units.</summary>
         public int SalesDeductedStock { get; set; }
         public decimal UnitsSold { get; set; }
+        /// <summary>Refund receipts recorded as refunds against their imported sale, ones already here, and ones whose sale isn't here.</summary>
+        public int RefundsImported { get; set; }
+        public int RefundsAlreadyThere { get; set; }
+        public int RefundsSkipped { get; set; }
+        /// <summary>Units new refunds (made after the last stock sync) put back into stock.</summary>
+        public decimal UnitsRefunded { get; set; }
+        /// <summary>Imported sales cancelled in Loyverse since, now reversed here (no longer counted as sales).</summary>
+        public int SalesCancelled { get; set; }
+        /// <summary>Imported refunds cancelled in Loyverse since, now reversed here.</summary>
+        public int RefundsCancelled { get; set; }
+        /// <summary>Cancelled receipts that were never imported (nothing to undo) or were already reversed.</summary>
+        public int CancelledIgnored { get; set; }
+        /// <summary>Net units cancellations made after the last stock sync moved (sales back in, refunds back out).</summary>
+        public decimal UnitsFromCancellations { get; set; }
         public int Total { get; set; }
         public int Processed { get; set; }
         public string? Error { get; set; }

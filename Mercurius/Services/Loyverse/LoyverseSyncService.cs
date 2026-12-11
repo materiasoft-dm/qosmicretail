@@ -79,7 +79,10 @@ namespace Mercurius.Services.Loyverse
                     Status = s.Status, Stage = s.Stage, Detail = s.Detail, StageStartedAt = s.StageStartedAt, ProductsCreated = s.ProductsCreated, ProductsUpdated = s.ProductsUpdated,
                     CategoriesCreated = s.CategoriesCreated, StockAdjusted = s.StockAdjusted, SalesImported = s.SalesImported,
                     SalesAlreadyThere = s.SalesAlreadyThere, SalesSkipped = s.SalesSkipped,
-                    SalesDeductedStock = s.SalesDeductedStock, UnitsSold = s.UnitsSold, Total = s.Total, Processed = s.Processed,
+                    SalesDeductedStock = s.SalesDeductedStock, UnitsSold = s.UnitsSold,
+                    RefundsImported = s.RefundsImported, RefundsAlreadyThere = s.RefundsAlreadyThere, RefundsSkipped = s.RefundsSkipped,
+                    UnitsRefunded = s.UnitsRefunded, SalesCancelled = s.SalesCancelled, RefundsCancelled = s.RefundsCancelled,
+                    CancelledIgnored = s.CancelledIgnored, UnitsFromCancellations = s.UnitsFromCancellations, Total = s.Total, Processed = s.Processed,
                     Error = s.Error, Entries = s.Entries.ToList(), StartedAt = s.StartedAt, CompletedAt = s.CompletedAt
                 };
             }
@@ -216,15 +219,18 @@ namespace Mercurius.Services.Loyverse
 
             // Receipts before stock: a sale made while this runs is then either in the count read below or
             // received after it (and so deducted by the next sync), never neither.
-            List<LvReceipt> sales = new();
+            List<LvReceipt> sales = new(), refunds = new(), cancelledSales = new(), cancelledRefunds = new();
             if (job.ImportSales)
             {
                 _tracker.Step(t, "Reading sales from Loyverse");
                 var receipts = await FetchAsync<LvReceipt>(t, token, "receipts", "receipts", false, ct,
                     planLimit => _tracker.Log(t, planLimit, "warn"));
-                sales = receipts.Where(r => r.ReceiptType == "SALE" && r.CancelledAt == null && r.LineItems.Count > 0).ToList();
-                var left = receipts.Count - sales.Count;
-                _tracker.Log(t, $"Got {N(receipts.Count, "receipt")}: {N(sales.Count, "sale")}" + (left > 0 ? $", {left:N0} refunded or cancelled (not imported yet)." : "."));
+                (sales, refunds, cancelledSales, cancelledRefunds) = SplitReceipts(receipts);
+                var parts = new List<string> { N(sales.Count, "sale") };
+                if (refunds.Count > 0) parts.Add(N(refunds.Count, "refund"));
+                if (cancelledSales.Count + cancelledRefunds.Count > 0)
+                    parts.Add(N(cancelledSales.Count + cancelledRefunds.Count, "cancelled receipt"));
+                _tracker.Log(t, $"Got {N(receipts.Count, "receipt")}: {string.Join(", ", parts)}.");
             }
 
             _tracker.Step(t, "Reading stock levels from Loyverse");
@@ -263,7 +269,51 @@ namespace Mercurius.Services.Loyverse
                 _tracker.Log(t, $"Sales saved: {st.SalesImported:N0} new, {st.SalesAlreadyThere:N0} already here" + (st.SalesSkipped > 0 ? $", {st.SalesSkipped:N0} skipped (unknown product)." : "."),
                     st.SalesSkipped > 0 ? "warn" : "info");
                 if (st.SalesDeductedStock > 0)
-                    _tracker.Log(t, $"{N(st.SalesDeductedStock, "new sale")} took {st.UnitsSold:0.##} {(st.UnitsSold == 1 ? "unit" : "units")} out of stock.");
+                    _tracker.Log(t, $"{N(st.SalesDeductedStock, "new sale")} took {Units(st.UnitsSold)} out of stock.");
+
+                // Refunds after sales, so a refund of a sale first seen in this run finds it.
+                if (refunds.Count > 0)
+                {
+                    _tracker.Step(t, "Saving refunds", $"Checking 0 of {refunds.Count:N0}", refunds.Count);
+                    foreach (var batch in refunds.Chunk(100))
+                    {
+                        await ImportRefundsAsync(job, batch, previousStockRead, tracked, ct);
+                        _tracker.Update(t, s => { s.Processed += batch.Length; s.Detail = $"Checked {s.Processed:N0} of {s.Total:N0} · {s.RefundsImported:N0} new, {s.RefundsAlreadyThere:N0} already here"; });
+                    }
+                    var rs = _tracker.Get(t);
+                    salesNote += ", " + N(rs.RefundsImported, "new refund");
+                    _tracker.Log(t, $"Refunds saved: {rs.RefundsImported:N0} new, {rs.RefundsAlreadyThere:N0} already here"
+                        + (rs.RefundsSkipped > 0 ? $", {rs.RefundsSkipped:N0} skipped (the sale they refund isn't here: older than the sales Loyverse returned, or skipped)." : "."),
+                        rs.RefundsSkipped > 0 ? "warn" : "info");
+                    if (rs.UnitsRefunded > 0)
+                        _tracker.Log(t, $"New refunds put {Units(rs.UnitsRefunded)} back into stock.");
+                }
+
+                // A refund is cancelled before its sale can be (Loyverse's rule), so undo refunds first.
+                if (cancelledSales.Count + cancelledRefunds.Count > 0)
+                {
+                    var total = cancelledSales.Count + cancelledRefunds.Count;
+                    _tracker.Step(t, "Applying cancelled receipts", $"Checking 0 of {total:N0}", total);
+                    foreach (var batch in cancelledRefunds.Chunk(100))
+                    {
+                        await ReverseCancelledRefundsAsync(job, batch, previousStockRead, tracked, ct);
+                        _tracker.Update(t, s => { s.Processed += batch.Length; s.Detail = $"Checked {s.Processed:N0} of {s.Total:N0}"; });
+                    }
+                    foreach (var batch in cancelledSales.Chunk(100))
+                    {
+                        await ReverseCancelledSalesAsync(job, batch, previousStockRead, tracked, ct);
+                        _tracker.Update(t, s => { s.Processed += batch.Length; s.Detail = $"Checked {s.Processed:N0} of {s.Total:N0}"; });
+                    }
+                    var cs = _tracker.Get(t);
+                    if (cs.SalesCancelled + cs.RefundsCancelled > 0)
+                        salesNote += ", " + N(cs.SalesCancelled + cs.RefundsCancelled, "cancellation");
+                    _tracker.Log(t, $"Cancelled in Loyverse: {N(cs.SalesCancelled, "imported sale")} and {N(cs.RefundsCancelled, "imported refund")} reversed here"
+                        + (cs.CancelledIgnored > 0 ? $"; {cs.CancelledIgnored:N0} never imported or already reversed (nothing to do)." : "."));
+                    if (cs.UnitsFromCancellations != 0)
+                        _tracker.Log(t, cs.UnitsFromCancellations > 0
+                            ? $"Cancellations put {Units(cs.UnitsFromCancellations)} back into stock."
+                            : $"Cancellations took {Units(-cs.UnitsFromCancellations)} out of stock.");
+                }
             }
 
             if (job.UpdateStock)
@@ -286,6 +336,22 @@ namespace Mercurius.Services.Loyverse
             await SaveResultAsync(t, summary, job.UpdateStock ? stockReadUtc : null, ct);
             _tracker.Log(t, "Finished: " + summary, "done");
             _tracker.Update(t, s => { s.Status = "Completed"; s.Stage = "Done"; s.Detail = null; s.CompletedAt = DateTime.UtcNow; });
+        }
+
+        private static string Units(decimal n) => $"{n:0.##} {(n == 1 ? "unit" : "units")}";
+
+        /// <summary>Receipts by what the sync does with them: sales and refunds to import, cancelled ones to undo.</summary>
+        internal static (List<LvReceipt> Sales, List<LvReceipt> Refunds, List<LvReceipt> CancelledSales, List<LvReceipt> CancelledRefunds)
+            SplitReceipts(List<LvReceipt> receipts)
+        {
+            static bool Is(LvReceipt r, string type) => string.Equals(r.ReceiptType, type, StringComparison.OrdinalIgnoreCase);
+            return (
+                receipts.Where(r => Is(r, "SALE") && r.CancelledAt == null && r.LineItems.Count > 0).ToList(),
+                // Oldest first, so two refunds of the same line are matched in the order they happened.
+                receipts.Where(r => Is(r, "REFUND") && r.CancelledAt == null && !string.IsNullOrWhiteSpace(r.RefundFor) && r.LineItems.Count > 0)
+                    .OrderBy(r => r.CreatedAt ?? r.ReceiptDate).ToList(),
+                receipts.Where(r => Is(r, "SALE") && r.CancelledAt != null).ToList(),
+                receipts.Where(r => Is(r, "REFUND") && r.CancelledAt != null).ToList());
         }
 
         private static string N(int n, string one, string? many = null) => $"{n:N0} {(n == 1 ? one : many ?? one + "s")}";
@@ -589,6 +655,348 @@ namespace Mercurius.Services.Loyverse
                     s.SalesDeductedStock += deducting; s.UnitsSold += units;
                 });
             }
+        }
+
+        // ------------------------------------------------------------------ refunds and cancellations
+        //
+        // Stock follows the same rule as sales: something Loyverse did after the previous stock read isn't in
+        // the count copied then, so it moves stock here (tracked products only); anything older is already in
+        // that count and is history only. "Did" means when the refund was received, or when the cancel happened.
+        // The adjustment that matches stock afterwards then only sees what none of these explain.
+
+        public const string RefundReasonName = "Refunded in Loyverse";
+        public const string RefundStockReason = "Refund";
+        public const string SaleCancelledReason = "Loyverse sale cancelled";
+        public const string RefundCancelledReason = "Loyverse refund cancelled";
+
+        internal static bool MovesStock(DateTime? happenedUtc, DateTime? previousStockRead) =>
+            previousStockRead is DateTime cutoff && happenedUtc is DateTime at && at >= cutoff;
+
+        internal static string RefundNumber(LvReceipt receipt) => "LV-" + receipt.ReceiptNumber.Trim();
+
+        private static Guid SaleSyncId(string receiptNumber) => StableId("loyverse-receipt:" + receiptNumber.Trim());
+
+        private static decimal Refunded(Dictionary<int, decimal> refunded, int itemId) => refunded.GetValueOrDefault(itemId);
+
+        // A refund receipt becomes a refund of the imported sale it names (refund_for), line by line, under the
+        // receipt's own number (LV-<number>) so it is recorded once. A refund whose sale isn't here is skipped.
+        private async Task ImportRefundsAsync(LoyverseSyncJob job, LvReceipt[] batch, DateTime? previousStockRead,
+            HashSet<Guid> trackedVariants, CancellationToken ct)
+        {
+            var (scope, uow) = Open(job.TenantId);
+            using (scope)
+            {
+                var now = DateTime.UtcNow;
+                var numbers = batch.Select(RefundNumber).ToList();
+                var already = uow.Query<InvoiceRefund>().Where(r => numbers.Contains(r.RefundNumber)).Select(r => r.RefundNumber).ToList().ToHashSet();
+                var saleIds = batch.Select(r => SaleSyncId(r.RefundFor!)).Distinct().ToList();
+                var invoices = uow.Query<Invoice>().Where(i => saleIds.Contains(i.SyncId)).ToList().ToDictionary(i => i.SyncId);
+                var invoiceIds = invoices.Values.Select(i => i.Id).ToList();
+                var items = uow.Query<InvoiceItem>().Where(ii => invoiceIds.Contains(ii.InvoiceId)).ToList();
+                var refunded = uow.Query<InvoiceItemRefund>().Where(r => invoiceIds.Contains(r.InvoiceId)).ToList()
+                    .GroupBy(r => r.InvoiceItemId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
+                var variantIds = batch.SelectMany(r => r.LineItems).Select(l => l.VariantId).Distinct().ToList();
+                var products = uow.Query<Product>().Where(p => variantIds.Contains(p.SyncId)).ToList().ToDictionary(p => p.SyncId);
+
+                int created = 0, existed = 0, skipped = 0;
+                decimal units = 0;
+                var skippedNumbers = new List<string>();
+                RefundReason? reason = null;
+                AdjustmentReason? stockReason = null;
+                var stockChanged = new HashSet<Product>();
+                var invoicesChanged = new HashSet<Invoice>();
+
+                foreach (var receipt in batch)
+                {
+                    var number = RefundNumber(receipt);
+                    if (already.Contains(number)) { existed++; continue; }
+                    if (!invoices.TryGetValue(SaleSyncId(receipt.RefundFor!), out var invoice)
+                        || invoice.StatusId == (int)StatusCollection.InvoiceStatus.Deleted)
+                    {
+                        skipped++; skippedNumbers.Add(receipt.ReceiptNumber); continue;
+                    }
+
+                    // Match every line to a line of the sale with that much left to refund, or skip the refund.
+                    var pending = new Dictionary<int, decimal>();
+                    var matched = new List<(LvLine Line, InvoiceItem Item, Product Product)>();
+                    foreach (var line in receipt.LineItems)
+                    {
+                        if (!products.TryGetValue(line.VariantId, out var product)) { matched.Clear(); break; }
+                        decimal Left(InvoiceItem ii) => ii.Quantity - Refunded(refunded, ii.Id) - pending.GetValueOrDefault(ii.Id);
+                        var candidates = items.Where(ii => ii.InvoiceId == invoice.Id && ii.ProductId == product.Id && Left(ii) >= line.Quantity).ToList();
+                        var item = candidates.FirstOrDefault(ii => line.Id is Guid lid && ii.SyncId == lid) ?? candidates.FirstOrDefault();
+                        if (item == null || line.Quantity <= 0) { matched.Clear(); break; }
+                        pending[item.Id] = pending.GetValueOrDefault(item.Id) + line.Quantity;
+                        matched.Add((line, item, product));
+                    }
+                    if (matched.Count != receipt.LineItems.Count) { skipped++; skippedNumbers.Add(receipt.ReceiptNumber); continue; }
+
+                    reason ??= await GetOrCreateRefundReasonAsync(uow, ct);
+                    var date = DateTime.SpecifyKind(receipt.ReceiptDate, DateTimeKind.Utc);
+                    var restockHere = MovesStock(receipt.CreatedAt ?? receipt.ReceiptDate, previousStockRead);
+                    var header = new InvoiceRefund
+                    {
+                        RefundNumber = number,
+                        DateRefunded = date,
+                        RefundedByUserId = job.UserId,
+                        InvoiceId = invoice.Id,
+                        CreatedDate = now,
+                        CreatedBy = job.UserId,
+                        Notes = $"Imported from Loyverse (refund receipt {receipt.ReceiptNumber} for {receipt.RefundFor!.Trim()})."
+                                + (string.IsNullOrWhiteSpace(receipt.Note) ? "" : " " + receipt.Note.Trim()),
+                        IsActive = true
+                    };
+                    foreach (var (line, item, product) in matched)
+                    {
+                        var tracked = trackedVariants.Contains(line.VariantId);
+                        var refundLine = new InvoiceItemRefund
+                        {
+                            // Lines added through the header aren't stamped with the tenant by the repository.
+                            TenantId = job.TenantId,
+                            InvoiceItemId = item.Id,
+                            InvoiceId = invoice.Id,
+                            ProductId = product.Id,
+                            DateRefunded = date,
+                            Quantity = line.Quantity,
+                            Remarks = "",
+                            RefundReasonId = reason.Id,
+                            // Loyverse puts a refunded item back on the shelf when it tracks its stock.
+                            WasRestocked = tracked
+                        };
+                        header.InvoiceItemRefunds.Add(refundLine);
+                        refunded[item.Id] = Refunded(refunded, item.Id) + line.Quantity;
+
+                        if (tracked && restockHere)
+                        {
+                            stockReason ??= await GetOrCreateAdjustmentReasonAsync(uow, RefundStockReason, true, "Stock restored from a customer refund.", ct);
+                            await uow.Repository<Adjustment>().AddAsync(new Adjustment
+                            {
+                                AdjustmentDate = date,
+                                ReasonId = stockReason.Id,
+                                Quantity = line.Quantity,
+                                ProductId = product.Id,
+                                LocationId = invoice.LocationId,
+                                Note = $"Restocked from Loyverse refund {receipt.ReceiptNumber}",
+                                CreatedBy = job.UserId,
+                                CreatedDate = now,
+                                IsActive = true,
+                                Filenames = "",
+                                InvoiceItemRefund = refundLine
+                            }, ct);
+                            product.CurrentStock += line.Quantity;
+                            stockChanged.Add(product);
+                            units += line.Quantity;
+                        }
+                    }
+                    await uow.Repository<InvoiceRefund>().AddAsync(header, ct);
+
+                    invoice.HasRefund = true;
+                    if (items.Where(ii => ii.InvoiceId == invoice.Id).All(ii => Refunded(refunded, ii.Id) >= ii.Quantity))
+                        invoice.StatusId = (int)StatusCollection.InvoiceStatus.Refunded;
+                    invoicesChanged.Add(invoice);
+                    created++;
+                }
+
+                foreach (var product in stockChanged) await uow.Repository<Product>().UpdateAsync(product, ct);
+                foreach (var invoice in invoicesChanged) await uow.Repository<Invoice>().UpdateAsync(invoice, ct);
+                await uow.SaveChangesAsync(ct);
+
+                if (skippedNumbers.Count > 0)
+                    _tracker.Log(job.TenantId, "Refund receipt" + (skippedNumbers.Count == 1 ? " " : "s ") + string.Join(", ", skippedNumbers.Take(10))
+                        + (skippedNumbers.Count > 10 ? $" and {skippedNumbers.Count - 10:N0} more" : "")
+                        + " skipped: the sale isn't here, or doesn't have those items left to refund.", "warn");
+                _tracker.Update(job.TenantId, s =>
+                {
+                    s.RefundsImported += created; s.RefundsAlreadyThere += existed; s.RefundsSkipped += skipped; s.UnitsRefunded += units;
+                });
+            }
+        }
+
+        // A refund imported earlier and cancelled in Loyverse since: its lines are removed (so the sale can be
+        // refunded again and no longer shows as refunded), the refund is kept, inactive, as a record, and, if it
+        // was cancelled after the previous stock read, the units it had put back come out again.
+        private async Task ReverseCancelledRefundsAsync(LoyverseSyncJob job, LvReceipt[] batch, DateTime? previousStockRead,
+            HashSet<Guid> trackedVariants, CancellationToken ct)
+        {
+            var (scope, uow) = Open(job.TenantId);
+            using (scope)
+            {
+                var now = DateTime.UtcNow;
+                var numbers = batch.Select(RefundNumber).ToList();
+                var headers = uow.Query<InvoiceRefund>().Where(r => numbers.Contains(r.RefundNumber)).ToList()
+                    .GroupBy(r => r.RefundNumber).ToDictionary(g => g.Key, g => g.First());
+                int reversed = 0, ignored = 0;
+                decimal units = 0;
+                AdjustmentReason? outReason = null;
+
+                await uow.BeginTransactionAsync(ct);
+                try
+                {
+                    foreach (var receipt in batch)
+                    {
+                        if (!headers.TryGetValue(RefundNumber(receipt), out var header) || !header.IsActive) { ignored++; continue; }
+                        var moves = MovesStock(receipt.CancelledAt, previousStockRead);
+                        var lines = uow.Query<InvoiceItemRefund>().Where(l => l.InvoiceRefundId == header.Id).ToList();
+                        var lineIds = lines.Select(l => l.Id).ToList();
+                        var productIds = lines.Select(l => l.ProductId).Distinct().ToList();
+                        var products = uow.Query<Product>().Where(p => productIds.Contains(p.Id)).ToList().ToDictionary(p => p.Id);
+                        var invoice = await uow.Repository<Invoice>().GetByIdAsync(header.InvoiceId, ct);
+
+                        // The restock adjustments stay (they happened), but no longer point at a refund line.
+                        foreach (var adjustment in uow.Query<Adjustment>().Where(a => a.InvoiceItemRefundId != null && lineIds.Contains(a.InvoiceItemRefundId.Value)).ToList())
+                        {
+                            adjustment.InvoiceItemRefundId = null;
+                            adjustment.Note = (adjustment.Note ?? "") + " (refund later cancelled in Loyverse)";
+                            await uow.Repository<Adjustment>().UpdateAsync(adjustment, ct);
+                        }
+                        await uow.SaveChangesAsync(ct);
+
+                        foreach (var line in lines)
+                        {
+                            if (moves && products.TryGetValue(line.ProductId, out var product) && trackedVariants.Contains(product.SyncId))
+                            {
+                                outReason ??= await GetOrCreateAdjustmentReasonAsync(uow, RefundCancelledReason, false,
+                                    "A refund was cancelled in Loyverse, so the units it had put back came out again.", ct);
+                                await uow.Repository<Adjustment>().AddAsync(new Adjustment
+                                {
+                                    AdjustmentDate = DateTime.SpecifyKind(receipt.CancelledAt!.Value, DateTimeKind.Utc),
+                                    ReasonId = outReason.Id,
+                                    Quantity = line.Quantity,
+                                    ProductId = product.Id,
+                                    LocationId = invoice?.LocationId ?? job.LocationId,
+                                    Note = $"Loyverse refund {receipt.ReceiptNumber} was cancelled.",
+                                    CreatedBy = job.UserId,
+                                    CreatedDate = now,
+                                    IsActive = true,
+                                    Filenames = ""
+                                }, ct);
+                                product.CurrentStock -= line.Quantity;
+                                await uow.Repository<Product>().UpdateAsync(product, ct);
+                                units -= line.Quantity;
+                            }
+                            await uow.Repository<InvoiceItemRefund>().DeleteAsync(line.Id, ct);
+                        }
+
+                        header.IsActive = false;
+                        header.Notes = (header.Notes ?? "") + $" Cancelled in Loyverse on {receipt.CancelledAt:yyyy-MM-dd HH:mm} UTC.";
+                        header.UpdatedDate = now;
+                        header.UpdatedBy = job.UserId;
+                        await uow.Repository<InvoiceRefund>().UpdateAsync(header, ct);
+                        await uow.SaveChangesAsync(ct);
+
+                        if (invoice != null)
+                        {
+                            var left = uow.Query<InvoiceItemRefund>().Where(r => r.InvoiceId == invoice.Id).ToList();
+                            invoice.HasRefund = left.Count > 0;
+                            if (invoice.StatusId == (int)StatusCollection.InvoiceStatus.Refunded)
+                            {
+                                var byItem = left.GroupBy(r => r.InvoiceItemId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
+                                var invoiceItems = uow.Query<InvoiceItem>().Where(ii => ii.InvoiceId == invoice.Id).ToList();
+                                if (!invoiceItems.All(ii => Refunded(byItem, ii.Id) >= ii.Quantity))
+                                    invoice.StatusId = (int)StatusCollection.InvoiceStatus.Completed;
+                            }
+                            await uow.Repository<Invoice>().UpdateAsync(invoice, ct);
+                            await uow.SaveChangesAsync(ct);
+                        }
+                        reversed++;
+                    }
+                    await uow.CommitTransactionAsync(ct);
+                }
+                catch
+                {
+                    await uow.RollbackTransactionAsync(CancellationToken.None);
+                    throw;
+                }
+                _tracker.Update(job.TenantId, s => { s.RefundsCancelled += reversed; s.CancelledIgnored += ignored; s.UnitsFromCancellations += units; });
+            }
+        }
+
+        // A sale imported earlier and cancelled in Loyverse since stops counting as a sale (status Deleted, which
+        // the dashboard and totals leave out) and, if it was cancelled after the previous stock read, its units go
+        // back on the shelf. Never imported: nothing to do. Already reversed: nothing to do again.
+        private async Task ReverseCancelledSalesAsync(LoyverseSyncJob job, LvReceipt[] batch, DateTime? previousStockRead,
+            HashSet<Guid> trackedVariants, CancellationToken ct)
+        {
+            var (scope, uow) = Open(job.TenantId);
+            using (scope)
+            {
+                var now = DateTime.UtcNow;
+                var syncIds = batch.ToDictionary(r => r.ReceiptNumber, r => SaleSyncId(r.ReceiptNumber));
+                var syncList = syncIds.Values.ToList();
+                var invoices = uow.Query<Invoice>().Where(i => syncList.Contains(i.SyncId)).ToList().ToDictionary(i => i.SyncId);
+                var invoiceIds = invoices.Values.Select(i => i.Id).ToList();
+                var items = uow.Query<InvoiceItem>().Where(ii => invoiceIds.Contains(ii.InvoiceId)).ToList();
+                var refunded = uow.Query<InvoiceItemRefund>().Where(r => invoiceIds.Contains(r.InvoiceId)).ToList()
+                    .GroupBy(r => r.InvoiceItemId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
+                var productIds = items.Select(ii => ii.ProductId).Distinct().ToList();
+                var products = uow.Query<Product>().Where(p => productIds.Contains(p.Id)).ToList().ToDictionary(p => p.Id);
+
+                int reversed = 0, ignored = 0;
+                decimal units = 0;
+                AdjustmentReason? inReason = null;
+                var stockChanged = new HashSet<Product>();
+                foreach (var receipt in batch)
+                {
+                    if (!invoices.TryGetValue(syncIds[receipt.ReceiptNumber], out var invoice)
+                        || invoice.StatusId == (int)StatusCollection.InvoiceStatus.Deleted) { ignored++; continue; }
+                    var moves = MovesStock(receipt.CancelledAt, previousStockRead);
+                    foreach (var item in items.Where(ii => ii.InvoiceId == invoice.Id))
+                    {
+                        item.StatusId = (int)StatusCollection.InvoiceStatus.Deleted;
+                        await uow.Repository<InvoiceItem>().UpdateAsync(item, ct);
+                        // Units already refunded are back on the shelf; only the rest returns now.
+                        var back = item.Quantity - Refunded(refunded, item.Id);
+                        if (!moves || back <= 0 || !products.TryGetValue(item.ProductId, out var product) || !trackedVariants.Contains(product.SyncId)) continue;
+                        inReason ??= await GetOrCreateAdjustmentReasonAsync(uow, SaleCancelledReason, true,
+                            "A sale was cancelled in Loyverse, so its units went back on the shelf.", ct);
+                        await uow.Repository<Adjustment>().AddAsync(new Adjustment
+                        {
+                            AdjustmentDate = DateTime.SpecifyKind(receipt.CancelledAt!.Value, DateTimeKind.Utc),
+                            ReasonId = inReason.Id,
+                            Quantity = back,
+                            ProductId = product.Id,
+                            LocationId = invoice.LocationId,
+                            Note = $"Loyverse sale {receipt.ReceiptNumber} ({invoice.InvoiceNumber}) was cancelled.",
+                            CreatedBy = job.UserId,
+                            CreatedDate = now,
+                            IsActive = true,
+                            Filenames = ""
+                        }, ct);
+                        product.CurrentStock += back;
+                        stockChanged.Add(product);
+                        units += back;
+                    }
+                    invoice.StatusId = (int)StatusCollection.InvoiceStatus.Deleted;
+                    invoice.Notes = (invoice.Notes ?? "") + $" Cancelled in Loyverse on {receipt.CancelledAt:yyyy-MM-dd HH:mm} UTC.";
+                    invoice.UpdatedDate = now;
+                    await uow.Repository<Invoice>().UpdateAsync(invoice, ct);
+                    reversed++;
+                }
+                foreach (var product in stockChanged) await uow.Repository<Product>().UpdateAsync(product, ct);
+                await uow.SaveChangesAsync(ct);
+                _tracker.Update(job.TenantId, s => { s.SalesCancelled += reversed; s.CancelledIgnored += ignored; s.UnitsFromCancellations += units; });
+            }
+        }
+
+        // Created inactive: it labels imported refunds, and shouldn't be offered when refunding at the till.
+        private static async Task<RefundReason> GetOrCreateRefundReasonAsync(IUnitOfWork uow, CancellationToken ct)
+        {
+            var found = (await uow.Repository<RefundReason>().FindAsync(r => r.Name == RefundReasonName, ct)).FirstOrDefault();
+            if (found != null) return found;
+            var created = new RefundReason { Name = RefundReasonName, Description = "A refund made in Loyverse, brought over by the Loyverse sync.", IsActive = false };
+            await uow.Repository<RefundReason>().AddAsync(created, ct);
+            await uow.SaveChangesAsync(ct);
+            return created;
+        }
+
+        private static async Task<AdjustmentReason> GetOrCreateAdjustmentReasonAsync(IUnitOfWork uow, string name, bool inbound, string description, CancellationToken ct)
+        {
+            var found = (await uow.Repository<AdjustmentReason>().FindAsync(r => r.Name == name, ct)).FirstOrDefault();
+            if (found != null) return found;
+            var created = new AdjustmentReason { Name = name, Description = description, IsActive = true, IsInbound = inbound };
+            await uow.Repository<AdjustmentReason>().AddAsync(created, ct);
+            await uow.SaveChangesAsync(ct);
+            return created;
         }
 
         // The same receipt number always gives the same SyncId, so a re-run never doubles a sale.

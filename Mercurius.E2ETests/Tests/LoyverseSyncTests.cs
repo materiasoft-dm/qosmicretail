@@ -146,6 +146,75 @@ public class LoyverseSyncTests : BlazorTestBase
         await Assertions.Expect(adjustments).Not.ToContainTextAsync("Loyverse stock sync (decrease)");
         await Assertions.Expect(adjustments).Not.ToContainTextAsync("Migration from Loyverse (decrease)");
         await AssertNoBlazorErrorAsync();
+
+        // ---- Refunds and cancellations. Loyverse (stock 47): 2 of sale 9-1003 refunded (+2), 1 of the old
+        // history sale 9-1001 refunded (+1), a sale 9-1006 of 4 rung up and cancelled (net 0), and the
+        // discounted cough syrup sale 9-1002 cancelled (stock not tracked). Loyverse now has 50.
+        var fake = Fixture.Server.FakeLoyverse;
+        fake.RefundAspirinNow("9-1004", "9-1003", 2);
+        fake.RefundAspirinNow("9-1005", "9-1001", 1);
+        fake.SellAspirinNow("9-1006", 4);
+        fake.CancelReceipt("9-1006");
+        fake.CancelReceipt("9-1002");
+
+        await GotoAppAsync("loyverse-sync");
+        await RunSyncAsync();
+        await Assertions.Expect(Counter("Sales imported")).ToContainTextAsync("0");
+        await Assertions.Expect(Counter("Refunds imported")).ToContainTextAsync("2");
+        await Assertions.Expect(Counter("Units refunded to stock")).ToContainTextAsync("3");
+        await Assertions.Expect(Counter("Cancellations reversed")).ToContainTextAsync("1");
+        // The refunds explain every unit: nothing is left over for a stock-sync adjustment.
+        await Assertions.Expect(Counter("Stock adjustments")).ToContainTextAsync("0");
+        await Assertions.Expect(Page.GetByTestId("loyverse-log")).ToContainTextAsync("Refunds saved: 2 new");
+        Assert.Equal(50m, AspirinStock(await LoyProductsAsync()));
+
+        // The refunds are on the Refunds page, against their sales; the cancelled sale isn't a sale any more,
+        // and the sale cancelled before it was ever imported never shows up.
+        await GotoAppAsync("refunds");
+        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("LV-9-1004",
+            new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("LV-9-1005");
+        Assert.Equal("Deleted", await InvoiceStatusAsync("LV-9-1002"));
+        Assert.Equal("Completed", await InvoiceStatusAsync("LV-9-1003"));
+        Assert.Null(await InvoiceStatusAsync("LV-9-1006"));
+
+        // Running it again changes nothing.
+        await GotoAppAsync("loyverse-sync");
+        await RunSyncAsync();
+        await Assertions.Expect(Counter("Refunds imported")).ToContainTextAsync("0");
+        await Assertions.Expect(Counter("Refunds already there")).ToContainTextAsync("2");
+        await Assertions.Expect(Counter("Cancellations reversed")).ToContainTextAsync("0");
+        await Assertions.Expect(Counter("Stock adjustments")).ToContainTextAsync("0");
+        Assert.Equal(50m, AspirinStock(await LoyProductsAsync()));
+
+        // The refund 9-1004 is cancelled (-2), then its sale 9-1003 (+3): Loyverse has 51. Both are undone
+        // here, the stock follows, and still no stock-sync adjustment is needed.
+        fake.CancelReceipt("9-1004");
+        fake.CancelReceipt("9-1003");
+        await RunSyncAsync();
+        await Assertions.Expect(Counter("Cancellations reversed")).ToContainTextAsync("2");
+        await Assertions.Expect(Counter("Stock adjustments")).ToContainTextAsync("0");
+        Assert.Equal(51m, AspirinStock(await LoyProductsAsync()));
+        Assert.Equal("Deleted", await InvoiceStatusAsync("LV-9-1003"));
+        await GotoAppAsync("refunds");
+        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("LV-9-1005",
+            new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(Page.Locator("article.content")).Not.ToContainTextAsync("LV-9-1004");
+
+        await GotoAppAsync("adjustments");
+        adjustments = Page.Locator("article.content");
+        await Assertions.Expect(adjustments).ToContainTextAsync("Loyverse sale cancelled",
+            new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(adjustments).ToContainTextAsync("Loyverse refund cancelled");
+        await Assertions.Expect(adjustments).Not.ToContainTextAsync("Loyverse stock sync (decrease)");
+        await AssertNoBlazorErrorAsync();
+    }
+
+    private async Task<string?> InvoiceStatusAsync(string invoiceNumber)
+    {
+        var list = (await (await Context.APIRequest.GetAsync($"/api/invoice-list?search={invoiceNumber}")).JsonAsync())!.Value;
+        var row = list.GetProperty("items").EnumerateArray().FirstOrDefault(i => i.GetProperty("invoiceNumber").GetString() == invoiceNumber);
+        return row.ValueKind == JsonValueKind.Undefined ? null : row.GetProperty("statusName").GetString();
     }
 
     private static decimal AspirinStock(List<JsonElement> products) =>

@@ -70,7 +70,7 @@ else
         <MudCheckBox @bind-Value="_updateStock" Disabled="IsRunning" Color="Color.Primary"
                      Label="Match stock to Loyverse's counts. New sales take their own units out; anything else (deliveries, recounts) is recorded as an adjustment." />
         <MudCheckBox @bind-Value="_importSales" Disabled="IsRunning" Color="Color.Primary"
-                     Label="Import sales as invoices (Loyverse only returns the last 31 days on a free plan). Sales made since the last stock sync take their units out of stock; older ones are history only." />
+                     Label="Import sales as invoices, with their refunds and cancellations (Loyverse only returns the last 31 days on a free plan). Sales, refunds and cancellations since the last stock sync move stock themselves; older ones are history only." />
 
         @if (_settings.LastSyncUtc is { } last)
         {
@@ -132,11 +132,21 @@ else
                 <div><MudText Typo="Typo.h5">@status.SalesImported</MudText><MudText Typo="Typo.caption">Sales imported</MudText></div>
                 <div><MudText Typo="Typo.h5">@status.SalesAlreadyThere</MudText><MudText Typo="Typo.caption">Sales already there</MudText></div>
                 <div><MudText Typo="Typo.h5">@status.UnitsSold.ToString("0.##")</MudText><MudText Typo="Typo.caption">Units sold from stock</MudText></div>
+                <div><MudText Typo="Typo.h5">@status.RefundsImported</MudText><MudText Typo="Typo.caption">Refunds imported</MudText></div>
+                <div><MudText Typo="Typo.h5">@status.RefundsAlreadyThere</MudText><MudText Typo="Typo.caption">Refunds already there</MudText></div>
+                <div><MudText Typo="Typo.h5">@status.UnitsRefunded.ToString("0.##")</MudText><MudText Typo="Typo.caption">Units refunded to stock</MudText></div>
+                <div><MudText Typo="Typo.h5">@(status.SalesCancelled + status.RefundsCancelled)</MudText><MudText Typo="Typo.caption">Cancellations reversed</MudText></div>
             </div>
             @if (status.SalesSkipped > 0)
             {
                 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
                     @status.SalesSkipped sale(s) were skipped because they sold a product that is not in the catalog.
+                </MudAlert>
+            }
+            @if (status.RefundsSkipped > 0)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                    @status.RefundsSkipped refund(s) were skipped because the sale they refund isn't here (older than the sales Loyverse returned, or skipped). The activity list names them.
                 </MudAlert>
             }
             <div class="lv-feed-head">Activity</div>
