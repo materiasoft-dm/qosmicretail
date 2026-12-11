@@ -78,6 +78,15 @@ public class LoyverseSyncTests : BlazorTestBase
         await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("Migration from Loyverse",
             new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
 
+        // On a phone each adjustment is one card (product, +/- quantity, reason chip) instead of stacked table rows.
+        await Page.SetViewportSizeAsync(390, 844);
+        var card = Page.GetByTestId("adjustment-card").Filter(new() { HasText = "Loy Aspirin 500mg" });
+        await Assertions.Expect(card).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(card.Locator(".adj-card-qty")).ToHaveTextAsync("+40");
+        await Assertions.Expect(card.Locator(".adj-chip-loyverse")).ToContainTextAsync("Migration from Loyverse");
+        await Assertions.Expect(Page.Locator("td.adj-col").First).ToBeHiddenAsync();
+        await Page.SetViewportSizeAsync(1280, 720);
+
         // The sales are on the Invoices list (opened on their dates; it shows today by default),
         // with the discounted line at what the customer paid.
         await GotoAppAsync("invoices?from=2026-11-25&to=2026-12-05");

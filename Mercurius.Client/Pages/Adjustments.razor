@@ -7,8 +7,8 @@
 
 <PageTitle>Adjustments</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <MudText Typo="Typo.h4">Stock Adjustments</MudText>
+<div class="adj-head">
+    <MudText Typo="Typo.h4" Class="adj-title">Stock Adjustments</MudText>
     @if (_canCreate)
     {
         <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenCreateAsync">
@@ -17,40 +17,89 @@
     }
 </div>
 
-<MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Label="Search by product, SKU or note..." Variant="Variant.Outlined"
-              Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mb-4" Style="max-width:360px;" />
+@* Search, plus (phones only) a sort control: the table's own column headers are hidden there. *@
+<div class="adj-toolbar">
+    <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Placeholder="Product, SKU or note" Variant="Variant.Outlined"
+                  Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                  Margin="Margin.Dense" Class="adj-search" aria-label="Search adjustments" />
+    <MudSelect T="string" Value="_mobileSort" ValueChanged="OnMobileSortChanged" Variant="Variant.Outlined" Margin="Margin.Dense"
+               Dense="true" Class="adj-sort" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" aria-label="Sort">
+        @foreach (var option in SortOptions)
+        {
+            <MudSelectItem Value="@option.Key">@option.Label</MudSelectItem>
+        }
+    </MudSelect>
+</div>
 
-<MudPaper Class="pa-2" Elevation="2">
-    <MudTable T="AdjustmentListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25">
+<div class="adj-wrap">
+<MudPaper Class="pa-2 adj-paper" Elevation="2">
+    <MudTable T="AdjustmentListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
+              Breakpoint="Breakpoint.Xs" Class="adj-table">
         <HeaderContent>
-            <MudTh><MudTableSortLabel T="AdjustmentListItemDto" SortLabel="date" InitialDirection="SortDirection.Descending">Date</MudTableSortLabel></MudTh>
+            <MudTh><MudTableSortLabel T="AdjustmentListItemDto" SortLabel="date" InitialDirection="SortDirection.Descending" SortDirectionChanged="OnHeaderSort">Date</MudTableSortLabel></MudTh>
             <MudTh>Product</MudTh>
             <MudTh>Reason</MudTh>
-            <MudTh Style="text-align:right;"><MudTableSortLabel T="AdjustmentListItemDto" SortLabel="quantity">Quantity</MudTableSortLabel></MudTh>
+            <MudTh Style="text-align:right;"><MudTableSortLabel T="AdjustmentListItemDto" SortLabel="quantity" SortDirectionChanged="OnHeaderSort">Quantity</MudTableSortLabel></MudTh>
             <MudTh>Note</MudTh>
             <MudTh>Refund</MudTh>
+            <MudTh Class="adj-card-cell"></MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Date">@LocalTime.FormatDateTime(context.Date)</MudTd>
-            <MudTd DataLabel="Product">
+            <MudTd DataLabel="Date" Class="adj-col" Style="white-space:nowrap;">@LocalTime.FormatDateTime(context.Date)</MudTd>
+            <MudTd DataLabel="Product" Class="adj-col" Style="min-width:160px;">
                 @context.ProductName
                 @if (!string.IsNullOrEmpty(context.ProductCode))
                 {
                     <MudText Typo="Typo.caption" Class="d-block mud-text-secondary">@context.ProductCode</MudText>
                 }
             </MudTd>
-            <MudTd DataLabel="Reason">@context.ReasonName</MudTd>
-            <MudTd DataLabel="Quantity" Style="text-align:right;">
-                <MudText Typo="Typo.body2" Color="@(context.IsInbound ? Color.Success : Color.Error)">
-                    @(context.IsInbound ? "+" : "−")@context.Quantity.ToString("0.##")
-                </MudText>
+            <MudTd DataLabel="Reason" Class="adj-col" Style="min-width:150px;">
+                <span class="adj-chip @(IsLoyverse(context) ? "adj-chip-loyverse" : "adj-chip-manual")">@context.ReasonName</span>
             </MudTd>
-            <MudTd DataLabel="Note">@context.Note</MudTd>
-            <MudTd DataLabel="Refund">
+            <MudTd DataLabel="Quantity" Class="adj-col" Style="text-align:right;">
+                <span class="adj-qty-inline @(context.IsInbound ? "adj-in" : "adj-out")">@Signed(context)</span>
+            </MudTd>
+            <MudTd DataLabel="Note" Class="adj-col" Style="min-width:150px;">@context.Note</MudTd>
+            <MudTd DataLabel="Refund" Class="adj-col">
                 @if (context.InvoiceId.HasValue)
                 {
                     <MudLink Href="@($"invoices/{context.InvoiceId}")">Invoice #@context.InvoiceId</MudLink>
                 }
+            </MudTd>
+            @* Phones: the whole adjustment as one card (the cells above are hidden there). *@
+            <MudTd Class="adj-card-cell">
+                <div class="adj-card" data-testid="adjustment-card">
+                    <div class="adj-card-main">
+                        <div class="adj-card-name">@context.ProductName</div>
+                        <div class="adj-card-meta">
+                            @if (!string.IsNullOrEmpty(context.ProductCode))
+                            {
+                                <span>@context.ProductCode</span>
+                                <span class="adj-dot">·</span>
+                            }
+                            <span>@ShortDate(context.Date)</span>
+                        </div>
+                        <div class="adj-card-reason">
+                            <span class="adj-chip @(IsLoyverse(context) ? "adj-chip-loyverse" : "adj-chip-manual")">
+                                <MudIcon Icon="@(IsLoyverse(context) ? Icons.Material.Filled.Sync : Icons.Material.Filled.EditNote)" Size="Size.Small" />
+                                @ChipLabel(context)
+                            </span>
+                        </div>
+                        @if (!string.IsNullOrWhiteSpace(context.Note))
+                        {
+                            <div class="adj-card-note">@context.Note</div>
+                        }
+                        @if (context.InvoiceId.HasValue)
+                        {
+                            <MudLink Href="@($"invoices/{context.InvoiceId}")" Class="adj-card-refund" Typo="Typo.body2">
+                                <MudIcon Icon="@Icons.Material.Filled.Receipt" Size="Size.Small" /> Refund of invoice #@context.InvoiceId
+                            </MudLink>
+                        }
+                    </div>
+                    <div class="adj-card-qty @(context.IsInbound ? "adj-in" : "adj-out")" aria-label="@(context.IsInbound ? "Added" : "Removed") @context.Quantity.ToString("0.##")">
+                        @Signed(context)
+                    </div>
+                </div>
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
@@ -61,6 +110,7 @@
         </PagerContent>
     </MudTable>
 </MudPaper>
+</div>
 
 @code {
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
@@ -70,6 +120,17 @@
     private string _search = string.Empty;
     private CancellationTokenSource? _debounce;
 
+    // Phones sort with a select instead of the (hidden) column headers. It wins until a header is clicked.
+    private static readonly (string Key, string Label, string SortBy, bool Desc)[] SortOptions =
+    {
+        ("newest", "Newest first", "date", true),
+        ("oldest", "Oldest first", "date", false),
+        ("largest", "Largest change", "quantity", true),
+        ("smallest", "Smallest change", "quantity", false),
+    };
+    private string _mobileSort = "newest";
+    private bool _useMobileSort;
+
     protected override async Task OnInitializedAsync()
     {
         _canCreate = (await AuthState).User.Can(ModuleRegistry.Pages.ADJUSTMENTS_CREATE);
@@ -77,8 +138,14 @@
 
     private async Task<TableData<AdjustmentListItemDto>> LoadPageAsync(TableState state, CancellationToken token)
     {
+        var sortBy = state.SortLabel;
         var desc = state.SortDirection != SortDirection.Ascending;
-        var result = await Api.GetAsync(_search, state.Page + 1, state.PageSize, state.SortLabel, desc, token);
+        if (_useMobileSort)
+        {
+            var option = SortOptions.First(o => o.Key == _mobileSort);
+            (sortBy, desc) = (option.SortBy, option.Desc);
+        }
+        var result = await Api.GetAsync(_search, state.Page + 1, state.PageSize, sortBy, desc, token);
         return new TableData<AdjustmentListItemDto> { Items = result.Items, TotalItems = result.Total };
     }
 
@@ -97,6 +164,40 @@
         {
             // Superseded by a newer keystroke.
         }
+    }
+
+    private async Task OnMobileSortChanged(string value)
+    {
+        _mobileSort = value;
+        _useMobileSort = true;
+        if (_table != null) await _table.ReloadServerData();
+    }
+
+    private void OnHeaderSort(SortDirection _) => _useMobileSort = false;
+
+    // Adjustments the Loyverse sync wrote ("Loyverse stock sync", "Migration from Loyverse", ...) vs. ones made here.
+    private static bool IsLoyverse(AdjustmentListItemDto a) =>
+        a.ReasonName.Contains("Loyverse", StringComparison.OrdinalIgnoreCase);
+
+    // The +/- already says which way stock moved, so the card's chip drops a trailing "(decrease)".
+    private static string ChipLabel(AdjustmentListItemDto a)
+    {
+        const string suffix = " (decrease)";
+        return a.ReasonName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) ? a.ReasonName[..^suffix.Length] : a.ReasonName;
+    }
+
+    private static string Signed(AdjustmentListItemDto a) => (a.IsInbound ? "+" : "−") + a.Quantity.ToString("0.##");
+
+    // "Today 19:47", "Yesterday 08:10", "9 Dec 14:02", "9 Dec 2025 14:02".
+    private static string ShortDate(DateTime utc)
+    {
+        var local = LocalTime.FromUtc(utc);
+        var today = DateTime.Now.Date;
+        var day = local.Date == today ? "Today"
+            : local.Date == today.AddDays(-1) ? "Yesterday"
+            : local.Year == today.Year ? local.ToString("d MMM")
+            : local.ToString("d MMM yyyy");
+        return $"{day} {local:HH:mm}";
     }
 
     private async Task OpenCreateAsync()
