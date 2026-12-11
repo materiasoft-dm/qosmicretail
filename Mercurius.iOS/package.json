@@ -1,0 +1,15 @@
+{
+  "name": "mercurius-ios",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Native iOS shell (Capacitor) around the live Mercurius web app. Built by .github/workflows/ios-build.yml on a macOS runner.",
+  "scripts": {
+    "sync": "cap sync ios"
+  },
+  "engines": { "node": ">=24" },
+  "dependencies": {
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "@capacitor/ios": "^9.1.1"
+  }
+}

@@ -1,0 +1,193 @@
+# Builds the Mercurius iOS app (Mercurius.iOS: a Capacitor shell that opens the live site) on a
+# GitHub-hosted Mac and publishes the .ipa.
+#
+# macOS minutes count 10x on a private repo, so this never runs on ordinary pushes. Start it by:
+#   - Actions tab -> "Build iOS app" -> Run workflow, or
+#   - a push to master that changes .github/ios-build-request.txt (how a cloud session starts it).
+#
+# Output: an .ipa attached to the run (artifact "Mercurius-ios") and to a GitHub prerelease
+# "iOS build N" (Releases page), for sideloading.
+#
+# Signing is optional. Without these secrets it builds an UNSIGNED .ipa, which Sideloadly / AltStore
+# sign on the user's PC with their own (free) Apple ID. Add all four to get a properly signed .ipa:
+#   IOS_CERT_P12_BASE64   base64 of the Apple distribution (or development) certificate .p12
+#   IOS_CERT_PASSWORD     the .p12 password
+#   IOS_PROFILE_BASE64    base64 of the matching .mobileprovision for com.materiasoft.mercurius
+#   IOS_TEAM_ID           the 10-character Apple team id
+# and pick the export method when running it by hand (ad-hoc by default).
+name: Build iOS app
+
+on:
+  workflow_dispatch:
+    inputs:
+      export_method:
+        description: Export method when signing secrets are set (ignored for unsigned builds)
+        type: choice
+        default: release-testing
+        options: [release-testing, debugging, app-store-connect, enterprise]
+  push:
+    branches: [master]
+    paths: [.github/ios-build-request.txt]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ios-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: Mercurius.iOS
+    env:
+      IOS_CERT_P12_BASE64: ${{ secrets.IOS_CERT_P12_BASE64 }}
+      IOS_CERT_PASSWORD: ${{ secrets.IOS_CERT_PASSWORD }}
+      IOS_PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+      IOS_TEAM_ID: ${{ secrets.IOS_TEAM_ID }}
+      EXPORT_METHOD: ${{ inputs.export_method || 'release-testing' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Mercurius.iOS/package-lock.json
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install Capacitor and sync the iOS project
+        run: |
+          npm ci --no-audit --no-fund
+          npx cap sync ios
+          xcodebuild -version
+          echo "::notice title=Step 1::Capacitor synced, $(xcodebuild -version | head -1)"
+
+      - name: Stamp version (1.0.<run number>)
+        run: |
+          PLIST=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString 1.0.${GITHUB_RUN_NUMBER}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${GITHUB_RUN_NUMBER}" "$PLIST"
+
+      - name: Decide signed or unsigned
+        id: mode
+        run: |
+          if [ -n "$IOS_CERT_P12_BASE64" ] && [ -n "$IOS_PROFILE_BASE64" ] && [ -n "$IOS_TEAM_ID" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Step 2::Signing secrets found: building a signed .ipa ($EXPORT_METHOD)"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Step 2::No signing secrets: building an UNSIGNED .ipa (sign it with Sideloadly/AltStore)"
+          fi
+
+      - name: Error-report helper
+        run: |
+          cat > "$RUNNER_TEMP/report.sh" <<'EOF'
+          # Turns xcodebuild's errors into run annotations (readable without downloading logs).
+          report_errors() {
+            grep -E "error:|\*\* ARCHIVE FAILED" build/xcodebuild.log | sort -u | head -15 | while IFS= read -r l; do echo "::error::${l}"; done
+            tail -40 build/xcodebuild.log
+          }
+          EOF
+          echo "BASH_ENV=$RUNNER_TEMP/report.sh" >> "$GITHUB_ENV"
+
+      - name: Build unsigned .ipa
+        if: steps.mode.outputs.signed == 'false'
+        run: |
+          mkdir -p build
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath build/App.xcarchive archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            > build/xcodebuild.log 2>&1 || { report_errors; exit 1; }
+          test -d build/App.xcarchive/Products/Applications/App.app
+          mkdir -p build/ipa/Payload
+          cp -R build/App.xcarchive/Products/Applications/App.app build/ipa/Payload/
+          (cd build/ipa && zip -qry ../Mercurius-unsigned.ipa Payload)
+          echo "IPA=build/Mercurius-unsigned.ipa" >> "$GITHUB_ENV"
+        shell: bash
+
+      - name: Install signing certificate and profile
+        if: steps.mode.outputs.signed == 'true'
+        run: |
+          KEYCHAIN=$RUNNER_TEMP/build.keychain-db
+          KEYCHAIN_PWD=$(uuidgen)
+          echo "$IOS_CERT_P12_BASE64" | base64 --decode > $RUNNER_TEMP/cert.p12
+          echo "$IOS_PROFILE_BASE64" | base64 --decode > $RUNNER_TEMP/profile.mobileprovision
+          security create-keychain -p "$KEYCHAIN_PWD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PWD" "$KEYCHAIN"
+          security import $RUNNER_TEMP/cert.p12 -P "$IOS_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN"
+          security set-key-partition-list -S apple-tool:,apple: -k "$KEYCHAIN_PWD" "$KEYCHAIN" > /dev/null
+          security list-keychain -d user -s "$KEYCHAIN"
+          PROFILE_PLIST=$RUNNER_TEMP/profile.plist
+          security cms -D -i $RUNNER_TEMP/profile.mobileprovision > "$PROFILE_PLIST"
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c "Print :UUID" "$PROFILE_PLIST")
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c "Print :Name" "$PROFILE_PLIST")
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          cp $RUNNER_TEMP/profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/$PROFILE_UUID.mobileprovision
+          echo "PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
+
+      - name: Build signed .ipa
+        if: steps.mode.outputs.signed == 'true'
+        run: |
+          mkdir -p build
+          xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -archivePath build/App.xcarchive archive \
+            CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="$IOS_TEAM_ID" \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            CODE_SIGN_IDENTITY="$( [ "$EXPORT_METHOD" = debugging ] && echo 'Apple Development' || echo 'Apple Distribution' )" \
+            > build/xcodebuild.log 2>&1 || { report_errors; exit 1; }
+          cat > build/ExportOptions.plist <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>${EXPORT_METHOD}</string>
+            <key>teamID</key><string>${IOS_TEAM_ID}</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>provisioningProfiles</key><dict>
+              <key>com.materiasoft.mercurius</key><string>${PROFILE_NAME}</string>
+            </dict>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath build/App.xcarchive \
+            -exportOptionsPlist build/ExportOptions.plist -exportPath build/export
+          mv build/export/*.ipa build/Mercurius.ipa
+          echo "IPA=build/Mercurius.ipa" >> "$GITHUB_ENV"
+        shell: bash
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: Mercurius.iOS/build/xcodebuild.log
+          if-no-files-found: ignore
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mercurius-ios
+          path: Mercurius.iOS/${{ env.IPA }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish as a prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ios-build-${GITHUB_RUN_NUMBER}"
+          SIZE=$(du -h "$IPA" | cut -f1)
+          NOTE="Mercurius for iOS, version 1.0.${GITHUB_RUN_NUMBER}, built from ${GITHUB_SHA::7}.
+          $( [ "${{ steps.mode.outputs.signed }}" = "true" ] && echo "Signed ($EXPORT_METHOD)." || echo "Unsigned: install it with Sideloadly (Windows) or AltStore using your Apple ID." )
+          The app opens the live site and keeps working offline once you've signed in."
+          gh release create "$TAG" "$IPA" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --prerelease --title "iOS build ${GITHUB_RUN_NUMBER}" --notes "$NOTE"
+          echo "::notice title=Step 3::Published $(basename $IPA) ($SIZE) as release $TAG"
+          echo "### iOS build ${GITHUB_RUN_NUMBER}: $(basename $IPA) ($SIZE)" >> "$GITHUB_STEP_SUMMARY"

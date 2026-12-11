@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#10b981" />
+    <title>Offline · Mercurius</title>
+        <style>
+        /* iOS app (Capacitor server.errorPath): shown when the app can't reach the server and the
+           web app's service worker has no saved copy yet. Bundled inside the app. */
+        html, body { margin: 0; height: 100%; }
+        body {
+            display: flex; align-items: center; justify-content: center; padding: 24px; box-sizing: border-box;
+            font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif; color: #0c0a09;
+            background: radial-gradient(circle at 80% 0%, #e6f8f0 0%, transparent 45%), linear-gradient(180deg, #f5f5f4 0%, #ffffff 100%);
+        }
+        main { max-width: 420px; text-align: center; }
+        .mark {
+            width: 64px; height: 64px; margin: 0 auto 20px; border-radius: 18px; display: flex; align-items: center; justify-content: center;
+            font-weight: 700; font-size: 28px; color: #fff; background: linear-gradient(135deg, #10b981, #047857);
+            box-shadow: 0 10px 24px rgba(5, 150, 105, .28);
+        }
+        h1 { font-size: 24px; margin: 0 0 8px; }
+        p { color: #44403c; line-height: 1.55; margin: 0 0 12px; }
+        .muted { color: #78716c; font-size: 14px; }
+        button {
+            margin-top: 12px; height: 44px; padding: 0 22px; border: 0; border-radius: 8px; cursor: pointer;
+            background: #10b981; color: #fff; font-size: 15px; font-weight: 600;
+        }
+        button:hover { background: #059669; }
+    </style>
+</head>
+<body>
+    <main>
+        <div class="mark" aria-hidden="true">M</div>
+        <h1>You're offline</h1>
+        <p>Mercurius needs a connection the first time it opens on this device. Once you've signed in here, it opens and lets you keep selling even without a connection.</p>
+        <p class="muted">Anything already saved on this device is safe and is sent automatically when the connection is back.</p>
+        <button type="button" onclick="retry()">Try again</button>
+    </main>
+    <script>
+        const APP_URL = 'https://darkmaster-002-site1.dtempurl.com/';
+        function retry() { location.href = APP_URL; }
+        window.addEventListener('online', retry);
+    </script>
+</body>
+</html>

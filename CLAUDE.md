@@ -155,6 +155,24 @@ the native app keep working: `Api/AuthController`, `Api/SyncController` and the 
 downloads stay under "Older native apps (paused)" on the Install page. The `release-pos-apps` skill builds the removed
 app and no longer works.
 
+### iOS app (`Mercurius.iOS`, Capacitor; built on a GitHub Mac)
+
+A thin native shell: a Capacitor 9 iOS project whose WebView opens the live site
+(`capacitor.config.json` `server.url`), so it always runs the deployed web app and needs no new build when the
+site changes. `WKAppBoundDomains` in `Info.plist` + `ios.limitsNavigationsToAppBoundDomains` turn on service
+workers in WKWebView, so the PWA's offline behaviour works inside the app; `www/offline.html` (`server.errorPath`)
+shows when the server can't be reached and nothing is saved yet. Changing the live URL means editing it in
+`capacitor.config.json`, `Info.plist` (`WKAppBoundDomains`) and `www/*.html`.
+
+- Built only by `.github/workflows/ios-build.yml` on `macos-26` (no Mac needed). It never runs on ordinary pushes
+  (mac minutes count 10x): run it from the Actions tab, or push a change to `.github/ios-build-request.txt` on
+  master (how a cloud session starts it, since the cloud proxy blocks the Actions API; watch it via
+  `commits/{sha}/check-runs` + annotations).
+- Output: the .ipa as run artifact `Mercurius-ios` and as a prerelease `ios-build-<run>` on the Releases page.
+  Unsigned unless the `IOS_CERT_P12_BASE64`/`IOS_CERT_PASSWORD`/`IOS_PROFILE_BASE64`/`IOS_TEAM_ID` secrets exist;
+  the unsigned .ipa is sideloaded with Sideloadly/AltStore and a free Apple ID (re-sign every 7 days).
+- The generated project is committed. To regenerate: `cd Mercurius.iOS && npm ci && npx cap sync ios` (Node 24+).
+
 ### End-to-end tests (`Mercurius.E2ETests`)
 
 `Mercurius.Tests` only covers the repository/data layer — nothing in it ever drives an actual HTTP

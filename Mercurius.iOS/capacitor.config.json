@@ -1,0 +1,14 @@
+{
+  "appId": "com.materiasoft.mercurius",
+  "appName": "Mercurius",
+  "webDir": "www",
+  "server": {
+    "url": "https://darkmaster-002-site1.dtempurl.com",
+    "errorPath": "offline.html"
+  },
+  "ios": {
+    "limitsNavigationsToAppBoundDomains": true,
+    "contentInset": "never",
+    "backgroundColor": "#f9f9f8"
+  }
+}
