@@ -8,9 +8,8 @@
 #   Mercurius-Setup-1.0.N.exe   Windows installer (per user, no admin needed; not code-signed, so
 #                               SmartScreen asks once: "More info" -> "Run anyway")
 #   Mercurius-Windows-1.0.N.zip the same app as a folder, to run without installing
-#   Mercurius-Android-1.0.N.apk Android phones/tablets (sideloaded). Signed with the key in secrets
-#                               ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD (alias "mercurius");
-#                               without them, a throwaway key that can't update an earlier install.
+#   Mercurius-Android-1.0.N.apk Android phones/tablets (sideloaded). Always signed with the same key
+#                               (Mercurius.App/Platforms/Android/Signing, or the secrets that replace it).
 # and the same files as run artifacts.
 name: Build Mercurius app
 
@@ -139,8 +138,11 @@ jobs:
             echo "args=-p:AndroidKeyStore=true -p:AndroidSigningKeyStore=$RUNNER_TEMP/mercurius.keystore -p:AndroidSigningKeyAlias=mercurius -p:AndroidSigningKeyPass=env:ANDROID_KEYSTORE_PASSWORD -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_OUTPUT"
             echo "::notice title=Android 2::Signed with the Mercurius key (secret ANDROID_KEYSTORE_BASE64)"
           else
-            echo "args=" >> "$GITHUB_OUTPUT"
-            echo "::warning title=Android 2::No ANDROID_KEYSTORE_BASE64 secret: signed with a throwaway debug key, so this APK can't update one from another build"
+            # The key kept in the repo (see Mercurius.App/Platforms/Android/Signing/README.md).
+            cp Mercurius.App/Platforms/Android/Signing/mercurius.keystore "$RUNNER_TEMP/mercurius.keystore"
+            echo "ANDROID_KEYSTORE_PASSWORD=$(cat Mercurius.App/Platforms/Android/Signing/keystore-password.txt)" >> "$GITHUB_ENV"
+            echo "args=-p:AndroidKeyStore=true -p:AndroidSigningKeyStore=$RUNNER_TEMP/mercurius.keystore -p:AndroidSigningKeyAlias=mercurius -p:AndroidSigningKeyPass=env:ANDROID_KEYSTORE_PASSWORD -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Android 2::Signed with the Mercurius key kept in the repo"
           fi
 
       - name: Build the APK
