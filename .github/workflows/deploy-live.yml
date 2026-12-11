@@ -1,0 +1,93 @@
+# Publishes Mercurius to the live site (site4now, darkmaster-002-site1) with Web Deploy,
+# the same as running the "darkmaster-002-site1 - Web Deploy" profile from Visual Studio.
+#
+# Run it by hand: Actions -> "Deploy to live" -> Run workflow (branch: master).
+# Needs one repository secret, WEBDEPLOY_PASSWORD: the Web Deploy password for the
+# darkmaster-002 account (the userPWD in site1.PublishSettings / the site4now control panel).
+#
+# Live secrets (connection string, JWT key, seed admin) stay in appsettings.Production.json on
+# the server. It isn't in git, and SkipExtraFilesOnServer=true in the profile means this deploy
+# never removes it (or the Downloads folder, ProductImages, etc.).
+# The site applies any pending EF migrations to the live database when it starts.
+name: Deploy to live
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-live
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - name: Only deploy master
+        if: github.ref != 'refs/heads/master'
+        shell: pwsh
+        run: |
+          Write-Error "Deploys run from master only (this run is on $env:GITHUB_REF)."
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - name: Check the password secret is set
+        shell: pwsh
+        env:
+          WEBDEPLOY_PASSWORD: ${{ secrets.WEBDEPLOY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrEmpty($env:WEBDEPLOY_PASSWORD)) {
+            Write-Error "Add the WEBDEPLOY_PASSWORD repository secret first (Settings -> Secrets and variables -> Actions)."
+            exit 1
+          }
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Install Web Deploy (msdeploy) if missing
+        shell: pwsh
+        run: |
+          $msdeploy = "C:\Program Files\IIS\Microsoft Web Deploy V3\msdeploy.exe"
+          if (Test-Path $msdeploy) { "Web Deploy already installed"; exit 0 }
+          choco install webdeploy -y --no-progress
+          if (-not (Test-Path $msdeploy)) { Write-Error "Web Deploy did not install"; exit 1 }
+
+      - name: Show what is being deployed
+        shell: pwsh
+        run: git log -1 --format="Deploying %h %s (%an, %ad)" --date=iso
+
+      - name: Build and publish to live
+        shell: pwsh
+        working-directory: Mercurius
+        env:
+          WEBDEPLOY_PASSWORD: ${{ secrets.WEBDEPLOY_PASSWORD }}
+        run: |
+          dotnet publish -c Release `
+            "-p:PublishProfile=darkmaster-002-site1 - Web Deploy" `
+            "-p:Password=$env:WEBDEPLOY_PASSWORD" `
+            -p:AllowUntrustedCertificate=true `
+            -v minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Check the live site is healthy
+        shell: pwsh
+        run: |
+          $url = "https://darkmaster-002-site1.dtempurl.com/health"
+          for ($i = 1; $i -le 20; $i++) {
+            try {
+              $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 30
+              "Attempt ${i}: $($r.StatusCode) $($r.Content)"
+              if ($r.StatusCode -eq 200 -and $r.Content -match "Healthy") { exit 0 }
+            } catch { "Attempt ${i}: $($_.Exception.Message)" }
+            Start-Sleep -Seconds 15
+          }
+          Write-Error "Live site did not report Healthy after deploy"
+          exit 1
