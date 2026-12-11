@@ -21,6 +21,8 @@
     <link rel="manifest" href="manifest.webmanifest" />
     <link rel="apple-touch-icon" sizes="512x512" href="@Assets["icon-512.png"]" />
     <meta name="theme-color" content="#10b981" />
+    @* The app has one (light) theme: tell the browser, so a phone in dark mode doesn't darken parts of it. *@
+    <meta name="color-scheme" content="light only" />
     <ImportMap />
     <HeadOutlet @rendermode="PageRenderMode" />
 </head>

@@ -217,7 +217,17 @@ main {
 }
 
 @media (max-width: 991.98px) {
-    /* On phones/tablets the sidebar's own top bar (brand + menu toggle) sits above this one. */
+    /* On phones/tablets the sidebar holds only its own top bar (brand + menu toggle; the nav itself
+       is a fixed slide-out panel), so the sidebar is pinned here and this bar is pinned right under
+       it. Pinning the brand bar inside the sidebar alone didn't work: a sticky element can't
+       outlast its parent, and the sidebar is only 64px tall, so the brand bar scrolled away. */
+    .sidebar {
+        position: sticky;
+        top: 0;
+        z-index: 1060;
+        border-right: none;
+    }
+
     .topbar {
         top: 64px;
     }

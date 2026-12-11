@@ -384,10 +384,17 @@
     }
 
 @media (max-width: 991.98px) {
+    /* Pinned by its parent .sidebar (MainLayout.razor.css). Menu button on the left, brand after it. */
     .sidebar-topbar {
-        position: sticky;
-        top: 0;
-        z-index: 1060;
+        position: relative;
+        z-index: 1060; /* above the menu's backdrop, so the close button stays clear */
+        justify-content: flex-start;
+        gap: 0.5rem;
+        padding-left: 0.5rem;
+    }
+
+    .mobile-toggle {
+        order: -1;
     }
 
     .sidebar-nav {
