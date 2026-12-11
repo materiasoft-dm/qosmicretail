@@ -1,0 +1,251 @@
+@* The item page's History tab: everything that happened to the item, newest first, grouped by day. *@
+@inject ReportsApiClient Api
+
+<div class="ph-filters">
+    <div class="ph-range">
+        <MudSelect T="string" Value="_range" ValueChanged="OnRangeChanged" Label="When" Variant="Variant.Outlined" Dense="true">
+            <MudSelectItem T="string" Value="@DateRangePresets.AllTime">All time</MudSelectItem>
+            @foreach (var (key, label) in DateRangePresets.Reports)
+            {
+                <MudSelectItem T="string" Value="@key">@label</MudSelectItem>
+            }
+        </MudSelect>
+    </div>
+    @if (_range == DateRangePresets.Custom)
+    {
+        <div class="ph-range">
+            <MudDatePicker Date="_customFrom" DateChanged="OnFromChanged" Label="From" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" MaxDate="_customTo" />
+        </div>
+        <div class="ph-range">
+            <MudDatePicker Date="_customTo" DateChanged="OnToChanged" Label="To" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" MinDate="_customFrom" />
+        </div>
+    }
+</div>
+
+<div class="ph-kinds" id="historyKinds">
+    @foreach (var kind in Kinds)
+    {
+        var count = _history?.Counts.GetValueOrDefault(kind.Key) ?? 0;
+        var on = _kinds.Contains(kind.Key);
+        if (count == 0 && !on && _history != null) continue;
+        <button type="button" class="@($"ph-kind{(on ? " ph-kind-on" : "")}")" style="@($"--ph-color:{kind.Color}")"
+                aria-pressed="@(on ? "true" : "false")" data-kind="@kind.Key" @onclick="() => ToggleKind(kind.Key)">
+            <MudIcon Icon="@kind.Icon" Size="Size.Small" />
+            <span>@kind.Label</span>
+            <span class="ph-count">@count</span>
+        </button>
+    }
+    @if (_kinds.Count > 0)
+    {
+        <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="ClearKinds">Show all</MudButton>
+    }
+</div>
+
+@if (_error != null)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-3">@_error</MudAlert>
+}
+else if (_history == null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_events.Count == 0)
+{
+    <MudText Class="mud-text-secondary py-6 text-center" id="historyEmpty">
+        @EmptyText()
+    </MudText>
+}
+else
+{
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-2">
+        @_history.Total @(_history.Total == 1 ? "event" : "events") · @DateRangePresets.Describe(_from, _to)
+    </MudText>
+    <div class="ph-timeline" id="historyTimeline">
+        @foreach (var day in _events.GroupBy(e => LocalTime.FromUtc(e.DateUtc).Date))
+        {
+            <div class="ph-day">@DayLabel(day.Key)</div>
+            @foreach (var e in day)
+            {
+                var kind = KindOf(e.Kind);
+                <div class="@($"ph-event{(e.Tag != null ? " ph-muted" : "")}")" data-kind="@e.Kind">
+                    <div class="ph-dot" style="@($"background:{kind.Color}")"><MudIcon Icon="@kind.Icon" Size="Size.Small" /></div>
+                    <div class="ph-body">
+                        <div class="ph-head">
+                            <div class="ph-title">
+                                @if (e.Link != null)
+                                {
+                                    <a href="@e.Link">@e.Title</a>
+                                }
+                                else
+                                {
+                                    <span>@e.Title</span>
+                                }
+                                @if (e.Tag != null)
+                                {
+                                    <span class="ph-tag">@e.Tag</span>
+                                }
+                            </div>
+                            @if (e.StockChange.HasValue && e.StockChange.Value != 0)
+                            {
+                                <span class="@($"ph-qty {(e.StockChange > 0 ? "ph-in" : "ph-out")}")" title="Stock change">@Signed(e.StockChange.Value)</span>
+                            }
+                            else if (e.Quantity.HasValue)
+                            {
+                                <span class="ph-qty">@Qty(e.Quantity.Value)</span>
+                            }
+                        </div>
+                        @if (e.Detail != null)
+                        {
+                            <div class="ph-detail">@e.Detail</div>
+                        }
+                        @if (e.Changes.Count > 2)
+                        {
+                            <ul class="ph-changes">
+                                @foreach (var c in e.Changes)
+                                {
+                                    <li>@c</li>
+                                }
+                            </ul>
+                        }
+                        @if (e.Note != null)
+                        {
+                            <div class="ph-note">@e.Note</div>
+                        }
+                        <div class="ph-meta">
+                            <span>@LocalTime.FromUtc(e.DateUtc).ToString("HH:mm")</span>
+                            @if (!string.IsNullOrEmpty(e.By))
+                            {
+                                <span>by @e.By</span>
+                            }
+                            @if (e.Amount.HasValue)
+                            {
+                                <span>@(e.AmountLabel ?? "Amount") @Money.Format(e.Amount.Value)</span>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        }
+    </div>
+    @if (_events.Count < _history.Total)
+    {
+        <div class="d-flex justify-center mt-3">
+            <BusyButton Variant="Variant.Outlined" OnClick="LoadMoreAsync" id="historyMore">Show older (@(_history.Total - _events.Count) more)</BusyButton>
+        </div>
+    }
+}
+
+@code {
+    private const int PageSize = 50;
+
+    [Parameter, EditorRequired] public int ProductId { get; set; }
+
+    private record KindInfo(string Key, string Label, string Icon, string Color);
+
+    private static readonly KindInfo[] Kinds =
+    {
+        new(ProductHistoryKinds.Sale, "Sales", Icons.Material.Filled.PointOfSale, "#1e88e5"),
+        new(ProductHistoryKinds.Refund, "Refunds", Icons.Material.Filled.AssignmentReturn, "#fb8c00"),
+        new(ProductHistoryKinds.Adjustment, "Adjustments", Icons.Material.Filled.Tune, "#8e24aa"),
+        new(ProductHistoryKinds.Received, "Deliveries", Icons.Material.Filled.LocalShipping, "#43a047"),
+        new(ProductHistoryKinds.PurchaseOrder, "Orders", Icons.Material.Filled.ReceiptLong, "#546e7a"),
+        new(ProductHistoryKinds.Batch, "Batches", Icons.Material.Filled.Inventory2, "#00897b"),
+        new(ProductHistoryKinds.Edit, "Edits", Icons.Material.Filled.Edit, "#757575"),
+    };
+
+    private static KindInfo KindOf(string key) => Kinds.FirstOrDefault(k => k.Key == key) ?? Kinds[^1];
+
+    private string _range = DateRangePresets.AllTime;
+    private DateTime? _customFrom = DateTime.Today.AddDays(-29);
+    private DateTime? _customTo = DateTime.Today;
+    private DateTime? _from;
+    private DateTime? _to;
+    private readonly HashSet<string> _kinds = new();
+
+    private ProductHistoryDto? _history;
+    private readonly List<ProductHistoryEventDto> _events = new();
+    private string? _error;
+    private int _loadedFor;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_loadedFor == ProductId) return;
+        _loadedFor = ProductId;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        (_from, _to) = DateRangePresets.Resolve(_range, _customFrom, _customTo);
+        _history = null;
+        _events.Clear();
+        await FetchAsync(0);
+    }
+
+    private async Task FetchAsync(int skip)
+    {
+        _error = null;
+        try
+        {
+            var page = await Api.GetProductHistoryAsync(ProductId, _kinds, _from, _to, skip, PageSize);
+            if (page == null) { _error = "This item's history isn't available."; return; }
+            _history = page;
+            _events.AddRange(page.Events);
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Couldn't load the history. Check the connection and try again.";
+        }
+    }
+
+    private Task LoadMoreAsync() => FetchAsync(_events.Count);
+
+    private async Task OnRangeChanged(string value)
+    {
+        _range = value;
+        await ReloadAsync();
+    }
+
+    private async Task OnFromChanged(DateTime? value)
+    {
+        _customFrom = value?.Date ?? DateTime.Today;
+        if (_customTo < _customFrom) _customTo = _customFrom;
+        await ReloadAsync();
+    }
+
+    private async Task OnToChanged(DateTime? value)
+    {
+        _customTo = value?.Date ?? DateTime.Today;
+        if (_customFrom > _customTo) _customFrom = _customTo;
+        await ReloadAsync();
+    }
+
+    private async Task ToggleKind(string key)
+    {
+        if (!_kinds.Remove(key)) _kinds.Add(key);
+        await ReloadAsync();
+    }
+
+    private async Task ClearKinds()
+    {
+        _kinds.Clear();
+        await ReloadAsync();
+    }
+
+    private static string DayLabel(DateTime day)
+    {
+        var today = DateTime.Today;
+        if (day == today) return "Today";
+        if (day == today.AddDays(-1)) return "Yesterday";
+        return day.Year == today.Year ? day.ToString("ddd d MMM") : day.ToString("ddd d MMM yyyy");
+    }
+
+    private string EmptyText()
+    {
+        var what = _kinds.Count > 0 ? "Nothing of that kind has happened to this item" : "Nothing has happened to this item";
+        return _from == null ? what + " yet." : $"{what} in {DateRangePresets.Describe(_from, _to)}.";
+    }
+
+    private static string Qty(decimal v) => v.ToString("#,0.##");
+    private static string Signed(decimal v) => (v > 0 ? "+" : "−") + Math.Abs(v).ToString("#,0.##");
+}

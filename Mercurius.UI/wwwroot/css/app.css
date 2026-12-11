@@ -434,3 +434,71 @@ code {
         transition-duration: 0.01ms !important;
     }
 }
+
+/* ---- Sales reports (Item sales history, Top-selling items) ---- */
+.rep-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; }
+.rep-item { width: 360px; max-width: 100%; }
+.rep-search { width: 260px; max-width: 100%; }
+.rep-range { width: 180px; }
+.rep-filter { width: 200px; }
+
+.rep-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.rep-tile {
+    padding: 12px 16px; border-radius: 8px;
+    background: var(--mud-palette-surface); border: 1px solid var(--mud-palette-lines-default);
+}
+.rep-tile-label { font-size: 0.8rem; color: var(--mud-palette-text-secondary); }
+.rep-tile-value { font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.rep-tile-sub { font-size: 0.75rem; color: var(--mud-palette-text-secondary); }
+
+/* Bar chart: one series, thin bars with a rounded top, 2px gaps, recessive baseline. */
+.rep-chart {
+    display: flex; align-items: flex-end; gap: 2px; height: 160px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+.rep-bar-slot { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; cursor: default; outline: none; }
+.rep-bar { width: 100%; max-width: 28px; margin: 0 auto; background: var(--mud-palette-primary); border-radius: 4px 4px 0 0; }
+.rep-bar-slot:hover .rep-bar, .rep-bar-slot:focus .rep-bar { background: var(--mud-palette-primary-darken); }
+.rep-tip {
+    display: none; position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 5;
+    padding: 4px 8px; border-radius: 6px; white-space: nowrap; font-size: 0.75rem;
+    background: var(--mud-palette-surface); color: var(--mud-palette-text-primary);
+    border: 1px solid var(--mud-palette-lines-default); box-shadow: 0 2px 6px rgba(0,0,0,.15);
+}
+.rep-bar-slot:hover .rep-tip, .rep-bar-slot:focus .rep-tip { display: block; }
+.rep-bar-slot:first-child .rep-tip { left: 0; transform: none; }
+.rep-bar-slot:last-child .rep-tip { left: auto; right: 0; transform: none; }
+.rep-axis { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--mud-palette-text-secondary); margin-top: 4px; }
+
+.rep-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.rep-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+.rep-table th, .rep-table td { padding: 8px 12px; border-bottom: 1px solid var(--mud-palette-lines-default); text-align: left; vertical-align: top; }
+.rep-table thead th { font-weight: 600; white-space: nowrap; border-bottom: 2px solid var(--mud-palette-lines-default); }
+.rep-table th.rep-sortable { cursor: pointer; user-select: none; }
+.rep-table th.rep-sorted { color: var(--mud-palette-primary); }
+.rep-table .rep-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rep-table .rep-strong { font-weight: 600; }
+.rep-table a { color: var(--mud-palette-primary); text-decoration: none; }
+
+.rep-rank-sm { display: none; }
+.rep-sub { font-size: 0.75rem; color: var(--mud-palette-text-secondary); }
+.rep-share { display: flex; align-items: center; gap: 6px; justify-content: flex-end; }
+.rep-share-bar { width: 60px; height: 6px; border-radius: 3px; background: var(--mud-palette-action-default-hover); overflow: hidden; }
+.rep-share-bar > div { height: 100%; background: var(--mud-palette-primary); border-radius: 3px; }
+
+/* Phones: each row becomes a card, every cell labelled. */
+@media (max-width: 600px) {
+    .rep-range, .rep-filter { width: calc(50% - 6px); }
+    .rep-search { width: 100%; }
+    .rep-table thead { display: none; }
+    .rep-table, .rep-table tbody, .rep-table tr, .rep-table td { display: block; width: 100%; }
+    .rep-table tr { padding: 8px 4px; border-bottom: 1px solid var(--mud-palette-lines-default); }
+    .rep-table td { border: none; padding: 2px 8px; display: flex; justify-content: space-between; gap: 12px; text-align: right; }
+    .rep-table td::before { content: attr(data-label); color: var(--mud-palette-text-secondary); text-align: left; }
+    .rep-table td.rep-num { text-align: right; }
+    .rep-table td.rep-card-title { display: block; text-align: left; font-weight: 600; }
+    .rep-table td.rep-card-title::before { content: none; }
+    .rep-table .rep-hide-sm { display: none; }
+    .rep-share { justify-content: flex-end; }
+    .rep-rank-sm { display: inline; }
+}

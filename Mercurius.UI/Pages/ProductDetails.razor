@@ -4,6 +4,7 @@
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
 @inject IAppHost Host
+@inject NavigationManager Nav
 
 <PageTitle>@(_product?.Name ?? "Product")</PageTitle>
 
@@ -23,9 +24,13 @@ else
             <MudText Typo="Typo.h4">@_product.Name</MudText>
             <MudChip T="string" Size="Size.Small" Color="@(_product.IsActive ? Color.Success : Color.Default)">@(_product.IsActive ? "Active" : "Inactive")</MudChip>
         </div>
-        <div class="d-flex gap-2">
+        <div class="d-flex flex-wrap gap-2">
             <MudButton Variant="Variant.Text" Href="products" StartIcon="@Icons.Material.Filled.ArrowBack">Products</MudButton>
             <MudButton Variant="Variant.Outlined" Href="@($"medicine-batches/{Id}")" StartIcon="@Icons.Material.Filled.Inventory2">Batches</MudButton>
+            @if (_user.Can(ModuleRegistry.Pages.REPORT_SALES))
+            {
+                <MudButton Variant="Variant.Outlined" Href="@($"reports/item-sales?productId={Id}")" StartIcon="@Icons.Material.Filled.BarChart">Sales</MudButton>
+            }
             @if (_user.Can(ModuleRegistry.Pages.PRODUCTS_EDIT))
             {
                 <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@($"products/{Id}/edit")" StartIcon="@Icons.Material.Filled.Edit">Edit</MudButton>
@@ -33,7 +38,9 @@ else
         </div>
     </div>
 
-    <MudPaper Class="pa-4" Elevation="2" Style="max-width:1000px;">
+    <MudTabs @bind-ActivePanelIndex="ActiveTab" Elevation="0" ApplyEffectsToContainer="true" PanelClass="pt-4" Style="max-width:1000px;" id="productTabs">
+    <MudTabPanel Text="Details" Icon="@Icons.Material.Filled.Info">
+    <MudPaper Class="pa-4" Elevation="2">
         <MudGrid Spacing="3">
             <MudItem xs="12" sm="6">
                 <MudText Typo="Typo.subtitle2" Class="mb-2">Item photo</MudText>
@@ -92,17 +99,37 @@ else
             }
         </MudGrid>
     </MudPaper>
+    </MudTabPanel>
+    <MudTabPanel Text="History" Icon="@Icons.Material.Filled.History">
+        <ProductHistoryTab ProductId="Id" />
+    </MudTabPanel>
+    </MudTabs>
 }
 
 @code {
     private const string ThumbStyle = "width:150px;height:150px;border-radius:8px;border:1px solid var(--mud-palette-lines-default);";
 
     [Parameter] public int Id { get; set; }
+    // ?tab=history opens the History tab (and is kept in the address, so Back returns to it).
+    [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
+
+    private int ActiveTab
+    {
+        get => Tab == "history" ? 1 : 0;
+        set
+        {
+            var tab = value == 1 ? "history" : null;
+            if (tab == Tab) return;
+            Tab = tab;
+            Nav.NavigateTo(Nav.GetUriWithQueryParameter("tab", tab), replace: true);
+        }
+    }
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private System.Security.Claims.ClaimsPrincipal _user = new();
     private ProductDetailDto? _product;
     private bool _notFound;
+    private int _loadedId;
 
     private string QrUrl => $"/api/products/{Id}/qrcode";
     private string? _photoSrc;
@@ -112,6 +139,8 @@ else
     {
         _user = (await AuthState).User;
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
+        if (_loadedId == Id) return; // only the tab changed
+        _loadedId = Id;
         _product = null;
         _notFound = false;
         _product = await Api.GetDetailAsync(Id);

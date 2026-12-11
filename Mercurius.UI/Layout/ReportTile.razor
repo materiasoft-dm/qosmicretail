@@ -1,0 +1,15 @@
+@* A headline number on a report: label, value, optional second line. *@
+<div class="rep-tile">
+    <div class="rep-tile-label">@Label</div>
+    <div class="rep-tile-value">@Value</div>
+    @if (!string.IsNullOrEmpty(Sub))
+    {
+        <div class="rep-tile-sub">@Sub</div>
+    }
+</div>
+
+@code {
+    [Parameter] public string Label { get; set; } = "";
+    [Parameter] public string Value { get; set; } = "";
+    [Parameter] public string? Sub { get; set; }
+}
