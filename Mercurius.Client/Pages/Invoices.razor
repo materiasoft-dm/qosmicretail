@@ -13,8 +13,23 @@
     }
 </div>
 
-<MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Label="Search by invoice # or customer..." Variant="Variant.Outlined"
-              Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mb-4" Style="max-width:320px;" />
+@* The list shows one date range at a time (both days inclusive, this device's calendar), today by default. *@
+<div class="d-flex flex-wrap align-center gap-4 mb-4">
+    <div style="width:320px;">
+        <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Label="Search by invoice # or customer..." Variant="Variant.Outlined"
+                      Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+    </div>
+    <div style="width:170px;">
+        <MudDatePicker Date="_from" DateChanged="OnFromChanged" Label="From" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" MaxDate="_to" />
+    </div>
+    <div style="width:170px;">
+        <MudDatePicker Date="_to" DateChanged="OnToChanged" Label="To" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" MinDate="_from" />
+    </div>
+    @if (!IsToday)
+    {
+        <BusyButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Today" OnClick="ShowTodayAsync">Today</BusyButton>
+    }
+</div>
 
 <MudPaper Class="pa-2" Elevation="2">
     <MudTable T="InvoiceListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
@@ -49,7 +64,7 @@
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <MudText>No invoices found.</MudText>
+            <MudText>No invoices @(_from == _to ? $"on {_from:yyyy-MM-dd}" : $"from {_from:yyyy-MM-dd} to {_to:yyyy-MM-dd}").</MudText>
         </NoRecordsContent>
         <PagerContent>
             <MudTablePager PageSizeOptions="@(new[] { 10, 25, 50, 100 })" />
@@ -65,15 +80,52 @@
     private string _search = string.Empty;
     private CancellationTokenSource? _debounce;
 
+    // Optional ?from=yyyy-MM-dd&to=yyyy-MM-dd opens the list on another range (links, tests).
+    [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
+
+    private DateTime? _from = DateTime.Today;
+    private DateTime? _to = DateTime.Today;
+    private bool IsToday => _from == DateTime.Today && _to == DateTime.Today;
+
     protected override async Task OnInitializedAsync()
     {
         _canSell = (await AuthState).User.Can(ModuleRegistry.Pages.NEWSALE_CREATE);
+        if (DateTime.TryParseExact(FromQuery, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var f)) _from = f;
+        if (DateTime.TryParseExact(ToQuery, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var t)) _to = t;
+        if (_from > _to) (_from, _to) = (_to, _from);
+    }
+
+    // A cleared picker goes back to today rather than leaving the range open.
+    private async Task OnFromChanged(DateTime? value)
+    {
+        _from = value?.Date ?? DateTime.Today;
+        if (_to < _from) _to = _from;
+        await ReloadAsync();
+    }
+
+    private async Task OnToChanged(DateTime? value)
+    {
+        _to = value?.Date ?? DateTime.Today;
+        if (_from > _to) _from = _to;
+        await ReloadAsync();
+    }
+
+    private async Task ShowTodayAsync()
+    {
+        _from = _to = DateTime.Today;
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        if (_table != null) await _table.ReloadServerData();
     }
 
     private async Task<TableData<InvoiceListItemDto>> LoadPageAsync(TableState state, CancellationToken token)
     {
         var desc = state.SortDirection != SortDirection.Ascending;
-        var result = await Api.GetAsync(_search, state.Page + 1, state.PageSize, state.SortLabel, desc, token);
+        var result = await Api.GetAsync(_search, state.Page + 1, state.PageSize, state.SortLabel, desc, _from, _to, token);
         return new TableData<InvoiceListItemDto> { Items = result.Items, TotalItems = result.Total };
     }
 
