@@ -73,6 +73,21 @@ jobs:
           $setup = Get-Item "out/Mercurius-Setup-$env:VERSION.exe"
           echo "::notice title=Step 3::Installer $($setup.Name) ($("{0:N0} MB" -f ($setup.Length / 1MB)))"
 
+      - name: Smoke test (start the app, screenshot its first screen)
+        shell: pwsh
+        run: |
+          # Catches an app that crashes on start. It opens to the sign-in page, which needs no server.
+          $p = Start-Process -FilePath out/win/Mercurius.App.exe -PassThru
+          Start-Sleep -Seconds 30
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $bmp.Save("$pwd/out/Mercurius-Windows-$env:VERSION-first-screen.png")
+          if ($p.HasExited) { echo "::error::The app closed by itself within 30 s (exit code $($p.ExitCode))"; exit 1 }
+          Stop-Process -Id $p.Id -Force
+          echo "::notice title=Step 3b::The app started and was still running after 30 s"
+
       - uses: actions/upload-artifact@v4
         with:
           name: Mercurius-Windows
@@ -92,7 +107,7 @@ jobs:
           $notes = "Mercurius app $env:VERSION for Windows, built from $sha.`n`n" +
             "Install: run Mercurius-Setup-$env:VERSION.exe (no administrator needed). Windows may warn that it's from an unknown publisher: More info, then Run anyway.`n" +
             "Sign in once with a connection; after that it opens and works offline. Unsent sales stay on the PC until they're sent."
-          gh release create $tag "out/Mercurius-Setup-$env:VERSION.exe" "out/Mercurius-Windows-$env:VERSION.zip" `
+          gh release create $tag "out/Mercurius-Setup-$env:VERSION.exe" "out/Mercurius-Windows-$env:VERSION.zip" "out/Mercurius-Windows-$env:VERSION-first-screen.png" `
             --repo "${{ github.repository }}" --target "${{ github.sha }}" --prerelease `
             --title "Mercurius app $env:VERSION" --notes $notes
           echo "::notice title=Step 4::Published release $tag"

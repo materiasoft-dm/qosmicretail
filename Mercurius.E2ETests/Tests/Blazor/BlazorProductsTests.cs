@@ -204,7 +204,8 @@ public class BlazorProductsTests : BlazorTestBase
         await printout.CloseAsync();
 
         await GotoAppAsync("adjustments");
-        await SearchAsync("Search by product, SKU or note...", $"during Loyverse import");
+        await Page.GetByPlaceholder("Product, SKU or note").FillAsync("during Loyverse import");
+        await Page.WaitForTimeoutAsync(400);   // the page debounces the search
         var rows = Page.Locator(".mud-table-body tr.mud-table-row");
         var added = rows.Filter(new LocatorFilterOptions { HasTextString = $"Added 2 of Re A {stamp} during Loyverse import (stock went from 7 to 9)" });
         await Assertions.Expect(added).ToContainTextAsync("+2", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
