@@ -56,6 +56,22 @@
         <PackageReference Include="Microsoft.AspNetCore.Components.WebView.Maui" Version="$(MauiVersion)" />
     </ItemGroup>
 
+    <!-- Android release builds are trimmed, and Blazor creates components, pages, dialogs and the
+         JSON DTOs by reflection, which the trimmer can't see (the first build lost HeadOutlet's
+         constructor: "CtorNotLocated", empty screen). Keep these assemblies whole. -->
+    <ItemGroup>
+        <TrimmerRootAssembly Include="Mercurius.App" />
+        <TrimmerRootAssembly Include="Mercurius.App.Core" />
+        <TrimmerRootAssembly Include="Mercurius.UI" />
+        <TrimmerRootAssembly Include="Mercurius.Shared" />
+        <TrimmerRootAssembly Include="MudBlazor" />
+        <TrimmerRootAssembly Include="Microsoft.AspNetCore.Components" />
+        <TrimmerRootAssembly Include="Microsoft.AspNetCore.Components.Web" />
+        <TrimmerRootAssembly Include="Microsoft.AspNetCore.Components.Authorization" />
+        <TrimmerRootAssembly Include="Microsoft.AspNetCore.Components.WebView" />
+        <TrimmerRootAssembly Include="Microsoft.AspNetCore.Components.WebView.Maui" />
+    </ItemGroup>
+
     <ItemGroup>
         <ProjectReference Include="..\Mercurius.App.Core\Mercurius.App.Core.csproj" />
     </ItemGroup>
