@@ -1,1 +1,1 @@
-Deploy master 5c8cb4c (DM: Deploy to live now, Adjustments phone cards) 2026-12-11T13:50:36Z
+Deploy master aa93595 (DM: Publish live, adjustment details + sync notes) 2026-12-11T14:07:56Z
