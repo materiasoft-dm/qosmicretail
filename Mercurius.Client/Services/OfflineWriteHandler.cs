@@ -33,6 +33,7 @@ namespace Mercurius.Client.Services
         private static readonly Queueable[] Allowed =
         {
             Q("POST", "api/invoice-list/refund", "refund", "Refund"),
+            Q("POST", @"api/invoice-list/\d+/refund-all", "refund", "Refund (whole sale)"),
             Q("POST", "api/adjustments", "adjustment", "Stock adjustment"),
             Q("POST", "api/shipments", "shipment", "Shipment received"),
             Q("POST", "api/customers", "customer", "New customer"),

@@ -526,6 +526,14 @@ pages; add a rule there if you rename a route.
   from the dialog ("New reason", or straight away when there are none); others see a note to ask an
   administrator. Adding a reason needs the server's id, so it is online-only (the dialog says so offline); the
   refund itself still queues offline with an existing reason. Covered by `RefundReasonInlineTests`.
+- **Refund whole sale** (`POST api/invoice-list/{id}/refund-all`, button on the invoice page; "Refund the rest"
+  after a partial refund): everything still unrefunded, as one refund number with one reason, through the same
+  `RecordRefundAsync` as a single-line refund (restock onto the sold batch, status re-derived). The client sends the
+  quantities it showed; if they no longer equal what's left the server answers 409 and refunds nothing, so it is
+  safe to queue offline (it is in `OfflineWriteHandler.Allowed`). Cancelled (`Deleted`) sales can't be refunded either
+  way. A refund here of a Loyverse sale isn't sent to Loyverse (the dialog says so); a later Loyverse refund of the
+  same lines finds nothing left and is skipped, and the stock sync settles stock to Loyverse's count, so nothing is
+  counted twice. Covered by `RefundWholeSaleTests`.
 - **Branch switcher** (top of the sidebar): `POST api/account/branch` updates
   `UserCurrentLocation` (only to a branch in the caller's tenant), then the page force-reloads so
   everything re-queries for the new branch.

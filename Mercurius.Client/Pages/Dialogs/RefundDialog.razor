@@ -4,9 +4,40 @@
 
 <MudDialog>
     <DialogContent>
-        <MudNumericField @bind-Value="_quantity" Min="0.01M" Max="Item.QuantityRemaining" Format="N2"
-                         Label="@($"Quantity (max {Item.QuantityRemaining})")" Variant="Variant.Outlined" Class="mb-3" />
-        <MudSelect T="int" @bind-Value="_reasonId" Label="Reason" Variant="Variant.Outlined" Class="mb-3">
+        @if (WholeSale)
+        {
+            @* Whole sale: everything still unrefunded, shown so the person sees exactly what goes back. *@
+            <div class="mb-3" data-testid="refund-all-summary">
+                <div class="mud-typography-body2 mb-2">
+                    @(Lines.Count == 1 ? "This line" : $"These {Lines.Count} lines") will be refunded in full:
+                </div>
+                <ul style="list-style:none;padding:0;margin:0;">
+                    @foreach (var line in Lines)
+                    {
+                        <li class="d-flex justify-space-between" style="gap:12px;padding:4px 0;border-bottom:1px solid var(--mud-palette-lines-default);" data-testid="refund-all-line">
+                            <span>@line.ProductName <span style="opacity:.7">× @line.QuantityRemaining.ToString("0.##")</span></span>
+                            <span>@Money.Format(line.UnitPrice * line.QuantityRemaining)</span>
+                        </li>
+                    }
+                </ul>
+                <div class="d-flex justify-space-between mt-2" style="font-weight:600;">
+                    <span>Refund total</span><span data-testid="refund-all-total">@Money.Format(WholeTotal)</span>
+                </div>
+            </div>
+            @if (FromLoyverse)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3" data-testid="refund-all-loyverse">
+                    This sale came from Loyverse. A refund here is not sent to Loyverse. If the shop still uses Loyverse,
+                    refund it there instead and run Loyverse Sync; it will be brought in from there.
+                </MudAlert>
+            }
+        }
+        else
+        {
+            <MudNumericField @bind-Value="_quantity" Min="0.01M" Max="Item!.QuantityRemaining" Format="N2"
+                             Label="@($"Quantity (max {Item!.QuantityRemaining})")" Variant="Variant.Outlined" Class="mb-3" />
+        }
+        <MudSelect T="int" @bind-Value="_reasonId" @bind-Value:after="ClearError" Label="Reason" Variant="Variant.Outlined" Class="mb-3">
             <MudSelectItem T="int" Value="0">-- Reason --</MudSelectItem>
             @foreach (var reason in Reasons)
             {
@@ -54,13 +85,20 @@
     </DialogContent>
     <DialogActions>
         <BusyButton OnClick="Cancel">Cancel</BusyButton>
-        <BusyButton Color="Color.Error" Variant="Variant.Filled" OnClick="Submit">Refund</BusyButton>
+        <BusyButton Color="Color.Error" Variant="Variant.Filled" OnClick="Submit" data-testid="refund-submit">@(WholeSale ? $"Refund {Money.Format(WholeTotal)}" : "Refund")</BusyButton>
     </DialogActions>
 </MudDialog>
 
 @code {
     [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
-    [Parameter] public InvoiceItemRowDto Item { get; set; } = default!;
+    // One line (Item), or the whole sale (WholeSale + InvoiceId + Lines: the lines with something left to refund).
+    [Parameter] public InvoiceItemRowDto? Item { get; set; }
+    [Parameter] public bool WholeSale { get; set; }
+    [Parameter] public int InvoiceId { get; set; }
+    [Parameter] public List<InvoiceItemRowDto> Lines { get; set; } = new();
+    [Parameter] public bool FromLoyverse { get; set; }
+
+    private decimal WholeTotal => Lines.Sum(l => l.UnitPrice * l.QuantityRemaining);
     [Parameter] public List<RefundReasonOptionDto> Reasons { get; set; } = new();
 
     private decimal _quantity;
@@ -76,7 +114,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _quantity = Item.QuantityRemaining;
+        _quantity = Item?.QuantityRemaining ?? 0;
         // Adding a reason is a settings change, so only a user who may manage refund reasons sees it.
         // The server checks the same permission on the call itself.
         var user = (await AuthProvider.GetAuthenticationStateAsync()).User;
@@ -136,6 +174,21 @@
 
     private async Task Submit()
     {
+        if (WholeSale)
+        {
+            if (_reasonId <= 0) { _error = "Select a reason."; return; }
+            var (ok, err) = await Api.RefundWholeInvoiceAsync(InvoiceId, new RefundWholeInvoiceRequest
+            {
+                RefundReasonId = _reasonId,
+                Notes = _notes,
+                Restock = _restock,
+                Lines = Lines.Select(l => new RefundLineRequest { InvoiceItemId = l.InvoiceItemId, Quantity = l.QuantityRemaining }).ToList()
+            });
+            if (!ok) { _error = err; return; }
+            MudDialog.Close(DialogResult.Ok(true));
+            return;
+        }
+        if (Item == null) return;
         if (_quantity <= 0 || _quantity > Item.QuantityRemaining || _reasonId <= 0)
         {
             _error = "Enter a valid quantity and select a reason.";
@@ -152,6 +205,8 @@
         if (!success) { _error = error; return; }
         MudDialog.Close(DialogResult.Ok(true));
     }
+
+    private void ClearError() => _error = null;
 
     private void Cancel() => MudDialog.Cancel();
 }

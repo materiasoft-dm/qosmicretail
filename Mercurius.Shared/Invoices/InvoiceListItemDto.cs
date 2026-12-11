@@ -112,4 +112,20 @@ namespace Mercurius.Shared.Invoices
         public string? Notes { get; set; }
         public bool Restock { get; set; }
     }
+
+    // Refund everything still unrefunded on an invoice. Lines are the quantities the person confirmed;
+    // the server refuses (409) if they no longer match what is left, so a resend can't refund more.
+    public class RefundWholeInvoiceRequest
+    {
+        public int RefundReasonId { get; set; }
+        public string? Notes { get; set; }
+        public bool Restock { get; set; }
+        public List<RefundLineRequest> Lines { get; set; } = new();
+    }
+
+    public class RefundLineRequest
+    {
+        public int InvoiceItemId { get; set; }
+        public decimal Quantity { get; set; }
+    }
 }

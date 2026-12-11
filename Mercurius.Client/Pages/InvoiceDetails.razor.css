@@ -136,6 +136,14 @@
     border-bottom: 1px solid var(--mc-border);
 }
 
+/* Items header with the "Refund whole sale" button: title and count on the left, button on the right. */
+.inv-card-head.has-action {
+    justify-content: flex-start;
+    align-items: center;
+}
+
+.inv-card-head ::deep .inv-head-action { margin-left: auto; }
+
 .inv-card-head h2,
 .inv-side-title {
     margin: 0;

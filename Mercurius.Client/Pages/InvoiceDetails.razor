@@ -74,9 +74,16 @@ else
     <div class="inv-layout">
         <div class="inv-main">
             <section class="inv-card">
-                <header class="inv-card-head">
+                <header class="inv-card-head @(CanRefundWhole ? "has-action" : "")">
                     <h2>Items</h2>
                     <span class="inv-card-sub">@_invoice.Items.Count @(_invoice.Items.Count == 1 ? "line" : "lines") · @Qty(units) @(units == 1 ? "unit" : "units")</span>
+                    @if (CanRefundWhole)
+                    {
+                        <BusyButton Size="Size.Small" Color="Color.Error" Variant="Variant.Filled" Class="inv-head-action"
+                                    StartIcon="@Icons.Material.Filled.Undo" OnClick="OpenRefundAll" data-testid="refund-all">
+                            @(_invoice.RefundedAmount > 0 ? "Refund the rest" : "Refund whole sale")
+                        </BusyButton>
+                    }
                 </header>
                 @* A grid rather than MudTable: on phones each line collapses to "name ... amount" over
                    "qty × price", which reads far better than MudTable's stacked label/value cells. *@
@@ -301,6 +308,32 @@ else
         if (result is { Canceled: false })
         {
             Snackbar.Add("Refund processed.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    // A cancelled sale (Deleted) or one with nothing left to refund has no whole-sale refund.
+    private bool CanRefundWhole => _canRefund && _invoice != null && _invoice.StatusName != "Deleted"
+        && _invoice.Items.Any(i => i.QuantityRemaining > 0);
+
+    private async Task OpenRefundAll()
+    {
+        if (_invoice == null) return;
+        var lines = _invoice.Items.Where(i => i.QuantityRemaining > 0).ToList();
+        var parameters = new DialogParameters<RefundDialog>
+        {
+            { d => d.WholeSale, true },
+            { d => d.InvoiceId, _invoice.Id },
+            { d => d.Lines, lines },
+            { d => d.FromLoyverse, _invoice.SourceChannel == "Loyverse" },
+            { d => d.Reasons, _invoice.ActiveRefundReasons }
+        };
+        var title = _invoice.RefundedAmount > 0 ? $"Refund the rest of {_invoice.InvoiceNumber}" : $"Refund whole sale {_invoice.InvoiceNumber}";
+        var dialog = await DialogService.ShowAsync<RefundDialog>(title, parameters);
+        var result = await dialog.Result;
+        if (result is { Canceled: false })
+        {
+            Snackbar.Add("Sale refunded.", Severity.Success);
             await LoadAsync();
         }
     }

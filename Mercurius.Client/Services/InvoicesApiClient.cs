@@ -39,6 +39,12 @@ namespace Mercurius.Client.Services
 
         public async Task<InvoiceDetailDto?> GetDetailAsync(int id) => await _http.GetFromJsonAsync<InvoiceDetailDto>($"api/invoice-list/{id}");
 
+        public async Task<(bool Success, string? Error)> RefundWholeInvoiceAsync(int invoiceId, RefundWholeInvoiceRequest request)
+        {
+            var response = await _http.PostAsJsonAsync($"api/invoice-list/{invoiceId}/refund-all", request);
+            return response.IsSuccessStatusCode ? (true, null) : (false, await ApiErrors.ReadAsync(response, "Refund failed."));
+        }
+
         public async Task<(bool Success, string? Error)> CreateRefundAsync(CreateRefundRequest request)
         {
             var response = await _http.PostAsJsonAsync("api/invoice-list/refund", request);

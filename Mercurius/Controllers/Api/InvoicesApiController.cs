@@ -380,7 +380,59 @@ namespace Mercurius.Controllers.Api
 
             var invoice = await _unitOfWork.Repository<Invoice>().GetByIdAsync(item.InvoiceId, ct);
             if (invoice == null) return NotFound(new { error = "Invoice not found." });
+            if (invoice.StatusId == (int)StatusCollection.InvoiceStatus.Deleted)
+                return BadRequest(new { error = "This sale was cancelled, so there is nothing to refund." });
 
+            await RecordRefundAsync(invoice, new[] { (item, request.Quantity) }, request.RefundReasonId, request.Notes, request.Restock, ct);
+            return Ok(new { success = true });
+        }
+
+        // "Refund whole sale": everything still unrefunded on the invoice, as one refund (one REF number)
+        // with one reason. The client sends the quantities it showed on the confirmation, so a request
+        // that was queued offline, or that raced another refund, can never refund more than the person
+        // agreed to: if any line no longer has that much left, nothing is refunded (409) and the page reloads.
+        [HttpPost("{id:int}/refund-all")]
+        [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.REFUND_CREATE)]
+        public Task<IActionResult> RefundWholeInvoice(int id, RefundWholeInvoiceRequest request, CancellationToken ct = default) =>
+            Mercurius.Services.ConcurrencyRetry.RunAsync(_unitOfWork, () => RefundWholeInvoiceAsync(id, request, ct), ct);
+
+        private async Task<IActionResult> RefundWholeInvoiceAsync(int id, RefundWholeInvoiceRequest request, CancellationToken ct)
+        {
+            var invoice = await _unitOfWork.Repository<Invoice>().GetByIdAsync(id, ct);
+            if (invoice == null) return NotFound(new { error = "Invoice not found." });
+            if (invoice.StatusId == (int)StatusCollection.InvoiceStatus.Deleted)
+                return BadRequest(new { error = "This sale was cancelled, so there is nothing to refund." });
+
+            var reason = await _unitOfWork.Repository<RefundReason>().GetByIdAsync(request.RefundReasonId, ct);
+            if (reason == null || !reason.IsActive) return BadRequest(new { error = "Select a valid refund reason." });
+
+            var items = (await _unitOfWork.Repository<InvoiceItem>().FindAsync(ii => ii.InvoiceId == invoice.Id, ct)).ToList();
+            var itemIds = items.Select(ii => ii.Id).ToList();
+            var refunded = (await _unitOfWork.Repository<InvoiceItemRefund>().FindAsync(r => itemIds.Contains(r.InvoiceItemId), ct))
+                .GroupBy(r => r.InvoiceItemId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
+            decimal Left(InvoiceItem ii) => ii.Quantity - refunded.GetValueOrDefault(ii.Id);
+
+            var toRefund = items.Where(ii => Left(ii) > 0).ToList();
+            if (toRefund.Count == 0)
+                return BadRequest(new { error = "This sale has already been fully refunded." });
+
+            // What the person confirmed must be exactly what is left now, line for line.
+            var expected = (request.Lines ?? new()).GroupBy(l => l.InvoiceItemId).ToDictionary(g => g.Key, g => g.Sum(l => l.Quantity));
+            var matches = expected.Count == toRefund.Count
+                && toRefund.All(ii => expected.TryGetValue(ii.Id, out var q) && q == Left(ii));
+            if (!matches)
+                return Conflict(new { error = "This sale changed since you opened it (another refund was made). Check it again and retry." });
+
+            await RecordRefundAsync(invoice, toRefund.Select(ii => (ii, Left(ii))).ToList(), request.RefundReasonId, request.Notes, request.Restock, ct);
+            return Ok(new { success = true });
+        }
+
+        // One refund header with a line per (item, quantity), restocking each line onto the batch it was sold
+        // from, then the invoice's status re-derived. One transaction, so a failure part-way can't leave a
+        // refund number with no refunded line, or a refund recorded without its restock. Callers validate.
+        private async Task RecordRefundAsync(Invoice invoice, IReadOnlyList<(InvoiceItem Item, decimal Quantity)> lines,
+            int refundReasonId, string? notes, bool restock, CancellationToken ct)
+        {
             var userId = User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             var currentUserId = Guid.TryParse(userId, out var uid) ? uid : Guid.Empty;
             var now = DateTime.UtcNow;
@@ -396,56 +448,60 @@ namespace Mercurius.Controllers.Api
                     InvoiceId = invoice.Id,
                     CreatedDate = now,
                     CreatedBy = currentUserId,
-                    Notes = request.Notes ?? string.Empty,
+                    Notes = notes ?? string.Empty,
                     IsActive = true
                 };
                 await _unitOfWork.Repository<InvoiceRefund>().AddAsync(refundHeader, ct);
                 await _unitOfWork.SaveChangesAsync(ct);
 
-                var refundLine = new InvoiceItemRefund
+                AdjustmentReason? refundStockReason = null;
+                foreach (var (item, quantity) in lines)
                 {
-                    InvoiceItemId = item.Id,
-                    InvoiceId = invoice.Id,
-                    ProductId = item.ProductId,
-                    DateRefunded = now,
-                    Quantity = request.Quantity,
-                    Remarks = request.Notes,
-                    InvoiceRefundId = refundHeader.Id,
-                    RefundReasonId = request.RefundReasonId,
-                    WasRestocked = request.Restock
-                };
-                await _unitOfWork.Repository<InvoiceItemRefund>().AddAsync(refundLine, ct);
-                await _unitOfWork.SaveChangesAsync(ct);
-
-                if (request.Restock)
-                {
-                    var refundStockReason = await GetOrCreateRefundAdjustmentReasonAsync(ct);
-                    var adjustment = new Adjustment
+                    var refundLine = new InvoiceItemRefund
                     {
-                        AdjustmentDate = now,
-                        ReasonId = refundStockReason.Id,
-                        Quantity = request.Quantity,
+                        InvoiceItemId = item.Id,
+                        InvoiceId = invoice.Id,
                         ProductId = item.ProductId,
-                        LocationId = invoice.LocationId,
-                        Note = $"Restocked from refund {refundHeader.RefundNumber}",
-                        CreatedBy = currentUserId,
-                        CreatedDate = now,
-                        IsActive = true,
-                        InvoiceItemRefundId = refundLine.Id
+                        DateRefunded = now,
+                        Quantity = quantity,
+                        Remarks = notes,
+                        InvoiceRefundId = refundHeader.Id,
+                        RefundReasonId = refundReasonId,
+                        WasRestocked = restock
                     };
-                    await _unitOfWork.Repository<Adjustment>().AddAsync(adjustment, ct);
+                    await _unitOfWork.Repository<InvoiceItemRefund>().AddAsync(refundLine, ct);
                     await _unitOfWork.SaveChangesAsync(ct);
-                    await _adjustmentService.ApplyAsync(adjustment, ct);
 
-                    // Back onto the batch the line was sold from, too. Otherwise the batches add up to
-                    // less than the stock on the shelf and FIFO pricing moves on to newer stock early.
-                    if (item.MedicineBatchId is int batchId
-                        && await _unitOfWork.Repository<MedicineBatch>().GetByIdAsync(batchId, ct) is MedicineBatch batch)
+                    if (restock)
                     {
-                        batch.RemainingQuantity += request.Quantity;
-                        await _unitOfWork.Repository<MedicineBatch>().UpdateAsync(batch, ct);
+                        refundStockReason ??= await GetOrCreateRefundAdjustmentReasonAsync(ct);
+                        var adjustment = new Adjustment
+                        {
+                            AdjustmentDate = now,
+                            ReasonId = refundStockReason.Id,
+                            Quantity = quantity,
+                            ProductId = item.ProductId,
+                            LocationId = invoice.LocationId,
+                            Note = $"Restocked from refund {refundHeader.RefundNumber}",
+                            CreatedBy = currentUserId,
+                            CreatedDate = now,
+                            IsActive = true,
+                            InvoiceItemRefundId = refundLine.Id
+                        };
+                        await _unitOfWork.Repository<Adjustment>().AddAsync(adjustment, ct);
                         await _unitOfWork.SaveChangesAsync(ct);
-                        await _batchPricingService.RefreshActivePriceAsync(_unitOfWork, item.ProductId, ct);
+                        await _adjustmentService.ApplyAsync(adjustment, ct);
+
+                        // Back onto the batch the line was sold from, too. Otherwise the batches add up to
+                        // less than the stock on the shelf and FIFO pricing moves on to newer stock early.
+                        if (item.MedicineBatchId is int batchId
+                            && await _unitOfWork.Repository<MedicineBatch>().GetByIdAsync(batchId, ct) is MedicineBatch batch)
+                        {
+                            batch.RemainingQuantity += quantity;
+                            await _unitOfWork.Repository<MedicineBatch>().UpdateAsync(batch, ct);
+                            await _unitOfWork.SaveChangesAsync(ct);
+                            await _batchPricingService.RefreshActivePriceAsync(_unitOfWork, item.ProductId, ct);
+                        }
                     }
                 }
 
@@ -483,8 +539,6 @@ namespace Mercurius.Controllers.Api
                 await _unitOfWork.RollbackTransactionAsync(CancellationToken.None);
                 throw;
             }
-
-            return Ok(new { success = true });
         }
 
         private async Task<AdjustmentReason> GetOrCreateRefundAdjustmentReasonAsync(CancellationToken ct)
