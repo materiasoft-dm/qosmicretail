@@ -55,6 +55,27 @@
                            whose activator never opened (aria-expanded stayed false and the popover
                            stayed empty), which made "Account settings" and "Log out" unreachable. *@
                         <div class="account-menu-panel" id="accountMenuPanel">
+                            @* Who is signed in, and as what: the chip only shows initials on phones. *@
+                            <div class="account-menu-header" id="accountMenuUser">
+                                <span class="user-avatar">@Initials</span>
+                                <span class="account-menu-who">
+                                    <span class="account-menu-name">@DisplayName</span>
+                                    @if (!string.IsNullOrEmpty(CurrentUser.User.Email) && CurrentUser.User.Email != DisplayName)
+                                    {
+                                        <span class="account-menu-email">@CurrentUser.User.Email</span>
+                                    }
+                                    @if (CurrentUser.User.Roles.Count > 0)
+                                    {
+                                        <span class="account-menu-roles" id="accountMenuRoles">
+                                            @foreach (var role in CurrentUser.User.Roles)
+                                            {
+                                                <span class="account-menu-role">@role</span>
+                                            }
+                                        </span>
+                                    }
+                                </span>
+                            </div>
+                            <div class="account-menu-divider"></div>
                             <a class="account-menu-item" href="account/settings" @onclick="CloseAccount">
                                 <i class="bi bi-person-gear"></i> Account settings
                             </a>

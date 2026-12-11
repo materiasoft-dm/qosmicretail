@@ -99,7 +99,8 @@ main {
     top: calc(100% + 0.35rem);
     right: 0;
     z-index: 40;
-    min-width: 13rem;
+    min-width: 15rem;
+    max-width: calc(100vw - 1.5rem);
     padding: 0.35rem;
     border-radius: var(--mc-radius-sm);
     background: var(--mc-card);
@@ -130,6 +131,54 @@ main {
         background: var(--mc-neutral-100);
         color: var(--mc-text);
     }
+
+.account-menu-header {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 0.5rem 0.75rem 0.4rem;
+}
+
+.account-menu-header .user-avatar {
+    flex-shrink: 0;
+}
+
+.account-menu-who {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.25;
+}
+
+.account-menu-name {
+    font-size: 0.875rem;
+    font-weight: 600;
+    color: var(--mc-text);
+    overflow-wrap: anywhere;
+}
+
+.account-menu-email {
+    font-size: 0.75rem;
+    color: var(--mc-text-muted);
+    overflow-wrap: anywhere;
+}
+
+.account-menu-roles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-top: 0.35rem;
+}
+
+.account-menu-role {
+    padding: 0.1rem 0.45rem;
+    border-radius: 9999px;
+    background: var(--mc-primary-light);
+    color: var(--mc-primary-text);
+    font-size: 0.7rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
 
 .account-menu-divider {
     height: 1px;
@@ -183,6 +232,7 @@ main {
     color: var(--mud-palette-error);
     font: inherit;
     font-size: 0.875rem;
+    justify-content: flex-start;
     text-align: left;
     cursor: pointer;
     transition: background-color 0.1s ease;
