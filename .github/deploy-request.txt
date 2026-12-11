@@ -1,1 +1,1 @@
-Deploy master aa93595 (DM: Publish live, adjustment details + sync notes) 2026-12-11T14:07:56Z
+master 8bf7aab 2026-12-11T16:02:26Z
