@@ -52,11 +52,14 @@ namespace Mercurius.Client.Services
         private bool _keepCatalog;
         private DateTime? _catalogPulledUtc;
 
-        public SyncService(HttpClient http, OfflineStoreService store, IJSRuntime js)
+        private readonly IAppHost _host;
+
+        public SyncService(HttpClient http, OfflineStoreService store, IJSRuntime js, IAppHost host)
         {
             _http = http;
             _store = store;
             _js = js;
+            _host = host;
         }
 
         public SyncStatus Status { get; private set; } = new(true, true, 0, 0, 0, false, false, null, null);
@@ -74,8 +77,13 @@ namespace Mercurius.Client.Services
                 Status = Status with { BrowserOnline = await _js.InvokeAsync<bool>("mercuriusPwa.isOnline") };
                 _selfRef = DotNetObjectReference.Create(this);
                 await _js.InvokeVoidAsync("mercuriusPwa.watchConnectivity", _selfRef);
-                await _js.InvokeAsync<bool>("mercuriusPwa.requestPersistentStorage");
-                await _js.InvokeAsync<bool>("mercuriusPwa.warmOfflineCache", pagesToSave.ToArray());
+                if (!_host.IsNativeApp)
+                {
+                    // The installable app keeps its pages inside the app and its data in its own
+                    // database, so there is no browser storage or service worker to ask.
+                    await _js.InvokeAsync<bool>("mercuriusPwa.requestPersistentStorage");
+                    await _js.InvokeAsync<bool>("mercuriusPwa.warmOfflineCache", pagesToSave.ToArray());
+                }
             }
             catch (JSException)
             {

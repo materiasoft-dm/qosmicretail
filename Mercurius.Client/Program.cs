@@ -9,7 +9,7 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 // A 401 means the session ended while the page was open — go back to the sign-in page.
 // OfflineDataHandler notices when the service worker answered with saved data (no connection);
 // OfflineWriteHandler saves a change to the outbox when the server can't be reached.
-builder.Services.AddScoped(sp => new HttpClient(new SessionExpiredHandler(sp.GetRequiredService<NavigationManager>())
+builder.Services.AddScoped(sp => new HttpClient(new SessionExpiredHandler(sp.GetRequiredService<NavigationManager>(), sp.GetRequiredService<IAppHost>())
 {
     InnerHandler = new OfflineDataHandler(sp) { InnerHandler = new OfflineWriteHandler(sp) { InnerHandler = new HttpClientHandler() } }
 })

@@ -1,0 +1,96 @@
+# Builds the installable Mercurius app (Mercurius.App: .NET MAUI Blazor Hybrid) and publishes it.
+#
+# Never runs on ordinary pushes (Windows minutes count 2x on a private repo). Start it by:
+#   - Actions tab -> "Build Mercurius app" -> Run workflow, or
+#   - a push to master that changes .github/app-build-request.txt (how a cloud session starts it).
+#
+# Output: a prerelease "Mercurius app N" (Releases page) with
+#   Mercurius-Setup-1.0.N.exe   Windows installer (per user, no admin needed; not code-signed, so
+#                               SmartScreen asks once: "More info" -> "Run anyway")
+#   Mercurius-Windows-1.0.N.zip the same app as a folder, to run without installing
+# and the same files as run artifacts.
+name: Build Mercurius app
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: [.github/app-build-request.txt]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: app-build
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      VERSION: 1.0.${{ github.run_number }}
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DOTNET_NOLOGO: 1
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Install the .NET MAUI workload
+        run: |
+          dotnet workload install maui-windows
+          $v = (dotnet --version)
+          echo "::notice title=Step 1::.NET SDK $v with the MAUI Windows workload"
+
+      - name: Publish the Windows app
+        shell: pwsh
+        run: |
+          dotnet publish Mercurius.App/Mercurius.App.csproj -c Release -f net10.0-windows10.0.19041.0 `
+            -p:RuntimeIdentifierOverride=win-x64 -p:WindowsPackageType=None `
+            -p:ApplicationDisplayVersion=$env:VERSION -p:ApplicationVersion=${{ github.run_number }} `
+            -o out/win 2>&1 | Tee-Object -FilePath out-publish.log
+          if ($LASTEXITCODE -ne 0) {
+            Select-String -Path out-publish.log -Pattern ": error " | Select-Object -First 15 -ExpandProperty Line | Sort-Object -Unique | ForEach-Object { echo "::error::$_" }
+            exit 1
+          }
+          if (!(Test-Path out/win/Mercurius.App.exe)) { echo "::error::Mercurius.App.exe was not produced"; exit 1 }
+          $size = "{0:N0} MB" -f ((Get-ChildItem out/win -Recurse | Measure-Object Length -Sum).Sum / 1MB)
+          echo "::notice title=Step 2::Published Mercurius.App.exe ($size folder)"
+
+      - name: Build the installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Q "/DAppVersion=$env:VERSION" "/DSourceDir=$pwd\out\win" "/DOutputDir=$pwd\out" Mercurius.App\Installer\Mercurius.iss
+          if ($LASTEXITCODE -ne 0) { echo "::error::Inno Setup failed"; exit 1 }
+          Compress-Archive -Path out/win/* -DestinationPath "out/Mercurius-Windows-$env:VERSION.zip"
+          $setup = Get-Item "out/Mercurius-Setup-$env:VERSION.exe"
+          echo "::notice title=Step 3::Installer $($setup.Name) ($("{0:N0} MB" -f ($setup.Length / 1MB)))"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Mercurius-Windows
+          path: |
+            out/Mercurius-Setup-*.exe
+            out/Mercurius-Windows-*.zip
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish as a prerelease
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "app-build-${{ github.run_number }}"
+          $sha = "${{ github.sha }}".Substring(0, 7)
+          $notes = "Mercurius app $env:VERSION for Windows, built from $sha.`n`n" +
+            "Install: run Mercurius-Setup-$env:VERSION.exe (no administrator needed). Windows may warn that it's from an unknown publisher: More info, then Run anyway.`n" +
+            "Sign in once with a connection; after that it opens and works offline. Unsent sales stay on the PC until they're sent."
+          gh release create $tag "out/Mercurius-Setup-$env:VERSION.exe" "out/Mercurius-Windows-$env:VERSION.zip" `
+            --repo "${{ github.repository }}" --target "${{ github.sha }}" --prerelease `
+            --title "Mercurius app $env:VERSION" --notes $notes
+          echo "::notice title=Step 4::Published release $tag"

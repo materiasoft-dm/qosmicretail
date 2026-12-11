@@ -1,0 +1,83 @@
+@page "/account/login"
+@layout Mercurius.App.Core.Layout.SignInLayout
+@using System.ComponentModel.DataAnnotations
+@using Mercurius.App.Core.Services
+@inject AppSession Session
+@inject AppOptions Options
+@inject NavigationManager Nav
+
+@* The app's own sign-in (the web's is a server page that sets a cookie): asks the server for a token
+   and the user's permissions, which the app keeps so it opens signed in, even offline. *@
+
+<PageTitle>Sign in · Mercurius</PageTitle>
+
+<h2 class="auth-title">Sign in</h2>
+<p class="auth-subtitle">Welcome back. Sign in with your Mercurius account.</p>
+
+@if (_error != null)
+{
+    <div class="auth-alert" role="alert" id="loginError">@_error</div>
+}
+
+<div class="auth-form">
+    <EditForm Model="_input" OnValidSubmit="SignInAsync">
+        <DataAnnotationsValidator />
+        <div class="auth-field">
+            <label for="email">Email</label>
+            <InputText id="email" @bind-Value="_input.Email" autocomplete="username" aria-required="true" placeholder="name@pharmacy.com" />
+            <ValidationMessage For="() => _input.Email" />
+        </div>
+        <div class="auth-field">
+            <label for="password">Password</label>
+            <InputText id="password" type="password" @bind-Value="_input.Password" autocomplete="current-password" aria-required="true" />
+            <ValidationMessage For="() => _input.Password" />
+        </div>
+        <button type="submit" id="loginSubmit" class="auth-submit" disabled="@_busy">
+            @(_busy ? "Signing in…" : "Sign in")
+        </button>
+    </EditForm>
+</div>
+<p class="auth-subtitle" style="margin-top:20px;font-size:12px;">Mercurius @Options.AppName @Options.Version</p>
+
+@code {
+    [SupplyParameterFromQuery(Name = "ReturnUrl")] private string? ReturnUrl { get; set; }
+
+    private readonly LoginInput _input = new();
+    private string? _error;
+    private bool _busy;
+
+    private async Task SignInAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            _error = await Session.SignInAsync(_input.Email, _input.Password);
+        }
+        finally
+        {
+            _busy = false;
+        }
+        if (_error == null)
+        {
+            // A fresh start of the pages, so the layout loads this user's profile and starts syncing.
+            Nav.NavigateTo(LocalReturnUrl(ReturnUrl), forceLoad: true);
+        }
+    }
+
+    private static string LocalReturnUrl(string? returnUrl) =>
+        !string.IsNullOrEmpty(returnUrl) && returnUrl.StartsWith('/') && !returnUrl.StartsWith("//") && !returnUrl.StartsWith("/\\")
+            && !returnUrl.StartsWith("/account/login", StringComparison.OrdinalIgnoreCase)
+            ? returnUrl
+            : "/";
+
+    private sealed class LoginInput
+    {
+        [Required(ErrorMessage = "Enter your email.")]
+        [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+        public string Email { get; set; } = string.Empty;
+
+        [Required(ErrorMessage = "Enter your password.")]
+        public string Password { get; set; } = string.Empty;
+    }
+}

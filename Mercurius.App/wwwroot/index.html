@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Mercurius</title>
+    <base href="/" />
+    <!-- The same styles as the web (Mercurius/Components/App.razor), with the fonts bundled in the
+         app instead of loaded from Google Fonts / jsDelivr, so it looks right offline.
+         Mercurius.App.DevHost/Components/App.razor is the same page: keep the two in step. -->
+    <link rel="stylesheet" href="_content/Mercurius.App.Core/fonts/inter/inter.css" />
+    <link rel="stylesheet" href="_content/Mercurius.App.Core/fonts/bootstrap-icons/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="_content/Mercurius.UI/css/bootstrap/bootstrap.min.css" />
+    <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css" />
+    <link rel="stylesheet" href="_content/Mercurius.UI/css/app.css" />
+    <link rel="stylesheet" href="Mercurius.App.styles.css" />
+    <meta name="color-scheme" content="light only" />
+    <link rel="icon" href="data:," />
+</head>
+<body>
+    <div id="app"></div>
+
+    <div id="blazor-error-ui" data-nosnippet>
+        An unexpected error has occurred.
+        <a href="" class="reload">Reload</a>
+        <span class="dismiss">🗙</span>
+    </div>
+
+    <script src="_framework/blazor.webview.js" autostart="false"></script>
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <script src="_content/Mercurius.UI/js/offlineStore.js"></script>
+    <script src="_content/Mercurius.UI/js/pwaHelpers.js"></script>
+    <script src="_content/Mercurius.UI/js/printHelpers.js"></script>
+</body>
+</html>

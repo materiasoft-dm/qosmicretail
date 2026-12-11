@@ -155,6 +155,37 @@ the native app keep working: `Api/AuthController`, `Api/SyncController` and the 
 downloads stay under "Older native apps (paused)" on the Install page. The `release-pos-apps` skill builds the removed
 app and no longer works.
 
+### Installable app (`Mercurius.App`, .NET MAUI Blazor Hybrid) — Windows first, then Android, iOS
+
+Chosen by DM (2026-12) for **reliable offline**: the pages are inside the app and its data is in its own
+SQLite file, which no browser can clear. Same look as the web because it runs the same pages.
+
+- **`Mercurius.UI`** (Razor class library, namespace still `Mercurius.Client`): every page, dialog, the
+  layout, client services and their css/js (served from `_content/Mercurius.UI/`). Used by both the web
+  (`Mercurius.Client`, now just the WASM entry point + root files: service worker, manifest, icons) and
+  the app. **A feature built once lands in both; devices get it with the next app build.**
+- **`IAppHost`** (`Mercurius.UI/Services/AppHost.cs`) is where web and app differ: sign-in navigation,
+  sign-out, server URLs, images (`ImageSourceAsync`: the app fetches them through its signed-in,
+  offline-saving HttpClient since an `<img>` can't send a bearer token). New code that links to a server
+  file, signs in/out or uses the service worker must go through it.
+- **`Mercurius.App.Core`** (plain net10.0 RCL): `AddMercuriusApp` swaps in `AppSession` (token from
+  `POST api/auth/login`, claims from `GET api/auth/claims`, refreshed via `POST api/auth/refresh`, all
+  kept in SQLite so the app opens signed in offline), `SqliteOfflineStore` (outbox + till catalog),
+  `SavedResponsesHandler` (what the service worker does: every GET saved per user, served with
+  `X-Mercurius-Offline` when the server can't be reached or takes > 10 s; same unsaved prefixes),
+  `NativeAppHost`, the sign-in page (`AppLogin.razor`, the web's look) and `AppRoutes` (root component).
+- **Server**: the default auth scheme is a selector (`CookieOrBearer`, Program.cs): `Authorization: Bearer`
+  → JWT, else the cookie as before. A bearer request gets the user's cookie claims (permissions etc.)
+  added from the database (`BearerClaimsCache`, 1 min), so every `[Authorize(Policy)]` API works for the app.
+- **`Mercurius.App`** (MAUI): `MainPage.xaml` BlazorWebView → `AppRoutes`; `wwwroot/index.html` mirrors the
+  web's head with fonts bundled (`Mercurius.App.Core/wwwroot/fonts`). Windows data: `%LOCALAPPDATA%\Mercurius\mercurius.db`.
+  Can't be built on Linux: `.github/workflows/app-build.yml` (windows-latest) builds `Mercurius-Setup-1.0.N.exe`
+  (Inno Setup, per-user, unsigned) + a zip, as prerelease `app-build-N`. Start it from the Actions tab or by
+  pushing a change to `.github/app-build-request.txt` on master.
+- **`Mercurius.App.DevHost`**: the app's pages + services under Blazor Server, for testing on Linux
+  (`dotnet run -- --Server=http://localhost:5094/ --Database=/tmp/app.db`). Same .NET HttpClient/SQLite paths.
+- Not done yet: downloads/printing inside the app, Android/iOS builds, update check, warming saved views.
+
 ### iOS app (`Mercurius.iOS`, Capacitor; built on a GitHub Mac)
 
 A thin native shell: a Capacitor 9 iOS project whose WebView opens the live site

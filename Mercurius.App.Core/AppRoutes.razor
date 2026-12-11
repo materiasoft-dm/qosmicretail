@@ -1,0 +1,38 @@
+@* The installable app's root component (Mercurius.App puts it in its BlazorWebView): the web's
+   router (Mercurius.UI's Routes.razor) plus the app's own pages (sign-in). While online it also
+   refreshes the sign-in once per start (a role change, a fresh token). *@
+@using Mercurius.App.Core.Services
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Routing
+@inject AppSession Session
+
+<Router AppAssembly="typeof(Mercurius.Client.Routes).Assembly"
+        AdditionalAssemblies="new[] { typeof(AppRoutes).Assembly }"
+        NotFoundPage="typeof(Mercurius.Client.Pages.NotFound)">
+    <Found Context="routeData">
+        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Mercurius.Client.Layout.MainLayout)">
+            <NotAuthorized>
+                @if (context.User.Identity?.IsAuthenticated == true)
+                {
+                    <Mercurius.Client.Layout.AccessDenied />
+                }
+                else
+                {
+                    <Mercurius.Client.Layout.RedirectToLogin />
+                }
+            </NotAuthorized>
+        </AuthorizeRouteView>
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+</Router>
+
+@code {
+    private static bool _refreshed;
+
+    protected override void OnInitialized()
+    {
+        if (_refreshed) return;
+        _refreshed = true;
+        _ = Session.RefreshAsync();
+    }
+}

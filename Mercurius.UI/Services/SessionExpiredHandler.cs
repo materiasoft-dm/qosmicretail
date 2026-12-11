@@ -18,8 +18,13 @@ namespace Mercurius.Client.Services
     public sealed class SessionExpiredHandler : DelegatingHandler
     {
         private readonly NavigationManager _navigation;
+        private readonly IAppHost _host;
 
-        public SessionExpiredHandler(NavigationManager navigation) => _navigation = navigation;
+        public SessionExpiredHandler(NavigationManager navigation, IAppHost host)
+        {
+            _navigation = navigation;
+            _host = host;
+        }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -27,7 +32,7 @@ namespace Mercurius.Client.Services
             if (response.StatusCode == HttpStatusCode.Unauthorized && !IsSuppressed(request))
             {
                 var returnUrl = "/" + _navigation.ToBaseRelativePath(_navigation.Uri);
-                _navigation.NavigateTo($"account/login?ReturnUrl={Uri.EscapeDataString(returnUrl)}", forceLoad: true);
+                _host.GoToSignIn(returnUrl);
             }
             return response;
         }

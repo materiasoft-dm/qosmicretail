@@ -3,6 +3,7 @@
 @implements IDisposable
 @inject Mercurius.Client.Services.SyncService Sync
 @inject NavigationManager Nav
+@inject Mercurius.Client.Services.IAppHost Host
 
 @if (Visible)
 {
@@ -57,9 +58,8 @@
     {
         if (S.AuthRequired)
         {
-            // A full page load: sign-in is a server page. Unsent changes stay on this computer.
-            var back = "/" + Nav.ToBaseRelativePath(Nav.Uri);
-            Nav.NavigateTo($"account/login?ReturnUrl={Uri.EscapeDataString(back)}", forceLoad: true);
+            // Unsent changes stay on this computer while the person signs in again.
+            Host.GoToSignIn("/" + Nav.ToBaseRelativePath(Nav.Uri));
             return;
         }
         Nav.NavigateTo("outbox");

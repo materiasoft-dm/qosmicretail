@@ -17,6 +17,8 @@ namespace Mercurius.Controllers.Api
     {
         public string Email { get; set; } = "";
         public string Password { get; set; } = "";
+        // Which app is signing in, for the audit trail ("Windows app"); older mobile builds send none.
+        public string? App { get; set; }
     }
 
     public class LoginResponse
@@ -60,10 +62,24 @@ namespace Mercurius.Controllers.Api
             return NoContent();
         }
 
+        // The signed-in user's claims (role permissions, platform admin, tenant, display name) as the
+        // web's cookie carries them: the installable app shows and hides pages and buttons with
+        // these. Program.cs adds them to every bearer-token request from the database.
+        [HttpGet("claims")]
+        [Microsoft.AspNetCore.Authorization.Authorize(AuthenticationSchemes = Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)]
+        public IActionResult Claims() =>
+            Ok(User.Claims
+                .Where(c => c.Type != Mercurius.Common.Constants.MercuriusClaimTypes.SecurityStamp)
+                .Select(c => new Mercurius.Shared.Account.ClaimDto { Type = c.Type, Value = c.Value })
+                .ToList());
+
         [HttpPost("login")]
         public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
+            var appName = string.IsNullOrWhiteSpace(request.App) ? "mobile app" : request.App.Trim();
+            if (appName.Length > 40) appName = appName[..40];
+            var appLabel = char.ToUpperInvariant(appName[0]) + appName[1..];
             if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
             {
                 return BadRequest(new { error = "Email and password are required." });
@@ -81,14 +97,14 @@ namespace Mercurius.Controllers.Api
             {
                 var (action, summary, error) = result.IsLockedOut
                     ? (Mercurius.Services.Auditing.AuditActions.LockedOut,
-                        $"Mobile sign-in blocked — account locked out: {request.Email}",
+                        $"{appLabel} sign-in blocked — account locked out: {request.Email}",
                         "Too many failed sign-in attempts. Try again in 15 minutes.")
                     : result.IsNotAllowed
                         ? (Mercurius.Services.Auditing.AuditActions.LoginFailed,
-                            $"Mobile sign-in refused — account deactivated: {request.Email}",
+                            $"{appLabel} sign-in refused — account deactivated: {request.Email}",
                             "This account has been deactivated. Ask an administrator.")
                         : (Mercurius.Services.Auditing.AuditActions.LoginFailed,
-                            $"Failed mobile sign-in attempt for {request.Email}",
+                            $"Failed {appName} sign-in attempt for {request.Email}",
                             "Invalid credentials.");
                 await _auditLogger.LogAsync(action, summary,
                     new { email = request.Email, channel = "MobileApp" },
@@ -98,11 +114,46 @@ namespace Mercurius.Controllers.Api
             }
 
             await _auditLogger.LogAsync(Mercurius.Services.Auditing.AuditActions.LoginSucceeded,
-                $"Signed in to the mobile app as {user.Email}",
+                $"Signed in to the {appName} as {user.Email}",
                 new { email = user.Email, channel = "MobileApp" },
                 new Mercurius.Services.Auditing.AuditActor(user.Id, user.Email, user.TenantId),
                 entityType: "MercuriusUser", entityId: user.Id);
 
+            var (token, expires) = await IssueTokenAsync(user);
+
+            return Ok(new LoginResponse
+            {
+                Token = token,
+                ExpiresAtUtc = expires,
+                UserId = user.Id,
+                Email = user.Email ?? "",
+                FullName = user.FullName
+            });
+        }
+
+        // The installable app swaps its token for a fresh one now and then while online, so a device
+        // that's in daily use never reaches the expiry and has to sign in again (offline it simply
+        // keeps the one it has). Refused, like every bearer request, once the user is deactivated or
+        // their password was reset (Program.cs).
+        [HttpPost("refresh")]
+        [Microsoft.AspNetCore.Authorization.Authorize(AuthenticationSchemes = Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme)]
+        public async Task<IActionResult> Refresh()
+        {
+            var user = await _userManager.FindByIdAsync(User.FindFirstValue(ClaimTypes.NameIdentifier) ?? "");
+            if (user == null) return Unauthorized(new { error = "Sign in again." });
+            var (token, expires) = await IssueTokenAsync(user);
+            return Ok(new LoginResponse
+            {
+                Token = token,
+                ExpiresAtUtc = expires,
+                UserId = user.Id,
+                Email = user.Email ?? "",
+                FullName = user.FullName
+            });
+        }
+
+        private async Task<(string Token, DateTime ExpiresAtUtc)> IssueTokenAsync(MercuriusUser user)
+        {
             var jwtSection = _configuration.GetSection("Jwt");
             var keyBytes = Encoding.UTF8.GetBytes(jwtSection.GetValue<string>("Key") ?? "");
             var days = jwtSection.GetValue<int?>("AccessTokenDays") ?? 30;
@@ -129,14 +180,7 @@ namespace Mercurius.Controllers.Api
                 expires: expires,
                 signingCredentials: new SigningCredentials(new SymmetricSecurityKey(keyBytes), SecurityAlgorithms.HmacSha256));
 
-            return Ok(new LoginResponse
-            {
-                Token = new JwtSecurityTokenHandler().WriteToken(token),
-                ExpiresAtUtc = expires,
-                UserId = user.Id,
-                Email = user.Email ?? "",
-                FullName = user.FullName
-            });
+            return (new JwtSecurityTokenHandler().WriteToken(token), expires);
         }
     }
 }

@@ -114,11 +114,25 @@ builder.Services.AddDataProtection()
 
 // The sign-in cookie is the web app's default scheme; the account pages (Components/Account) and
 // the /account/logout endpoint are the UI for it.
+// The installable app (Mercurius.App) calls the same /api controllers with a bearer token instead
+// (it has no cookie), so the default scheme is a selector: a request with "Authorization: Bearer"
+// is authenticated by the JWT scheme below, everything else by the cookie, exactly as before.
+const string CookieOrBearerScheme = "CookieOrBearer";
 builder.Services.AddAuthentication(options =>
 {
-    options.DefaultScheme = IdentityConstants.ApplicationScheme;
+    options.DefaultScheme = CookieOrBearerScheme;
     options.DefaultSignInScheme = IdentityConstants.ExternalScheme;
 })
+    .AddPolicyScheme(CookieOrBearerScheme, "Cookie or bearer token", options =>
+    {
+        options.ForwardDefaultSelector = context =>
+        {
+            var authorization = context.Request.Headers.Authorization.ToString();
+            return authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
+                ? Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme
+                : IdentityConstants.ApplicationScheme;
+        };
+    })
     .AddIdentityCookies();
 
 builder.Services.AddIdentityCore<MercuriusUser>(options =>
@@ -189,6 +203,7 @@ builder.Services.ConfigureApplicationCookie(options =>
 // [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)].
 
 var jwtSection = builder.Configuration.GetSection("Jwt");
+builder.Services.AddScoped<Mercurius.Services.BearerClaimsCache>();
 var jwtKey = jwtSection.GetValue<string>("Key") ?? string.Empty;
 
 builder.Services.AddAuthentication()
@@ -227,7 +242,32 @@ builder.Services.AddAuthentication()
                 if (tokenStamp != null && tokenStamp != await userManager.GetSecurityStampAsync(user))
                 {
                     context.Fail("This sign-in has expired. Sign in again.");
+                    return;
                 }
+
+                // The token only says who this is. What they may do (role permissions, platform
+                // admin, display name) is added here from the database, the same claims a cookie
+                // sign-in carries, so every [Authorize(Policy = ...)] API works for the app and a
+                // role change applies within a minute instead of at the next sign-in.
+                if (context.Principal?.Identity is System.Security.Claims.ClaimsIdentity identity)
+                {
+                    var claimsCache = context.HttpContext.RequestServices.GetRequiredService<Mercurius.Services.BearerClaimsCache>();
+                    foreach (var claim in await claimsCache.GetAsync(user))
+                    {
+                        if (!identity.HasClaim(c => c.Type == claim.Type && (c.Value == claim.Value || IsSingleValued(c.Type))))
+                        {
+                            identity.AddClaim(new System.Security.Claims.Claim(claim.Type, claim.Value));
+                        }
+                    }
+                }
+
+                // Claims the token itself already carries (who, tenant) win over the database copy.
+                static bool IsSingleValued(string type) =>
+                    type == System.Security.Claims.ClaimTypes.NameIdentifier
+                    || type == System.Security.Claims.ClaimTypes.Name
+                    || type == System.Security.Claims.ClaimTypes.Email
+                    || type == MercuriusClaimTypes.TenantId
+                    || type == MercuriusClaimTypes.SecurityStamp;
             }
         };
     });

@@ -3,6 +3,7 @@
 @inject ProductsApiClient Api
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
+@inject IAppHost Host
 
 <PageTitle>@(_product?.Name ?? "Product")</PageTitle>
 
@@ -38,7 +39,7 @@ else
                 <MudText Typo="Typo.subtitle2" Class="mb-2">Item photo</MudText>
                 @if (!string.IsNullOrEmpty(_product.ImageUrl))
                 {
-                    <img src="@_product.ImageUrl" alt="@_product.Name" style="@ThumbStyle object-fit:cover;" />
+                    <img src="@_photoSrc" alt="@_product.Name" style="@ThumbStyle object-fit:cover;" />
                 }
                 else
                 {
@@ -50,7 +51,7 @@ else
             <MudItem xs="12" sm="6">
                 <MudText Typo="Typo.subtitle2" Class="mb-2">QR code</MudText>
                 <div class="d-flex align-center gap-4">
-                    <img src="@QrUrl" alt="QR code" style="width:150px;height:150px;" />
+                    <img src="@_qrSrc" alt="QR code" style="width:150px;height:150px;" />
                     <BusyButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintQrAsync">Print</BusyButton>
                 </div>
             </MudItem>
@@ -104,6 +105,8 @@ else
     private bool _notFound;
 
     private string QrUrl => $"/api/products/{Id}/qrcode";
+    private string? _photoSrc;
+    private string? _qrSrc;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -113,6 +116,8 @@ else
         _notFound = false;
         _product = await Api.GetDetailAsync(Id);
         _notFound = _product == null;
+        _photoSrc = await Host.ImageSourceAsync(_product?.ImageUrl);
+        _qrSrc = await Host.ImageSourceAsync(QrUrl);
     }
 
     private static RenderFragment Field(string label, string? value) => __builder =>
@@ -125,7 +130,7 @@ else
 
     private async Task PrintQrAsync()
     {
-        var opened = await JS.InvokeAsync<bool>("mercuriusPrint.printImage", QrUrl, $"{_product?.Name} ({_product?.ProductCode})");
+        var opened = await JS.InvokeAsync<bool>("mercuriusPrint.printImage", _qrSrc ?? QrUrl, $"{_product?.Name} ({_product?.ProductCode})");
         if (!opened) Snackbar.Add("Allow pop-ups for this site to print the QR code.", Severity.Warning);
     }
 }

@@ -27,35 +27,39 @@ namespace Mercurius.Client.Services
         public int? ConflictVersion { get; set; }
     }
 
-    // Thin wrapper over wwwroot/js/offlineStore.js: the device's product catalog and its outbox.
+    // The device's product catalog and its outbox. On the web: a thin wrapper over
+    // wwwroot/js/offlineStore.js (IndexedDB). The installable app overrides every method with its own
+    // SQLite database (Mercurius.App.Core's SqliteOfflineStore).
     public class OfflineStoreService
     {
         private readonly IJSRuntime _js;
         public OfflineStoreService(IJSRuntime js) => _js = js;
 
-        public Task ReplaceProductsAsync(List<OfflineProductDto> products) =>
+        protected OfflineStoreService() => _js = null!;
+
+        public virtual Task ReplaceProductsAsync(List<OfflineProductDto> products) =>
             _js.InvokeVoidAsync("mercuriusOfflineStore.replaceProducts", products).AsTask();
 
-        public async Task<List<OfflineProductDto>> GetAllProductsAsync() =>
+        public virtual async Task<List<OfflineProductDto>> GetAllProductsAsync() =>
             await _js.InvokeAsync<List<OfflineProductDto>>("mercuriusOfflineStore.getAllProducts");
 
-        public Task DecrementProductStockAsync(int productId, int quantity) =>
+        public virtual Task DecrementProductStockAsync(int productId, int quantity) =>
             _js.InvokeVoidAsync("mercuriusOfflineStore.decrementProductStock", productId, quantity).AsTask();
 
-        public Task PutOutboxEntryAsync(OutboxEntry entry) =>
+        public virtual Task PutOutboxEntryAsync(OutboxEntry entry) =>
             _js.InvokeVoidAsync("mercuriusOfflineStore.putOutboxEntry", entry).AsTask();
 
-        public async Task<List<OutboxEntry>> GetOutboxAsync() =>
+        public virtual async Task<List<OutboxEntry>> GetOutboxAsync() =>
             await _js.InvokeAsync<List<OutboxEntry>>("mercuriusOfflineStore.getOutbox");
 
-        public Task RemoveOutboxEntryAsync(string id) =>
+        public virtual Task RemoveOutboxEntryAsync(string id) =>
             _js.InvokeVoidAsync("mercuriusOfflineStore.removeOutboxEntry", id).AsTask();
 
         // The queue from before the outbox existed; read once at start to move its sales across.
-        public async Task<List<OfflineSaleRequest>> GetLegacyPendingSalesAsync() =>
+        public virtual async Task<List<OfflineSaleRequest>> GetLegacyPendingSalesAsync() =>
             await _js.InvokeAsync<List<OfflineSaleRequest>>("mercuriusOfflineStore.getPendingSales");
 
-        public Task RemoveLegacyPendingSaleAsync(Guid syncId) =>
+        public virtual Task RemoveLegacyPendingSaleAsync(Guid syncId) =>
             _js.InvokeVoidAsync("mercuriusOfflineStore.removePendingSale", syncId).AsTask();
     }
 }

@@ -33,6 +33,8 @@ namespace Mercurius.Client
             });
             services.AddCascadingAuthenticationState();
 
+            // The web's; the installable app (Mercurius.App) replaces it with its own afterwards.
+            services.AddScoped<IAppHost, WebAppHost>();
             services.AddScoped<CurrentUserState>();
             services.AddScoped<NavigationHistory>();
             services.AddScoped<ProductsApiClient>();

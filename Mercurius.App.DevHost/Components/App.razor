@@ -1,0 +1,25 @@
+@* The same page as Mercurius.App's wwwroot/index.html: keep the two in step. *@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <link rel="stylesheet" href="_content/Mercurius.App.Core/fonts/inter/inter.css" />
+    <link rel="stylesheet" href="_content/Mercurius.App.Core/fonts/bootstrap-icons/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="_content/Mercurius.UI/css/bootstrap/bootstrap.min.css" />
+    <link rel="stylesheet" href="_content/MudBlazor/MudBlazor.min.css" />
+    <link rel="stylesheet" href="_content/Mercurius.UI/css/app.css" />
+    <link rel="stylesheet" href="Mercurius.App.DevHost.styles.css" />
+    <meta name="color-scheme" content="light only" />
+    <HeadOutlet @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+</head>
+<body>
+    <Mercurius.App.Core.AppRoutes @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <script src="_framework/blazor.web.js"></script>
+    <script src="_content/MudBlazor/MudBlazor.min.js"></script>
+    <script src="_content/Mercurius.UI/js/offlineStore.js"></script>
+    <script src="_content/Mercurius.UI/js/pwaHelpers.js"></script>
+    <script src="_content/Mercurius.UI/js/printHelpers.js"></script>
+</body>
+</html>

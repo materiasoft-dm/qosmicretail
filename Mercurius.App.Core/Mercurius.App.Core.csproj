@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <!-- The installable app's own half, in plain .NET so it can be built and tested anywhere (the
+       MAUI shell, Mercurius.App, only builds on Windows/Mac): bearer-token sign-in, the SQLite
+       database that holds the outbox, the till's catalog and every saved server response, and
+       the sign-in page. The pages themselves come from Mercurius.UI, shared with the web. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>Mercurius.App.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Mercurius.UI\Mercurius.UI.csproj" />
+  </ItemGroup>
+
+</Project>

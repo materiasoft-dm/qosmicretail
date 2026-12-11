@@ -1,0 +1,6 @@
+@page "/{*path:nonfile}"
+@* Only gives every address a server endpoint: App.razor renders AppRoutes (interactive, not
+   prerendered), whose router picks the real page, as the BlazorWebView does in the app. *@
+@code {
+    [Parameter] public string? Path { get; set; }
+}

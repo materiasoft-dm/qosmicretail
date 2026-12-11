@@ -5,6 +5,7 @@
 @inject Mercurius.Client.Services.SyncService Sync
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
+@inject Mercurius.Client.Services.IAppHost Host
 @* Constructed here so it starts recording from the first page (BackButton reads it). *@
 @inject Mercurius.Client.Services.NavigationHistory NavHistory
 @implements IDisposable
@@ -83,13 +84,25 @@
                                 <i class="bi bi-person-gear"></i> Account settings
                             </a>
                             <div class="account-menu-divider"></div>
-                            @* A real form POST: signing out clears the sign-in cookie on the server. *@
-                            <form action="account/logout" method="post" class="logout-form">
-                                <AntiforgeryToken />
-                                <button type="submit" class="logout-button" id="logoutButton">
-                                    <i class="bi bi-box-arrow-right"></i> Log out
-                                </button>
-                            </form>
+                            @if (Host.IsNativeApp)
+                            {
+                                @* The app forgets its token (unsent changes stay on this device). *@
+                                <div class="logout-form">
+                                    <button type="button" class="logout-button" id="logoutButton" @onclick="Host.SignOutAsync">
+                                        <i class="bi bi-box-arrow-right"></i> Log out
+                                    </button>
+                                </div>
+                            }
+                            else
+                            {
+                                @* A real form POST: signing out clears the sign-in cookie on the server. *@
+                                <form action="account/logout" method="post" class="logout-form">
+                                    <AntiforgeryToken />
+                                    <button type="submit" class="logout-button" id="logoutButton">
+                                        <i class="bi bi-box-arrow-right"></i> Log out
+                                    </button>
+                                </form>
+                            }
                         </div>
                     }
                 </div>

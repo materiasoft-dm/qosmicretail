@@ -1,0 +1,18 @@
+@inherits LayoutComponentBase
+@* The app's sign-in screen, in the web's sign-in look (Mercurius/Components/Account/AccountLayout.razor). *@
+
+<div class="auth-shell">
+    <aside class="auth-brand">
+        <div class="auth-brand-inner">
+            <span class="auth-logo" aria-hidden="true">M</span>
+            <h1 class="auth-brand-name">Mercurius</h1>
+            <p class="auth-brand-sub">Pharmacy point of sale, inventory and purchasing — in one place.</p>
+        </div>
+    </aside>
+    <main class="auth-main">
+        <div class="auth-card">
+            <span class="auth-mobile-mark" aria-hidden="true">M</span>
+            @Body
+        </div>
+    </main>
+</div>
