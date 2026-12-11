@@ -5,3 +5,4 @@ Request a build of the Mercurius app (.github/workflows/app-build.yml). Changing
 4
 5
 6
+7

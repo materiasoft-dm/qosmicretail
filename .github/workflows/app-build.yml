@@ -171,10 +171,20 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: bash .github/scripts/android-smoke.sh "out/release/Mercurius-Android-${{ env.VERSION }}.apk" "out/release/Mercurius-Android-${{ env.VERSION }}-first-screen.png"
 
+      - name: Upload the emulator's screenshot and log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Mercurius-Android-failure
+          path: out/release/
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@v4
         with:
           name: Mercurius-Android
-          path: out/release/Mercurius-Android-*
+          path: |
+            out/release/Mercurius-Android-*.apk
+            out/release/Mercurius-Android-*.png
           if-no-files-found: error
           retention-days: 30
 
