@@ -38,9 +38,9 @@ else
         </div>
     </div>
 
-    <MudTabs @bind-ActivePanelIndex="ActiveTab" Elevation="0" ApplyEffectsToContainer="true" PanelClass="pt-4" Style="max-width:1000px;" id="productTabs">
+    <MudTabs @bind-ActivePanelIndex="ActiveTab" Elevation="0" ApplyEffectsToContainer="true" Style="max-width:1000px;" id="productTabs">
     <MudTabPanel Text="Details" Icon="@Icons.Material.Filled.Info">
-    <MudPaper Class="pa-4" Elevation="2">
+    <MudPaper Class="pa-4 mt-4" Elevation="2">
         <MudGrid Spacing="3">
             <MudItem xs="12" sm="6">
                 <MudText Typo="Typo.subtitle2" Class="mb-2">Item photo</MudText>
@@ -101,7 +101,7 @@ else
     </MudPaper>
     </MudTabPanel>
     <MudTabPanel Text="History" Icon="@Icons.Material.Filled.History">
-        <ProductHistoryTab ProductId="Id" />
+        <div class="pt-4"><ProductHistoryTab ProductId="Id" /></div>
     </MudTabPanel>
     </MudTabs>
 }
