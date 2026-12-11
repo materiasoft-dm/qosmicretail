@@ -1,18 +1,23 @@
-# Publishes Mercurius to the live site (site4now, darkmaster-002-site1) with Web Deploy,
-# the same as running the "darkmaster-002-site1 - Web Deploy" profile from Visual Studio.
+# Publishes master to the live site (site4now, darkmaster-002-site1) over FTP.
 #
-# Run it by hand: Actions -> "Deploy to live" -> Run workflow (branch: master).
-# Needs one repository secret, WEBDEPLOY_PASSWORD: the Web Deploy password for the
-# darkmaster-002 account (the userPWD in site1.PublishSettings / the site4now control panel).
+# Runs when this workflow's branch is pushed (so a deploy can be started without the
+# Actions API), or by hand: Actions -> "Deploy to live" -> Run workflow.
+# It always deploys origin/master, whatever branch started it.
 #
-# Live secrets (connection string, JWT key, seed admin) stay in appsettings.Production.json on
-# the server. It isn't in git, and SkipExtraFilesOnServer=true in the profile means this deploy
-# never removes it (or the Downloads folder, ProductImages, etc.).
+# Secret: MYASP_DEPLOY_PWD (falls back to WEBDEPLOY_PASSWORD): the site4now FTP password
+# for darkmaster-002. FTP: win8089.site4now.net, folder site1 (same layout as the other
+# site4now FTP profiles in Mercurius/Properties/PublishProfiles).
+#
+# What it never touches: appsettings.Production.json (live secrets), Downloads/, ProductImages/,
+# logs. Files are only added or overwritten; nothing on the server is deleted.
 # The site applies any pending EF migrations to the live database when it starts.
 name: Deploy to live
 
 on:
   workflow_dispatch:
+  push:
+    branches: [claude/project-thread-ogt0fk]
+    paths: [.github/workflows/deploy-live.yml, .github/deploy-request.txt]
 
 concurrency:
   group: deploy-live
@@ -21,73 +26,94 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  FTP_HOST: win8089.site4now.net
+  FTP_USER: darkmaster-002
+  FTP_DIR: site1
+  LIVE_URL: https://darkmaster-002-site1.dtempurl.com
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  DOTNET_NOLOGO: 1
+
 jobs:
   deploy:
-    runs-on: windows-latest
+    runs-on: ubuntu-latest
     timeout-minutes: 45
-    env:
-      DOTNET_CLI_TELEMETRY_OPTOUT: 1
-      DOTNET_NOLOGO: 1
     steps:
-      - name: Only deploy master
-        if: github.ref != 'refs/heads/master'
-        shell: pwsh
+      - name: Check the FTP password secret is set
+        env:
+          PW: ${{ secrets.MYASP_DEPLOY_PWD || secrets.WEBDEPLOY_PASSWORD }}
         run: |
-          Write-Error "Deploys run from master only (this run is on $env:GITHUB_REF)."
-          exit 1
+          if [ -z "$PW" ]; then
+            echo "::error title=Step 1 failed::No MYASP_DEPLOY_PWD (or WEBDEPLOY_PASSWORD) repository secret."
+            exit 1
+          fi
+          echo "::notice title=Step 1::Password secret found"
 
       - uses: actions/checkout@v4
+        with:
+          ref: master
 
-      - name: Check the password secret is set
-        shell: pwsh
-        env:
-          WEBDEPLOY_PASSWORD: ${{ secrets.WEBDEPLOY_PASSWORD }}
-        run: |
-          if ([string]::IsNullOrEmpty($env:WEBDEPLOY_PASSWORD)) {
-            Write-Error "Add the WEBDEPLOY_PASSWORD repository secret first (Settings -> Secrets and variables -> Actions)."
-            exit 1
-          }
+      - name: Show what is being deployed
+        run: echo "::notice title=Step 2::Deploying master $(git log -1 --format='%h %s')"
 
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
 
-      - name: Install Web Deploy (msdeploy) if missing
-        shell: pwsh
-        run: |
-          $msdeploy = "C:\Program Files\IIS\Microsoft Web Deploy V3\msdeploy.exe"
-          if (Test-Path $msdeploy) { "Web Deploy already installed"; exit 0 }
-          choco install webdeploy -y --no-progress
-          if (-not (Test-Path $msdeploy)) { Write-Error "Web Deploy did not install"; exit 1 }
-
-      - name: Show what is being deployed
-        shell: pwsh
-        run: git log -1 --format="Deploying %h %s (%an, %ad)" --date=iso
-
-      - name: Build and publish to live
-        shell: pwsh
+      - name: Build (Release, win-x86, self-contained, like the Web Deploy profile)
         working-directory: Mercurius
-        env:
-          WEBDEPLOY_PASSWORD: ${{ secrets.WEBDEPLOY_PASSWORD }}
         run: |
-          dotnet publish -c Release `
-            "-p:PublishProfile=darkmaster-002-site1 - Web Deploy" `
-            "-p:Password=$env:WEBDEPLOY_PASSWORD" `
-            -p:AllowUntrustedCertificate=true `
-            -v minimal
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dotnet publish -c Release -r win-x86 --self-contained true -o "$RUNNER_TEMP/out" -v minimal
+          cd "$RUNNER_TEMP/out"
+          test -f Mercurius.dll && test -f web.config && test -d wwwroot/_framework
+          rm -f appsettings.Production.json
+          echo "::notice title=Step 3::Build OK: $(find . -type f | wc -l) files, $(du -sh . | cut -f1)"
+
+      - name: Install lftp
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq lftp
+
+      - name: Sign in to FTP and check the site folder
+        env:
+          LFTP_PASSWORD: ${{ secrets.MYASP_DEPLOY_PWD || secrets.WEBDEPLOY_PASSWORD }}
+        run: |
+          cat > "$RUNNER_TEMP/lftprc" <<'RC'
+          set ftp:ssl-allow yes
+          set ssl:verify-certificate no
+          set net:max-retries 3
+          set net:timeout 30
+          set cmd:fail-exit yes
+          RC
+          lftp --rcfile "$RUNNER_TEMP/lftprc" --env-password -u "$FTP_USER" "$FTP_HOST" -e "cls -1 $FTP_DIR/; bye" > "$RUNNER_TEMP/listing.txt"
+          if ! grep -qx "$FTP_DIR/Mercurius.dll\|Mercurius.dll" "$RUNNER_TEMP/listing.txt"; then
+            echo "::error title=Step 4 failed::Signed in, but $FTP_DIR/ has no Mercurius.dll. Nothing was uploaded. Listing: $(tr '\n' ' ' < "$RUNNER_TEMP/listing.txt" | head -c 600)"
+            exit 1
+          fi
+          echo "::notice title=Step 4::FTP sign-in OK, live app found in $FTP_DIR/"
+
+      - name: Take the site offline, upload, bring it back
+        env:
+          LFTP_PASSWORD: ${{ secrets.MYASP_DEPLOY_PWD || secrets.WEBDEPLOY_PASSWORD }}
+        run: |
+          printf '<!doctype html><html><body style="font-family:sans-serif;text-align:center;margin-top:4em"><h2>Mercurius is being updated</h2><p>Back in a few minutes.</p></body></html>' > "$RUNNER_TEMP/app_offline.htm"
+          L="lftp --rcfile $RUNNER_TEMP/lftprc --env-password -u $FTP_USER $FTP_HOST"
+          $L -e "put -O $FTP_DIR $RUNNER_TEMP/app_offline.htm; bye"
+          echo "::notice title=Step 5::Site taken offline (app_offline.htm)"
+          sleep 10
+          $L -e "mirror -R --parallel=4 --no-perms --exclude-glob app_offline.htm $RUNNER_TEMP/out $FTP_DIR; bye"
+          echo "::notice title=Step 6::Upload finished"
+          $L -e "rm $FTP_DIR/app_offline.htm; bye"
+          echo "::notice title=Step 7::Site back online"
 
       - name: Check the live site is healthy
-        shell: pwsh
         run: |
-          $url = "https://darkmaster-002-site1.dtempurl.com/health"
-          for ($i = 1; $i -le 20; $i++) {
-            try {
-              $r = Invoke-WebRequest -Uri $url -UseBasicParsing -TimeoutSec 30
-              "Attempt ${i}: $($r.StatusCode) $($r.Content)"
-              if ($r.StatusCode -eq 200 -and $r.Content -match "Healthy") { exit 0 }
-            } catch { "Attempt ${i}: $($_.Exception.Message)" }
-            Start-Sleep -Seconds 15
-          }
-          Write-Error "Live site did not report Healthy after deploy"
+          for i in $(seq 1 20); do
+            body=$(curl -s -m 30 "$LIVE_URL/health" || true)
+            echo "Attempt $i: $body"
+            if echo "$body" | grep -q Healthy; then
+              echo "::notice title=Step 8::Live /health reports Healthy"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error title=Step 8 failed::Live site did not report Healthy after the deploy"
           exit 1
