@@ -48,7 +48,9 @@ jobs:
       - name: Publish the Windows app
         shell: pwsh
         run: |
+          # TargetFrameworks narrowed to Windows, so restore doesn't need the Android workload too.
           dotnet publish Mercurius.App/Mercurius.App.csproj -c Release -f net10.0-windows10.0.19041.0 `
+            -p:TargetFrameworks=net10.0-windows10.0.19041.0 `
             -p:RuntimeIdentifierOverride=win-x64 -p:WindowsPackageType=None `
             -p:ApplicationDisplayVersion=$env:VERSION -p:ApplicationVersion=${{ github.run_number }} `
             -o out/win 2>&1 | Tee-Object -FilePath out-publish.log
