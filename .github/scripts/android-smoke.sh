@@ -12,6 +12,8 @@ adb shell am start -W -n "$activity"
 sleep 40
 adb exec-out screencap -p > "$shot"
 adb logcat -d > "$log"
+# The app's own warnings and errors (AppLoggerProvider writes them to the console = logcat).
+grep " mercurius " "$log" | head -8 | while IFS= read -r l; do echo "::warning title=App log::${l:0:2000}"; done
 if adb shell pidof "$pkg" > /dev/null; then
   echo "::notice title=Android 4::The app started on the emulator and was still running after 40 s"
 else
