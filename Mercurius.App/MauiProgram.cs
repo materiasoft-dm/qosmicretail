@@ -31,7 +31,8 @@ public static class MauiProgram
             AppName = platform == DevicePlatform.WinUI ? "Windows app"
                 : platform == DevicePlatform.Android ? "Android app"
                 : "iOS app",
-            Version = AppInfo.Current.VersionString
+            // "1.0.5" (Windows reports four parts: 1.0.5.5).
+            Version = string.Join('.', AppInfo.Current.VersionString.Split('.').Take(3))
         });
 
         return builder.Build();
