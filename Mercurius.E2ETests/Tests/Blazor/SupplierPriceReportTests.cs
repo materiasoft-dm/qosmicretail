@@ -70,7 +70,7 @@ public class SupplierPriceReportTests : BlazorTestBase
         await ReceiveAsync(alpha, cetirizine, 80, 3.20m, daysAgo: 10);
 
         await GotoAppAsync("reports");
-        await Page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Open" }).First.ClickAsync();
+        await Page.Locator("a[href='reports/supplier-prices']").ClickAsync();
         await Page.WaitForURLAsync("**/reports/supplier-prices");
         await SearchAsync("Search item or SKU", stamp);
 

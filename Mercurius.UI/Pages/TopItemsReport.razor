@@ -1,0 +1,313 @@
+@page "/reports/top-items"
+@attribute [Authorize(Policy = ModuleRegistry.Pages.REPORT_SALES)]
+@inject ReportsApiClient Api
+@inject CurrentUserState CurrentUser
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+
+<PageTitle>Top-selling items</PageTitle>
+
+<div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-1">
+    <div class="d-flex align-center gap-1">
+        <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" Href="reports" aria-label="Back to reports" />
+        <MudText Typo="Typo.h4">Top-selling items</MudText>
+    </div>
+    @if (_user.Can(ModuleRegistry.Pages.REPORT_SALES_PRINT))
+    {
+        <div class="d-flex gap-2">
+            <BusyButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download" OnClick="DownloadCsvAsync" Disabled="@(_report == null)">CSV</BusyButton>
+            <BusyButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintAsync" Disabled="@(_report == null)">Print</BusyButton>
+        </div>
+    }
+</div>
+<MudText Class="mud-text-secondary mb-4">
+    Which items sold the most in a date range, by money or by units. Refunds of those sales are taken off; cancelled sales are left out.
+</MudText>
+
+<div class="rep-filters mb-3">
+    <ReportDateRange Range="@_range" From="_from" To="_to" Changed="OnRangeChanged" />
+</div>
+<div class="rep-filters mb-3">
+    <div class="rep-search">
+        <MudTextField T="string" @bind-Value="_search" Label="Search item or SKU" Variant="Variant.Outlined" Immediate="true" DebounceInterval="200"
+                      Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+    </div>
+    <div class="rep-filter">
+        <MudSelect T="int?" @bind-Value="_categoryId" Label="Category" Variant="Variant.Outlined" Clearable="true">
+            @foreach (var c in Categories)
+            {
+                <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Name</MudSelectItem>
+            }
+        </MudSelect>
+    </div>
+    <div class="rep-filter">
+        <MudSelect T="string" @bind-Value="_sort" Label="Rank by" Variant="Variant.Outlined" id="rankBy">
+            <MudSelectItem T="string" Value="@("sales")">Net sales (₱)</MudSelectItem>
+            <MudSelectItem T="string" Value="@("units")">Units sold</MudSelectItem>
+            <MudSelectItem T="string" Value="@("receipts")">Number of sales</MudSelectItem>
+            @if (_report?.ShowsCost == true)
+            {
+                <MudSelectItem T="string" Value="@("profit")">Gross profit</MudSelectItem>
+            }
+        </MudSelect>
+    </div>
+    <div class="rep-filter">
+        <MudSelect T="int" @bind-Value="_show" Label="Show" Variant="Variant.Outlined">
+            <MudSelectItem T="int" Value="20">Top 20</MudSelectItem>
+            <MudSelectItem T="int" Value="50">Top 50</MudSelectItem>
+            <MudSelectItem T="int" Value="100">Top 100</MudSelectItem>
+            <MudSelectItem T="int" Value="0">All items sold</MudSelectItem>
+        </MudSelect>
+    </div>
+</div>
+
+@if (_loading)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-3" />
+}
+else if (_error != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-3">@_error</MudAlert>
+}
+else if (_report != null)
+{
+    var all = Filtered();
+    var rows = Ranked(all);
+    var totalNet = all.Sum(r => r.NetSales);
+
+    <div class="rep-tiles mb-4" id="topItemsSummary">
+        <ReportTile Label="Items sold" Value="@all.Count.ToString("#,0")" Sub="different items" />
+        <ReportTile Label="Units sold" Value="@Qty(all.Sum(r => r.NetQuantity))" />
+        <ReportTile Label="Net sales" Value="@Money.Format(totalNet)" Sub="@(all.Sum(r => r.Refunds) > 0 ? $"after {Money.Format(all.Sum(r => r.Refunds))} refunded" : null)" />
+        @if (_report.ShowsCost)
+        {
+            var profit = all.Sum(r => r.Profit ?? 0);
+            <ReportTile Label="Gross profit" Value="@Money.Format(profit)" Sub="@(totalNet > 0 ? $"{profit / totalNet:P0} margin" : null)" />
+        }
+    </div>
+
+    @if (_report.Rows.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">Nothing was sold in @DateRangePresets.Describe(_from, _to).</MudAlert>
+    }
+    else if (rows.Count == 0)
+    {
+        <MudAlert Severity="Severity.Info">No items match these filters.</MudAlert>
+    }
+    else
+    {
+        <MudPaper Elevation="1" Class="rep-wrap">
+            <table class="rep-table" id="topItemsTable">
+                <thead>
+                    <tr>
+                        <th class="rep-num">#</th>
+                        <th>Item</th>
+                        <th class="@SortClass("units")" @onclick="@(() => _sort = "units")">Units sold</th>
+                        <th class="@SortClass("receipts")" @onclick="@(() => _sort = "receipts")">Sales</th>
+                        <th class="@SortClass("sales")" @onclick="@(() => _sort = "sales")">Net sales</th>
+                        <th class="rep-num">Share</th>
+                        @if (_report.ShowsCost)
+                        {
+                            <th class="@SortClass("profit")" @onclick="@(() => _sort = "profit")">Gross profit</th>
+                        }
+                        <th class="rep-num rep-hide-sm">In stock</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var (row, rank) in rows.Select((r, i) => (r, i + 1)))
+                    {
+                        var share = totalNet > 0 ? row.NetSales / totalNet : 0;
+                        <tr>
+                            <td data-label="#" class="rep-num rep-hide-sm">@rank</td>
+                            <td class="rep-card-title">
+                                <a href="@ItemLink(row.ProductId)"><span class="rep-rank-sm">@(rank). </span>@row.Name</a>
+                                <div class="rep-sub">@JoinParts(row.ProductCode, row.CategoryName)</div>
+                            </td>
+                            <td data-label="Units sold" class="rep-num">
+                                <div>
+                                    @Qty(row.NetQuantity)
+                                    @if (row.QuantityRefunded > 0)
+                                    {
+                                        <div class="rep-sub">@Qty(row.QuantityRefunded) refunded</div>
+                                    }
+                                </div>
+                            </td>
+                            <td data-label="Sales" class="rep-num">@row.SalesCount.ToString("#,0")</td>
+                            <td data-label="Net sales" class="rep-num rep-strong">@Money.Format(row.NetSales)</td>
+                            <td data-label="Share" class="rep-num">
+                                <div class="rep-share"><div class="rep-share-bar"><div style="@($"width:{(double)share * 100:0.#}%")"></div></div>@share.ToString("P1")</div>
+                            </td>
+                            @if (_report.ShowsCost)
+                            {
+                                <td data-label="Gross profit" class="rep-num">@Money.Format(row.Profit)</td>
+                            }
+                            <td data-label="In stock" class="rep-num rep-hide-sm">@Qty(row.CurrentStock)</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </MudPaper>
+        @if (rows.Count < all.Count)
+        {
+            <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">Showing the top @rows.Count of @all.Count items sold. Pick "All items sold" to see the rest.</MudText>
+        }
+    }
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    [SupplyParameterFromQuery(Name = "range")] public string? RangeQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
+
+    private System.Security.Claims.ClaimsPrincipal _user = new();
+    private string _range = DateRangePresets.ThisMonth;
+    private DateTime _from;
+    private DateTime _to;
+    private TopItemsReportDto? _report;
+    private bool _loading = true;
+    private string? _error;
+
+    private string _search = "";
+    private int? _categoryId;
+    private string _sort = "sales";
+    private int _show = 20;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _user = (await AuthState).User;
+        (_range, _from, _to) = ReportDateRange.FromQuery(RangeQuery, FromQuery, ToQuery, DateRangePresets.ThisMonth);
+        if (!RendererInfo.IsInteractive) return;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _report = await Api.GetTopItemsAsync(_from, _to);
+            if (_sort == "profit" && !_report.ShowsCost) _sort = "sales";
+        }
+        catch (HttpRequestException)
+        {
+            _error = "Couldn't load the report. Check the connection and try again.";
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnRangeChanged((string Range, DateTime From, DateTime To) value)
+    {
+        (_range, _from, _to) = value;
+        Nav.NavigateTo(Nav.GetUriWithQueryParameters(RangeQueryParameters()), replace: true);
+        await LoadAsync();
+    }
+
+    private Dictionary<string, object?> RangeQueryParameters() => new()
+    {
+        ["range"] = _range,
+        ["from"] = _range == DateRangePresets.Custom ? _from.ToString("yyyy-MM-dd") : null,
+        ["to"] = _range == DateRangePresets.Custom ? _to.ToString("yyyy-MM-dd") : null
+    };
+
+    // The item's own sales history, same dates.
+    private string ItemLink(int productId)
+    {
+        var link = $"reports/item-sales?productId={productId}&range={_range}";
+        return _range == DateRangePresets.Custom ? link + $"&from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}" : link;
+    }
+
+    private IEnumerable<(int Id, string Name)> Categories =>
+        (_report?.Rows ?? new()).Where(r => r.CategoryId.HasValue && r.CategoryName.Length > 0)
+            .Select(r => (r.CategoryId!.Value, r.CategoryName)).Distinct().OrderBy(c => c.CategoryName);
+
+    private List<TopItemRowDto> Filtered()
+    {
+        var search = _search?.Trim() ?? "";
+        return (_report?.Rows ?? new())
+            .Where(r => search.Length == 0 || r.Name.Contains(search, StringComparison.OrdinalIgnoreCase)
+                        || r.ProductCode.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .Where(r => _categoryId == null || r.CategoryId == _categoryId)
+            .ToList();
+    }
+
+    private List<TopItemRowDto> Ranked(List<TopItemRowDto> rows)
+    {
+        var ordered = _sort switch
+        {
+            "units" => rows.OrderByDescending(r => r.NetQuantity).ThenByDescending(r => r.NetSales),
+            "receipts" => rows.OrderByDescending(r => r.SalesCount).ThenByDescending(r => r.NetSales),
+            "profit" => rows.OrderByDescending(r => r.Profit ?? 0).ThenByDescending(r => r.NetSales),
+            _ => rows.OrderByDescending(r => r.NetSales).ThenByDescending(r => r.NetQuantity)
+        };
+        var list = ordered.ThenBy(r => r.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        return _show > 0 ? list.Take(_show).ToList() : list;
+    }
+
+    private string SortClass(string key) => "rep-num rep-sortable" + (_sort == key ? " rep-sorted" : "");
+
+    private static string Qty(decimal value) => value.ToString("#,0.##");
+    private static string JoinParts(params string[] parts) => string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p)));
+
+    private string RankText => _sort switch { "units" => "units sold", "receipts" => "number of sales", "profit" => "gross profit", _ => "net sales" };
+
+    private (List<string> Columns, List<List<string>> Rows) ExportTable()
+    {
+        var all = Filtered();
+        var totalNet = all.Sum(r => r.NetSales);
+        var showCost = _report?.ShowsCost == true;
+        var columns = new List<string> { "Rank", "Item", "SKU", "Category", "Units sold", "Units refunded", "Net units", "Sales", "Gross sales", "Refunds", "Net sales", "Share %" };
+        if (showCost) columns.AddRange(new[] { "Cost", "Gross profit" });
+        columns.Add("In stock");
+        var rows = Ranked(all).Select((r, i) =>
+        {
+            var line = new List<string>
+            {
+                (i + 1).ToString(), r.Name, r.ProductCode, r.CategoryName, Qty(r.QuantitySold), Qty(r.QuantityRefunded), Qty(r.NetQuantity),
+                r.SalesCount.ToString(), r.Sales.ToString("0.00"), r.Refunds.ToString("0.00"), r.NetSales.ToString("0.00"),
+                totalNet > 0 ? (r.NetSales / totalNet * 100).ToString("0.0") : "0"
+            };
+            if (showCost) line.AddRange(new[] { (r.NetCost ?? 0).ToString("0.00"), (r.Profit ?? 0).ToString("0.00") });
+            line.Add(Qty(r.CurrentStock));
+            return line;
+        }).ToList();
+        return (columns, rows);
+    }
+
+    private async Task DownloadCsvAsync()
+    {
+        var (columns, rows) = ExportTable();
+        await JS.InvokeVoidAsync("mercuriusDownload.text", $"top-items-{_from:yyyy-MM-dd}-to-{_to:yyyy-MM-dd}.csv",
+            "﻿" + ReportCsv.Build(columns, rows), "text/csv");
+    }
+
+    private async Task PrintAsync()
+    {
+        var (columns, rows) = ExportTable();
+        var all = Filtered();
+        var summary = new List<object>
+        {
+            new { label = "Items sold", value = all.Count.ToString("#,0") },
+            new { label = "Units sold", value = Qty(all.Sum(r => r.NetQuantity)) },
+            new { label = "Net sales", value = Money.Format(all.Sum(r => r.NetSales)) }
+        };
+        if (_report?.ShowsCost == true) summary.Add(new { label = "Gross profit", value = Money.Format(all.Sum(r => r.Profit ?? 0)) });
+        var opened = await JS.InvokeAsync<bool>("mercuriusPrint.printReport", new
+        {
+            title = "Top-selling items",
+            subtitle = string.Join(" · ", new[] { CurrentUser.User.TenantName, DateRangePresets.Describe(_from, _to), $"Ranked by {RankText}",
+                    _categoryId != null ? Categories.FirstOrDefault(c => c.Id == _categoryId).Name : null, $"Printed {DateTime.Now:yyyy-MM-dd HH:mm}" }
+                .Where(p => !string.IsNullOrEmpty(p))),
+            summary,
+            columns,
+            rightAligned = Enumerable.Range(4, columns.Count - 4).Prepend(0),
+            rows
+        });
+        if (!opened) Snackbar.Add("Allow pop-ups for this site to print the report.", Severity.Warning);
+    }
+}

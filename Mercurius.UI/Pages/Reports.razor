@@ -44,6 +44,10 @@ else
 
     private static readonly List<ReportItem> Items = new()
     {
+        new("Top-selling items", "Which items sold the most in a date range, by money, units or profit.",
+            "reports/top-items", Icons.Material.Filled.EmojiEvents, ModuleRegistry.Pages.REPORT_SALES),
+        new("Item sales history", "Pick an item and see every sale of it: units, money, refunds, and a chart over time.",
+            "reports/item-sales", Icons.Material.Filled.QueryStats, ModuleRegistry.Pages.REPORT_SALES),
         new("Supplier price comparison", "Each supplier's latest price for every item side by side, so you know where to order from.",
             "reports/supplier-prices", Icons.Material.Filled.CompareArrows, ModuleRegistry.Pages.REPORT_SUPPLIER_PRICES),
     };

@@ -318,6 +318,8 @@ builder.Services.AddScoped<Mercurius.Services.SaleRecorder>();
 builder.Services.AddScoped<Mercurius.Services.UserPermissions>();
 builder.Services.AddScoped<Mercurius.Services.AdjustmentService>();
 builder.Services.AddScoped<Mercurius.Services.StockReceiving>();
+builder.Services.AddScoped<Mercurius.Services.ProductHistoryService>();
+builder.Services.AddScoped<Mercurius.Services.SalesReports>();
 builder.Services.AddScoped<Mercurius.Services.Admin.DataQueryService>();
 builder.Services.AddScoped<Mercurius.Services.Admin.TenantProvisioningService>();
 builder.Services.AddScoped<TenantRoles>();

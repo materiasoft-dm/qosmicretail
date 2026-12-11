@@ -1,0 +1,60 @@
+@* The date-range picker the sales reports share: a preset, or two dates when "Custom dates" is picked. *@
+<div class="rep-range">
+    <MudSelect T="string" Value="Range" ValueChanged="OnPresetChanged" Label="Dates" Variant="Variant.Outlined" id="reportRange">
+        @foreach (var (key, label) in DateRangePresets.Reports)
+        {
+            <MudSelectItem T="string" Value="@key">@label</MudSelectItem>
+        }
+    </MudSelect>
+</div>
+@if (Range == DateRangePresets.Custom)
+{
+    <div class="rep-range">
+        <MudDatePicker Date="From" DateChanged="OnFromChanged" Label="From" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" MaxDate="To" />
+    </div>
+    <div class="rep-range">
+        <MudDatePicker Date="To" DateChanged="OnToChanged" Label="To" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" MinDate="From" />
+    </div>
+}
+else
+{
+    <MudText Typo="Typo.body2" Class="mud-text-secondary align-self-center">@DateRangePresets.Describe(From, To)</MudText>
+}
+
+@code {
+    [Parameter] public string Range { get; set; } = DateRangePresets.Last30;
+    [Parameter] public DateTime From { get; set; }
+    [Parameter] public DateTime To { get; set; }
+    [Parameter] public EventCallback<(string Range, DateTime From, DateTime To)> Changed { get; set; }
+
+    private Task OnPresetChanged(string key)
+    {
+        // Switching to custom starts from the dates on screen.
+        var (from, to) = key == DateRangePresets.Custom ? (From, To) : DateRangePresets.Resolve(key);
+        return Changed.InvokeAsync((key, from ?? From, to ?? To));
+    }
+
+    private Task OnFromChanged(DateTime? value)
+    {
+        var from = value?.Date ?? DateTime.Today;
+        return Changed.InvokeAsync((DateRangePresets.Custom, from, To < from ? from : To));
+    }
+
+    private Task OnToChanged(DateTime? value)
+    {
+        var to = value?.Date ?? DateTime.Today;
+        return Changed.InvokeAsync((DateRangePresets.Custom, From > to ? to : From, to));
+    }
+
+    // Reads ?range=&from=&to= (from/to only for custom); anything unknown falls back to the default preset.
+    public static (string Range, DateTime From, DateTime To) FromQuery(string? range, string? from, string? to, string fallback)
+    {
+        if (range == DateRangePresets.Custom
+            && DateTime.TryParseExact(from, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var f)
+            && DateTime.TryParseExact(to, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var t))
+            return (range, f <= t ? f : t, f <= t ? t : f);
+        var key = DateRangePresets.Reports.Any(r => r.Key == range) && range != DateRangePresets.Custom ? range! : fallback;
+        var (rf, rt) = DateRangePresets.Resolve(key);
+        return (key, rf!.Value, rt!.Value);
+    }
+}

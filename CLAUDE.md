@@ -433,6 +433,21 @@ once; search, category, supplier choice, low-stock and "2+ suppliers" filters, s
 "Last bought" = supplier of the most recent delivery; "saving" = its price minus the cheapest. Permission
 `REPORT_SUPPLIER_PRICES`. Offline: read-only, works from the worker's saved copy once opened online.
 
+### Item history and sales reports (`ProductHistoryService`, `SalesReports`, `SalesReportsApiController`)
+
+- **Item page History tab** (`products/{id}?tab=history`, `ProductHistoryTab.razor`, `GET api/products/{id}/history`,
+  permission `PRODUCTS_INDEX`): sales (cancelled ones dimmed), refunds, adjustments, received deliveries, purchase
+  orders, hand-added batches and edits, newest first, filter by kind and dates, paged 50 at a time. Built from existing
+  rows, nothing new is stored. A refund's restock adjustment is folded into the refund; a delivery's batch into the
+  delivery. Edits come from `AuditLog` (Product rows), ignoring stock/version/timestamp-only changes (every sale
+  updates the product row); cost changes only for `PRODUCTS_INDEX_SHOW_COST`.
+- **Reports → Item sales history** (`/reports/item-sales?productId=&range=`) and **Top-selling items**
+  (`/reports/top-items`), both `REPORT_SALES` (CSV/Print need `REPORT_SALES_PRINT`). Counted by sale date in the
+  viewer's time zone (`from`/`to` + `utcOffsetMinutes`), cancelled (`Deleted`) sales left out, all branches; refunds
+  are taken off the sale they belong to, whenever made. Cost/profit only with `PRODUCTS_INDEX_SHOW_COST`.
+  Shared bits: `DateRangePresets`, `Layout/ReportDateRange`, `Layout/ReportTile`, `ReportCsv`, `.rep-*` in app.css.
+- Offline: read-only GETs, served from the worker's saved copy once opened online. Tests: `ItemHistoryAndSalesReportTests`.
+
 ### Concurrent updates (`IVersioned`, `ConcurrencyRetry`)
 
 `Product`, `MedicineBatch` and `Invoice` carry an int `Version` concurrency token that
