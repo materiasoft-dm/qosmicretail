@@ -26,10 +26,12 @@ namespace Mercurius.App.Core.Services
         private readonly AppDatabase _db;
         private readonly AppSession _session;
         private readonly AppOptions _options;
+        private readonly OfflineListQueries _lists;
 
         public SavedResponsesHandler(AppDatabase db, AppSession session, AppOptions options)
         {
             _db = db;
+            _lists = new OfflineListQueries(db);
             _session = session;
             _options = options;
         }
@@ -60,7 +62,9 @@ namespace Mercurius.App.Core.Services
             if (finished == network && network.Status == TaskStatus.RanToCompletion) return network.Result;
 
             cancellationToken.ThrowIfCancellationRequested();
-            var saved = await LoadAsync(userId, key);
+            // A list the app downloads in the background (invoices, customers, suppliers) is answered
+            // from those rows, so any search or page works offline; anything else from its saved copy.
+            var saved = await _lists.TryAnswerAsync(userId, request.RequestUri) ?? await LoadAsync(userId, key);
             if (saved != null)
             {
                 // Let a late answer still be saved for next time; nobody waits for it.

@@ -19,6 +19,7 @@ namespace Mercurius.App.Core
             services.AddSingleton(options);
             services.AddSingleton<AppDatabase>();
             services.AddSingleton<AppSession>();
+            services.AddSingleton<OfflineDataSync>();
             services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(new AppLoggerProvider(options));
 
             services.AddMercuriusClientServices();

@@ -1,9 +1,20 @@
-@* Connection and unsent-changes status in the top bar (SyncService). Hidden while everything is
+@* Connection and unsent-changes status in the top bar (SyncService, SyncActivity). Hidden while everything is
    online and sent; otherwise one chip that says what's going on and leads to the Outbox page. *@
 @implements IDisposable
 @inject Mercurius.Client.Services.SyncService Sync
 @inject NavigationManager Nav
 @inject Mercurius.Client.Services.IAppHost Host
+@inject Mercurius.Client.Services.SyncActivity Activity
+
+@* A small spinning icon while anything syncs in the background. It takes no clicks and moves
+   nothing around; hovering it says what is running. Hidden when the chip below already spins. *@
+@if (Activity.IsActive && !(Visible && S.Syncing))
+{
+    <span class="sync-activity" id="syncActivity" role="status" title="@string.Join(" · ", Activity.Running)"
+          aria-label="Syncing in the background">
+        <i class="bi bi-arrow-repeat sync-spin"></i>
+    </span>
+}
 
 @if (Visible)
 {
@@ -50,7 +61,11 @@
         ? "No connection. Changes are saved on this computer and sent automatically when it's back."
         : "Changes made on this computer that haven't reached the server yet.";
 
-    protected override void OnInitialized() => Sync.Changed += OnChanged;
+    protected override void OnInitialized()
+    {
+        Sync.Changed += OnChanged;
+        Activity.Changed += OnChanged;
+    }
 
     private void OnChanged() => InvokeAsync(StateHasChanged);
 
@@ -65,5 +80,9 @@
         Nav.NavigateTo("outbox");
     }
 
-    public void Dispose() => Sync.Changed -= OnChanged;
+    public void Dispose()
+    {
+        Sync.Changed -= OnChanged;
+        Activity.Changed -= OnChanged;
+    }
 }

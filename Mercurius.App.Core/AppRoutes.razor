@@ -5,6 +5,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.AspNetCore.Components.Routing
 @inject AppSession Session
+@inject OfflineDataSync OfflineData
 
 <Router AppAssembly="typeof(Mercurius.Client.Routes).Assembly"
         AdditionalAssemblies="new[] { typeof(AppRoutes).Assembly }"
@@ -34,5 +35,6 @@
         if (_refreshed) return;
         _refreshed = true;
         _ = Session.RefreshAsync();
+        OfflineData.Start();
     }
 }

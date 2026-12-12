@@ -53,13 +53,15 @@ namespace Mercurius.Client.Services
         private DateTime? _catalogPulledUtc;
 
         private readonly IAppHost _host;
+        private readonly SyncActivity _activity;
 
-        public SyncService(HttpClient http, OfflineStoreService store, IJSRuntime js, IAppHost host)
+        public SyncService(HttpClient http, OfflineStoreService store, IJSRuntime js, IAppHost host, SyncActivity activity)
         {
             _http = http;
             _store = store;
             _js = js;
             _host = host;
+            _activity = activity;
         }
 
         public SyncStatus Status { get; private set; } = new(true, true, 0, 0, 0, false, false, null, null);
@@ -195,6 +197,10 @@ namespace Mercurius.Client.Services
             {
                 Status = Status with { Syncing = true };
                 Raise();
+                // A plain connection check isn't shown as syncing (it runs every 30 s while offline).
+                using var busy = Status.Pending > 0
+                    ? _activity.Begin($"Sending {Status.Pending} change{(Status.Pending == 1 ? "" : "s")}")
+                    : null;
 
                 var reachedServer = false;
                 var stopped = false;
@@ -314,6 +320,7 @@ namespace Mercurius.Client.Services
         {
             try
             {
+                using var busy = _activity.Begin("Updating the till's product list");
                 using var request = NewRequest(HttpMethod.Get, "api/sales/offline-catalog");
                 using var timeout = new CancellationTokenSource(RequestTimeout);
                 using var response = await _http.SendAsync(request, timeout.Token);

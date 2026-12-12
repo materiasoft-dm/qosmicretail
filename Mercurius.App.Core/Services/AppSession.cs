@@ -207,7 +207,7 @@ namespace Mercurius.App.Core.Services
         }
 
         private Task ForgetSavedResponsesAsync(string userId) =>
-            _db.ExecuteAsync("DELETE FROM responses WHERE user_id = $user", ("$user", userId));
+            _db.ExecuteAsync("DELETE FROM responses WHERE user_id = $user; DELETE FROM records WHERE user_id = $user", ("$user", userId));
 
         // Same shape as the web's cookie identity: name and role claim types as Identity issues them.
         private static ClaimsPrincipal ToPrincipal(IEnumerable<ClaimDto> claims) =>

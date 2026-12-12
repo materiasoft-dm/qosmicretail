@@ -184,7 +184,16 @@ SQLite file, which no browser can clear. Same look as the web because it runs th
   pushing a change to `.github/app-build-request.txt` on master.
 - **`Mercurius.App.DevHost`**: the app's pages + services under Blazor Server, for testing on Linux
   (`dotnet run -- --Server=http://localhost:5094/ --Database=/tmp/app.db`). Same .NET HttpClient/SQLite paths.
-- Not done yet: downloads/printing inside the app, Android/iOS builds, update check, warming saved views.
+- **Offline data before it's needed** (`OfflineDataSync`, singleton, started by `AppRoutes`): after sign-in, at
+  start and every 5 min it downloads invoices (last 30 days), customers and suppliers into the `records` table,
+  plus the detail of each invoice from the last 7 days and each purchase order (re-fetched only when its list
+  row changed) and the profile/dashboard, through `SavedResponsesHandler`. Offline, `OfflineListQueries` answers
+  `api/invoice-list`, `api/customers`, `api/suppliers` (any search/page/sort/date range) from those rows,
+  mirroring the server endpoints' filters: keep them in step when those endpoints change.
+- **Sync spinner** (`SyncActivity`, singleton in Mercurius.UI): background work wraps itself in
+  `activity.Begin("what")`; `SyncIndicator` shows a small spinning icon while anything runs (web and app).
+  Connection pings aren't shown.
+- Not done yet: downloads/printing inside the app, iOS build, update check.
 
 ### iOS app (`Mercurius.iOS`, Capacitor; built on a GitHub Mac)
 

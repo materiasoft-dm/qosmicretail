@@ -10,7 +10,9 @@ namespace Mercurius.App.Core.Services
     ///   outbox    — changes made on this device the server hasn't confirmed yet, in order. Never
     ///               cleared by signing out: that would lose sales;
     ///   responses — the last answer the server gave to each read (GET), per user, so every page
-    ///               already opened keeps working offline (what the web's service worker does).
+    ///               already opened keeps working offline (what the web's service worker does);
+    ///   records   — list rows downloaded in the background (OfflineDataSync), per user and kind, so
+    ///               lists can be searched and paged offline (OfflineListQueries).
     /// Every call opens its own connection (pooled), in WAL mode, so the UI and the background sync
     /// can use it at the same time.
     /// </summary>
@@ -57,6 +59,9 @@ namespace Mercurius.App.Core.Services
                     CREATE TABLE IF NOT EXISTS responses (
                         user_id TEXT NOT NULL, url TEXT NOT NULL, saved_utc TEXT NOT NULL,
                         content_type TEXT, body BLOB NOT NULL, PRIMARY KEY (user_id, url));
+                    CREATE TABLE IF NOT EXISTS records (
+                        user_id TEXT NOT NULL, kind TEXT NOT NULL, id INTEGER NOT NULL,
+                        json TEXT NOT NULL, synced_utc TEXT NOT NULL, PRIMARY KEY (user_id, kind, id));
                     """);
                 _initialized = true;
             }

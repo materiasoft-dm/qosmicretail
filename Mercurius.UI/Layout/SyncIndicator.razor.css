@@ -41,6 +41,17 @@
     color: #b91c1c;
 }
 
+.sync-activity {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    color: var(--mud-palette-primary, #10b981);
+    font-size: 1.05rem;
+    cursor: default;
+}
+
 .sync-spin {
     display: inline-block;
     animation: sync-spin 0.9s linear infinite;

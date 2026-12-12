@@ -63,6 +63,7 @@ namespace Mercurius.Client
             services.AddScoped<ReportsApiClient>();
             services.AddScoped<OfflineStoreService>();
             services.AddScoped<SyncService>();
+            services.AddSingleton<SyncActivity>();
             services.AddScoped<PwaService>();
             return services;
         }
