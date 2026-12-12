@@ -1,0 +1,95 @@
+@* Opened by tapping a line on the Sell page's ticket: the item's details, its quantity (step or type it), the
+   price per item and for the whole quantity. Nothing changes on the ticket until Apply; Cancel leaves it as it was. *@
+<MudDialog>
+    <DialogContent>
+        <div id="ticketItemDialog">
+            <div class="tid-details mb-3">
+                @if (!string.IsNullOrWhiteSpace(Category))
+                {
+                    <div class="tid-row"><span class="tid-label">Category</span><span>@Category</span></div>
+                }
+                @if (!string.IsNullOrWhiteSpace(ProductCode))
+                {
+                    <div class="tid-row"><span class="tid-label">SKU</span><span>@ProductCode</span></div>
+                }
+                @if (!string.IsNullOrWhiteSpace(Barcode))
+                {
+                    <div class="tid-row"><span class="tid-label">Barcode</span><span>@Barcode</span></div>
+                }
+                <div class="tid-row">
+                    <span class="tid-label">In stock</span>
+                    <MudText Typo="Typo.body2" Color="@(Stock <= LowStockCount ? Color.Error : Color.Success)" id="ticketItemStock">@Stock.ToString("0.##")</MudText>
+                </div>
+            </div>
+
+            <div class="d-flex align-center gap-2 mx-auto" style="width:fit-content">
+                <MudIconButton Icon="@Icons.Material.Filled.Remove" Variant="Variant.Filled" aria-label="Decrease quantity" Disabled="@(_quantity <= 1)"
+                               OnClick="@(() => Step(-1))" />
+                <MudNumericField T="int" @bind-Value="_quantity" Min="1" Label="Quantity" Variant="Variant.Outlined" HideSpinButtons="true"
+                                 Immediate="true" AutoFocus="true" OnKeyDown="OnKeyDown" Style="width:120px"
+                                 UserAttributes="@(new Dictionary<string, object> { ["id"] = "quantityInput", ["inputmode"] = "numeric" })" />
+                <MudIconButton Icon="@Icons.Material.Filled.Add" Variant="Variant.Filled" aria-label="Increase quantity" OnClick="@(() => Step(1))" />
+            </div>
+
+            <div class="tid-prices mt-4">
+                <div class="tid-row"><span class="tid-label">Price per item</span><span id="ticketItemUnitPrice">@Money.Format(UnitPrice)</span></div>
+                <div class="tid-row tid-total">
+                    <span>@SafeQuantity × @Money.Format(UnitPrice)</span>
+                    <MudText Typo="Typo.h6" Color="Color.Primary" Class="fw-bold" id="ticketItemLineTotal">@Money.Format(UnitPrice * SafeQuantity)</MudText>
+                </div>
+                @if (SafeQuantity != Quantity)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" id="ticketItemWas">
+                        On the ticket now: @Quantity (@Money.Format(UnitPrice * Quantity))
+                    </MudText>
+                }
+            </div>
+
+            @if (SafeQuantity > Stock)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+                    Only @Stock.ToString("0.##") in stock. The sale will still go through and be flagged for review.
+                </MudAlert>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <BusyButton Color="Color.Error" StartIcon="@Icons.Material.Filled.Delete" OnClick="Remove">Remove</BusyButton>
+        <MudSpacer />
+        <BusyButton OnClick="Cancel">Cancel</BusyButton>
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Apply" id="ticketItemApply">Apply</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter] public int Quantity { get; set; } = 1;
+    [Parameter] public decimal UnitPrice { get; set; }
+    [Parameter] public string? Category { get; set; }
+    [Parameter] public string? ProductCode { get; set; }
+    [Parameter] public string? Barcode { get; set; }
+    [Parameter] public decimal Stock { get; set; }
+    [Parameter] public decimal LowStockCount { get; set; }
+
+    private int _quantity;
+
+    // An emptied or zero field counts as 1 (Remove takes the line off).
+    private int SafeQuantity => Math.Max(1, _quantity);
+
+    protected override void OnInitialized() => _quantity = Math.Max(1, Quantity);
+
+    private void Step(int delta) => _quantity = Math.Max(1, SafeQuantity + delta);
+
+    private void OnKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key is "Enter" or "NumpadEnter") Apply();
+    }
+
+    // The dialog's result is the new quantity; 0 removes the line.
+    private void Apply() => MudDialog.Close(DialogResult.Ok(SafeQuantity));
+
+    private void Remove() => MudDialog.Close(DialogResult.Ok(0));
+
+    private void Cancel() => MudDialog.Cancel();
+}

@@ -586,6 +586,9 @@ pages; add a rule there if you rename a route.
   save, or a change waiting on the offline timeout, never looks like a dead button, and a double click can't
   send it twice). A page that already tracks `_busy`/`_saving` passes `Busy="_busy"`. Link buttons (`Href`)
   stay `MudButton`. Don't add new `MudButton`s with `OnClick`.
+- **Sell ticket lines** open `TicketItemDialog` when tapped (the -/+/remove buttons on the line don't): SKU,
+  barcode, category, stock, the count (-/+ or typed), price per item and line total. Changes only land on Apply;
+  Remove takes the line off. Client-only, so it works offline.
 - **Refund dialog** (`RefundDialog.razor`): a user with the `CONFIG_REFUND_REASONS` permission can add a reason
   from the dialog ("New reason", or straight away when there are none); others see a note to ask an
   administrator. Adding a reason needs the server's id, so it is online-only (the dialog says so offline); the

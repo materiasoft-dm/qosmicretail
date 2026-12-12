@@ -4,3 +4,17 @@
     flex: 0 0 auto;
     margin: 0;
 }
+
+/* A ticket line opens the item when tapped. min-width:0 lets a long name truncate instead of
+   pushing the line total (and the panel's Total) out of the ticket's box. */
+.ticket-line {
+    cursor: pointer;
+}
+
+.ticket-line:hover {
+    background: var(--mud-palette-action-default-hover);
+}
+
+.ticket-line-main {
+    min-width: 0;
+}

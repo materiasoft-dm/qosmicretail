@@ -128,17 +128,19 @@
                 <div style="max-height:45vh; overflow-y:auto;">
                     @foreach (var line in _cart)
                     {
-                        <div class="d-flex justify-content-between align-items-center py-2 border-bottom">
-                            <div class="flex-grow-1 me-2">
-                                <MudText Class="fw-bold text-truncate">@line.Name</MudText>
-                                <div class="d-flex align-items-center gap-2 mt-1">
+                        @* Tapping the line (anywhere but its buttons) opens the item: details, quantity, price per item and total. *@
+                        <div class="ticket-line d-flex justify-content-between align-items-center py-2 border-bottom" role="button" tabindex="0"
+                             aria-label="@($"Open {line.Name}")" @onclick="@(() => OpenTicketItemAsync(line))" @onkeydown="@(e => OnTicketLineKeyDown(e, line))">
+                            <div class="ticket-line-main flex-grow-1 me-2">
+                                <MudText Class="fw-bold text-truncate ticket-line-name">@line.Name</MudText>
+                                <div class="d-flex align-items-center gap-2 mt-1 flex-wrap" @onclick:stopPropagation="true">
                                     <MudIconButton Icon="@Icons.Material.Filled.Remove" Size="Size.Small" Variant="Variant.Filled" aria-label="Decrease quantity" OnClick="@(() => Decrement(line.ProductId))" />
-                                    <BusyButton Size="Size.Small" Variant="Variant.Outlined" Style="min-width:48px;" aria-label="Edit quantity" OnClick="@(() => EditQuantityAsync(line))">@line.Quantity</BusyButton>
+                                    <BusyButton Size="Size.Small" Variant="Variant.Outlined" Style="min-width:48px;" aria-label="Edit quantity" OnClick="@(() => OpenTicketItemAsync(line))">@line.Quantity</BusyButton>
                                     <MudIconButton Icon="@Icons.Material.Filled.Add" Size="Size.Small" Variant="Variant.Filled" aria-label="Increase quantity" OnClick="@(() => Increment(line.ProductId))" />
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ms-2">@Money.Format(line.Price) ea</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">@Money.Format(line.Price) ea</MudText>
                                 </div>
                             </div>
-                            <div class="text-end">
+                            <div class="text-end flex-shrink-0" @onclick:stopPropagation="true">
                                 <MudText Class="fw-bold">@Money.Format(line.Price * line.Quantity)</MudText>
                                 <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Error" aria-label="Remove line" OnClick="@(() => RemoveLine(line.ProductId))" />
                             </div>
@@ -172,7 +174,7 @@
     private bool _isGridView = true;
     private CancellationTokenSource? _debounce;
 
-    private class CartLine { public int ProductId; public string Name = ""; public decimal Price; public int Quantity; public decimal Stock; public decimal LowStockCount; }
+    private class CartLine { public int ProductId; public string Name = ""; public decimal Price; public int Quantity; public decimal Stock; public decimal LowStockCount; public string? Category; public string? ProductCode; public string? Barcode; }
     private List<CartLine> _cart = new();
     private CustomerOptionDto? _customer;
     private string _notes = string.Empty;
@@ -325,7 +327,7 @@
     {
         var existing = _cart.FirstOrDefault(l => l.ProductId == p.Id);
         if (existing != null) existing.Quantity++;
-        else _cart.Add(new CartLine { ProductId = p.Id, Name = p.Name, Price = p.SalePrice ?? 0, Quantity = 1, Stock = p.Stock, LowStockCount = p.LowStockCount });
+        else _cart.Add(new CartLine { ProductId = p.Id, Name = p.Name, Price = p.SalePrice ?? 0, Quantity = 1, Stock = p.Stock, LowStockCount = p.LowStockCount, Category = p.Category, ProductCode = p.ProductCode, Barcode = p.Barcode });
     }
 
     private void Increment(int productId) { var l = _cart.First(x => x.ProductId == productId); l.Quantity++; }
@@ -338,16 +340,25 @@
     private void RemoveLine(int productId) => _cart.RemoveAll(l => l.ProductId == productId);
     private void ClearCart() => _cart.Clear();
 
-    private async Task EditQuantityAsync(CartLine line)
+    private async Task OnTicketLineKeyDown(KeyboardEventArgs e, CartLine line)
     {
-        var parameters = new DialogParameters<QuantityDialog>
+        if (e.Key is "Enter" or " ") await OpenTicketItemAsync(line);
+    }
+
+    private async Task OpenTicketItemAsync(CartLine line)
+    {
+        var parameters = new DialogParameters<TicketItemDialog>
         {
-            { d => d.ProductName, line.Name },
             { d => d.Quantity, line.Quantity },
-            { d => d.Stock, line.Stock }
+            { d => d.UnitPrice, line.Price },
+            { d => d.Category, line.Category },
+            { d => d.ProductCode, line.ProductCode },
+            { d => d.Barcode, line.Barcode },
+            { d => d.Stock, line.Stock },
+            { d => d.LowStockCount, line.LowStockCount }
         };
-        var dialog = await DialogService.ShowAsync<QuantityDialog>("Quantity", parameters,
-            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        var dialog = await DialogService.ShowAsync<TicketItemDialog>(line.Name, parameters,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
         if (await dialog.Result is { Canceled: false, Data: int quantity })
         {
             if (quantity <= 0) RemoveLine(line.ProductId);
