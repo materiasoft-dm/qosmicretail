@@ -70,6 +70,18 @@ public class InvoiceListTests : BlazorTestBase
         Assert.True(await TotalAsync(today, today) >= 1);
         Assert.True(await TotalAsync(yesterday, today) >= 1);
         Assert.Equal(0, await TotalAsync(yesterday, yesterday));
+
+        // Phones: each invoice is a card (table cells hidden); the sort select reorders; tapping opens the invoice.
+        await Page.SetViewportSizeAsync(390, 844);
+        var card = Page.Locator("[data-testid=invoice-card]").First;
+        await Assertions.Expect(card).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(card).ToContainTextAsync("Completed");
+        await Assertions.Expect(Page.Locator(".inv-col").First).ToBeHiddenAsync();
+        await Page.Locator(".inv-sort-wrap .inv-sort").ClickAsync();
+        await Page.Locator(".mud-popover-open .mud-list-item").Filter(new LocatorFilterOptions { HasTextString = "Highest amount" }).First.ClickAsync();
+        await Assertions.Expect(card).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await card.ClickAsync();
+        await Page.WaitForURLAsync(new System.Text.RegularExpressions.Regex(@"/invoices/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
         await AssertNoBlazorErrorAsync();
     }
 }

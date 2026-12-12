@@ -5,51 +5,63 @@
 
 <PageTitle>Invoices</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <MudText Typo="Typo.h4">Invoices</MudText>
+<div class="inv-head">
+    <MudText Typo="Typo.h4" Class="inv-title">Invoices</MudText>
     @if (_canSell)
     {
         <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PointOfSale" Href="sell">New sale</MudButton>
     }
 </div>
 
+@* Search, plus (phones only) a sort control: the table's own column headers are hidden there. Pinned while scrolling on phones. *@
+<div class="inv-toolbar">
+    <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Placeholder="Invoice # or customer" Variant="Variant.Outlined"
+                  Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                  Margin="Margin.Dense" Class="inv-search" aria-label="Search by invoice # or customer..." />
+    <div class="inv-sort-wrap">
+        <MudSelect T="string" Value="_mobileSort" ValueChanged="OnMobileSortChanged" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   Dense="true" Class="inv-sort" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" aria-label="Sort">
+            @foreach (var option in SortOptions)
+            {
+                <MudSelectItem Value="@option.Key">@option.Label</MudSelectItem>
+            }
+        </MudSelect>
+    </div>
+</div>
 @* The list shows one date range at a time (both days inclusive, this device's calendar), today by default. *@
-<div class="d-flex flex-wrap align-center gap-4 mb-4">
-    <div style="width:320px;">
-        <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Label="Search by invoice # or customer..." Variant="Variant.Outlined"
-                      Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
-    </div>
-    <div style="width:170px;">
-        <MudDatePicker Date="_from" DateChanged="OnFromChanged" Label="From" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" MaxDate="_to" />
-    </div>
-    <div style="width:170px;">
-        <MudDatePicker Date="_to" DateChanged="OnToChanged" Label="To" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" MinDate="_from" />
-    </div>
+<div class="inv-dates">
+    <MudDatePicker Date="_from" DateChanged="OnFromChanged" Label="From" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   MaxDate="_to" Class="inv-date" />
+    <MudDatePicker Date="_to" DateChanged="OnToChanged" Label="To" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   MinDate="_from" Class="inv-date" />
     @if (!IsToday)
     {
-        <BusyButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Today" OnClick="ShowTodayAsync">Today</BusyButton>
+        <BusyButton Variant="Variant.Text" StartIcon="@Icons.Material.Filled.Today" OnClick="ShowTodayAsync" Class="inv-today">Today</BusyButton>
     }
 </div>
 
-<MudPaper Class="pa-2" Elevation="2">
+<div class="inv-wrap">
+<MudPaper Class="pa-2 inv-paper" Elevation="2">
     <MudTable T="InvoiceListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
+              Breakpoint="Breakpoint.Xs" Class="inv-table"
               OnRowClick="@((TableRowClickEventArgs<InvoiceListItemDto> e) => GoToInvoice(e.Item?.Id ?? 0))" RowStyle="cursor:pointer;">
         <HeaderContent>
-            <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="number">Invoice #</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="date" InitialDirection="SortDirection.Descending">Date</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="due">Due date</MudTableSortLabel></MudTh>
+            <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="number" SortDirectionChanged="OnHeaderSort">Invoice #</MudTableSortLabel></MudTh>
+            <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="date" InitialDirection="SortDirection.Descending" SortDirectionChanged="OnHeaderSort">Date</MudTableSortLabel></MudTh>
+            <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="due" SortDirectionChanged="OnHeaderSort">Due date</MudTableSortLabel></MudTh>
             <MudTh>Customer</MudTh>
-            <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="status">Status</MudTableSortLabel></MudTh>
-            <MudTh Style="text-align:right;"><MudTableSortLabel T="InvoiceListItemDto" SortLabel="paid">Paid amount</MudTableSortLabel></MudTh>
+            <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="status" SortDirectionChanged="OnHeaderSort">Status</MudTableSortLabel></MudTh>
+            <MudTh Style="text-align:right;"><MudTableSortLabel T="InvoiceListItemDto" SortLabel="paid" SortDirectionChanged="OnHeaderSort">Paid amount</MudTableSortLabel></MudTh>
             <MudTh></MudTh>
+            <MudTh Class="inv-card-cell"></MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Invoice #">@context.InvoiceNumber</MudTd>
-            <MudTd DataLabel="Date">@LocalTime.FormatDateTime(context.InvoiceDate)</MudTd>
+            <MudTd DataLabel="Invoice #" Class="inv-col">@context.InvoiceNumber</MudTd>
+            <MudTd DataLabel="Date" Class="inv-col">@LocalTime.FormatDateTime(context.InvoiceDate)</MudTd>
             @* Sales without a due date store DateTime.MinValue rather than null. *@
-            <MudTd DataLabel="Due date">@(context.InvoiceDueDate is { Year: > 1 } due ? LocalTime.FormatDate(due) : "—")</MudTd>
-            <MudTd DataLabel="Customer">@(string.IsNullOrEmpty(context.CustomerName) ? "(no customer)" : context.CustomerName)</MudTd>
-            <MudTd DataLabel="Status">
+            <MudTd DataLabel="Due date" Class="inv-col">@(HasDueDate(context) ? LocalTime.FormatDate(context.InvoiceDueDate!.Value) : "—")</MudTd>
+            <MudTd DataLabel="Customer" Class="inv-col">@CustomerLabel(context)</MudTd>
+            <MudTd DataLabel="Status" Class="inv-col">
                 <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.StatusId)">@context.StatusName</MudChip>
                 @if (context.HasRefund)
                 {
@@ -58,9 +70,36 @@
                     </MudTooltip>
                 }
             </MudTd>
-            <MudTd DataLabel="Paid amount" Style="text-align:right;">@(context.PaidAmount.HasValue ? Money.Format(context.PaidAmount.Value) : "-")</MudTd>
-            <MudTd @onclick:stopPropagation="true">
+            <MudTd DataLabel="Paid amount" Class="inv-col" Style="text-align:right;">@(context.PaidAmount.HasValue ? Money.Format(context.PaidAmount.Value) : "-")</MudTd>
+            <MudTd Class="inv-col" @onclick:stopPropagation="true">
                 <MudButton Size="Size.Small" Href="@($"invoices/{context.Id}")">View</MudButton>
+            </MudTd>
+            @* Phones: the whole invoice as one card (the cells above are hidden there). Tap opens it. *@
+            <MudTd Class="inv-card-cell">
+                <div class="inv-card" data-testid="invoice-card">
+                    <div class="inv-card-main">
+                        <div class="inv-card-name">@context.InvoiceNumber</div>
+                        <div class="inv-card-meta">
+                            <span>@CustomerLabel(context)</span>
+                            <span class="inv-dot">·</span>
+                            <span>@ShortDate(context.InvoiceDate)</span>
+                        </div>
+                        <div class="inv-card-chips">
+                            <span class="inv-status inv-status-@StatusClass(context.StatusId)">@context.StatusName</span>
+                            @if (context.HasRefund)
+                            {
+                                <span class="inv-status inv-status-refund">
+                                    <MudIcon Icon="@Icons.Material.Filled.Replay" Size="Size.Small" /> Refund
+                                </span>
+                            }
+                            @if (HasDueDate(context))
+                            {
+                                <span class="inv-card-due">Due @LocalTime.FormatDate(context.InvoiceDueDate!.Value)</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="inv-card-amount">@(context.PaidAmount.HasValue ? Money.Format(context.PaidAmount.Value) : "-")</div>
+                </div>
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
@@ -71,6 +110,7 @@
         </PagerContent>
     </MudTable>
 </MudPaper>
+</div>
 
 @code {
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
@@ -122,12 +162,67 @@
         if (_table != null) await _table.ReloadServerData();
     }
 
+    // Phones sort with a select instead of the (hidden) column headers. It wins until a header is clicked.
+    private static readonly (string Key, string Label, string SortBy, bool Desc)[] SortOptions =
+    {
+        ("newest", "Newest first", "date", true),
+        ("oldest", "Oldest first", "date", false),
+        ("highest", "Highest amount", "paid", true),
+        ("lowest", "Lowest amount", "paid", false),
+        ("status", "By status", "status", false),
+    };
+    private string _mobileSort = "newest";
+    private bool _useMobileSort;
+
     private async Task<TableData<InvoiceListItemDto>> LoadPageAsync(TableState state, CancellationToken token)
     {
+        var sortBy = state.SortLabel;
         var desc = state.SortDirection != SortDirection.Ascending;
-        var result = await Api.GetAsync(_search, state.Page + 1, state.PageSize, state.SortLabel, desc, _from, _to, token);
+        if (_useMobileSort)
+        {
+            var option = SortOptions.First(o => o.Key == _mobileSort);
+            (sortBy, desc) = (option.SortBy, option.Desc);
+        }
+        var result = await Api.GetAsync(_search, state.Page + 1, state.PageSize, sortBy, desc, _from, _to, token);
         return new TableData<InvoiceListItemDto> { Items = result.Items, TotalItems = result.Total };
     }
+
+    private async Task OnMobileSortChanged(string value)
+    {
+        _mobileSort = value;
+        _useMobileSort = true;
+        await ReloadAsync();
+    }
+
+    private void OnHeaderSort(SortDirection _) => _useMobileSort = false;
+
+    private static bool HasDueDate(InvoiceListItemDto i) => i.InvoiceDueDate is { Year: > 1 };
+
+    private static string CustomerLabel(InvoiceListItemDto i) =>
+        string.IsNullOrEmpty(i.CustomerName) ? "(no customer)" : i.CustomerName;
+
+    // "Today 19:47", "Yesterday 08:10", "9 Dec 14:02", "9 Dec 2025 14:02".
+    private static string ShortDate(DateTime utc)
+    {
+        var local = LocalTime.FromUtc(utc);
+        var today = DateTime.Now.Date;
+        var day = local.Date == today ? "Today"
+            : local.Date == today.AddDays(-1) ? "Yesterday"
+            : local.Year == today.Year ? local.ToString("d MMM")
+            : local.ToString("d MMM yyyy");
+        return $"{day} {local:HH:mm}";
+    }
+
+    // The card's status pill, coloured like the table's chips.
+    private static string StatusClass(int statusId) => statusId switch
+    {
+        2 or 3 => "ok",
+        4 => "refunded",
+        5 => "cancelled",
+        6 => "unpaid",
+        7 => "partial",
+        _ => "other"
+    };
 
     private void GoToInvoice(int id)
     {

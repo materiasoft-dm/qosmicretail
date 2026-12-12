@@ -118,6 +118,20 @@ public class BlazorProductsTests : BlazorTestBase
         await Assertions.Expect(Page.GetByLabel("Search name, SKU, barcode or category")).ToHaveValueAsync($"srch-{stamp}");
         await Assertions.Expect(rows).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(rows.First).ToContainTextAsync(name);
+
+        // Phones: the same result as one card (table cells hidden), sorted with the select, tap opens the product.
+        await Page.SetViewportSizeAsync(390, 844);
+        var card = Page.Locator("[data-testid=product-card]");
+        await Assertions.Expect(card).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(card.First).ToBeVisibleAsync();
+        await Assertions.Expect(card.First).ToContainTextAsync(name);
+        await Assertions.Expect(card.First).ToContainTextAsync("Baby Care");
+        await Assertions.Expect(Page.Locator(".prod-col").First).ToBeHiddenAsync();
+        await Page.Locator(".prod-sort-wrap .prod-sort").ClickAsync();
+        await Page.Locator(".mud-popover-open .mud-list-item").Filter(new LocatorFilterOptions { HasTextString = "Lowest stock" }).First.ClickAsync();
+        await Assertions.Expect(card).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+        await card.First.ClickAsync();
+        await Page.WaitForURLAsync(new Regex(@"/products/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
         await AssertNoBlazorErrorAsync();
     }
 

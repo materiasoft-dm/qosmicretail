@@ -7,12 +7,12 @@
 
 <PageTitle>Products</PageTitle>
 
-<div class="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
-    <MudText Typo="Typo.h4">Products</MudText>
+<div class="prod-head">
+    <MudText Typo="Typo.h4" Class="prod-title">Products</MudText>
     @if (_user.Can(ModuleRegistry.Pages.PRODUCTS_CREATE))
     {
-        <div class="d-flex gap-2">
-            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.UploadFile" Href="products/import">
+        <div class="prod-actions">
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.UploadFile" Href="products/import" Class="prod-import">
                 Import CSV
             </MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Href="products/new">
@@ -22,23 +22,33 @@
     }
 </div>
 
-@* Search sits at the top of the list and wraps to full width on a phone. What's typed is kept in the
-   address (?q=&category=) so going into a product and back returns to the same results. *@
-<MudGrid Spacing="3" Class="mb-4" id="productFilters">
-    <MudItem xs="12" sm="7" md="5">
-        <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Label="Search name, SKU, barcode or category" Variant="Variant.Outlined"
-                      Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
-                      InputMode="InputMode.search" InputId="productSearch" />
-    </MudItem>
-    <MudItem xs="12" sm="5" md="3">
-        <MudSelect T="int?" Value="_categoryId" ValueChanged="OnCategoryChanged" Label="Category" Variant="Variant.Outlined" Clearable="true">
-            @foreach (var c in _categories)
+@* Search, plus (phones only) a sort control: the table's own column headers are hidden there. Pinned while
+   scrolling on phones. What's typed is kept in the address (?q=&category=) so going into a product and back
+   returns to the same results. *@
+<div class="prod-toolbar" id="productFilters">
+    <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Placeholder="Name, SKU, barcode or category" Variant="Variant.Outlined"
+                  Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
+                  Margin="Margin.Dense" Class="prod-search" aria-label="Search name, SKU, barcode or category"
+                  InputMode="InputMode.search" InputId="productSearch" />
+    <div class="prod-sort-wrap">
+        <MudSelect T="string" Value="_mobileSort" ValueChanged="OnMobileSortChanged" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   Dense="true" Class="prod-sort" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" aria-label="Sort">
+            @foreach (var option in SortOptions)
             {
-                <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Name</MudSelectItem>
+                <MudSelectItem Value="@option.Key">@option.Label</MudSelectItem>
             }
         </MudSelect>
-    </MudItem>
-</MudGrid>
+    </div>
+</div>
+<div class="prod-category">
+    <MudSelect T="int?" Value="_categoryId" ValueChanged="OnCategoryChanged" Label="Category" Variant="Variant.Outlined" Margin="Margin.Dense"
+               Clearable="true" Class="prod-category-select">
+        @foreach (var c in _categories)
+        {
+            <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Name</MudSelectItem>
+        }
+    </MudSelect>
+</div>
 
 @if (_usingOfflineCatalog)
 {
@@ -47,40 +57,43 @@
     </MudAlert>
 }
 
-<MudPaper Class="pa-2" Elevation="2">
+<div class="prod-wrap">
+<MudPaper Class="pa-2 prod-paper" Elevation="2">
     <MudTable T="ProductListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
+              Breakpoint="Breakpoint.Xs" Class="prod-table"
               OnRowClick="@((TableRowClickEventArgs<ProductListItemDto> e) => Nav.NavigateTo($"products/{e.Item?.Id}"))" RowStyle="cursor:pointer;">
         <HeaderContent>
-            <MudTh><MudTableSortLabel T="ProductListItemDto" SortLabel="code">SKU</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel T="ProductListItemDto" SortLabel="name" InitialDirection="SortDirection.Ascending">Name</MudTableSortLabel></MudTh>
+            <MudTh><MudTableSortLabel T="ProductListItemDto" SortLabel="code" SortDirectionChanged="OnHeaderSort">SKU</MudTableSortLabel></MudTh>
+            <MudTh><MudTableSortLabel T="ProductListItemDto" SortLabel="name" InitialDirection="SortDirection.Ascending" SortDirectionChanged="OnHeaderSort">Name</MudTableSortLabel></MudTh>
             <MudTh>Category</MudTh>
-            <MudTh Style="text-align:right;"><MudTableSortLabel T="ProductListItemDto" SortLabel="cost">Cost price</MudTableSortLabel></MudTh>
-            <MudTh Style="text-align:right;"><MudTableSortLabel T="ProductListItemDto" SortLabel="price">Sale price</MudTableSortLabel></MudTh>
-            <MudTh Style="text-align:right;"><MudTableSortLabel T="ProductListItemDto" SortLabel="stock">Stock</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel T="ProductListItemDto" SortLabel="status">Status</MudTableSortLabel></MudTh>
+            <MudTh Style="text-align:right;"><MudTableSortLabel T="ProductListItemDto" SortLabel="cost" SortDirectionChanged="OnHeaderSort">Cost price</MudTableSortLabel></MudTh>
+            <MudTh Style="text-align:right;"><MudTableSortLabel T="ProductListItemDto" SortLabel="price" SortDirectionChanged="OnHeaderSort">Sale price</MudTableSortLabel></MudTh>
+            <MudTh Style="text-align:right;"><MudTableSortLabel T="ProductListItemDto" SortLabel="stock" SortDirectionChanged="OnHeaderSort">Stock</MudTableSortLabel></MudTh>
+            <MudTh><MudTableSortLabel T="ProductListItemDto" SortLabel="status" SortDirectionChanged="OnHeaderSort">Status</MudTableSortLabel></MudTh>
             <MudTh Style="text-align:right;">Actions</MudTh>
+            <MudTh Class="prod-card-cell"></MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="SKU">@context.ProductCode</MudTd>
-            <MudTd DataLabel="Name">
+            <MudTd DataLabel="SKU" Class="prod-col">@context.ProductCode</MudTd>
+            <MudTd DataLabel="Name" Class="prod-col">
                 <div>@context.Name</div>
                 @if (!string.IsNullOrEmpty(context.Barcode))
                 {
                     <MudText Typo="Typo.caption" Class="mud-text-secondary">Barcode @context.Barcode</MudText>
                 }
             </MudTd>
-            <MudTd DataLabel="Category">@context.Category</MudTd>
-            <MudTd DataLabel="Cost price" Style="text-align:right;">@(context.CostPrice.HasValue ? Money.Format(context.CostPrice.Value) : "-")</MudTd>
-            <MudTd DataLabel="Sale price" Style="text-align:right;">@(context.SalePrice.HasValue ? Money.Format(context.SalePrice.Value) : "-")</MudTd>
-            <MudTd DataLabel="Stock" Style="text-align:right;">
-                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@(context.Stock <= context.LowStockCount ? Color.Error : Color.Success)">
+            <MudTd DataLabel="Category" Class="prod-col">@context.Category</MudTd>
+            <MudTd DataLabel="Cost price" Class="prod-col" Style="text-align:right;">@(context.CostPrice.HasValue ? Money.Format(context.CostPrice.Value) : "-")</MudTd>
+            <MudTd DataLabel="Sale price" Class="prod-col" Style="text-align:right;">@(context.SalePrice.HasValue ? Money.Format(context.SalePrice.Value) : "-")</MudTd>
+            <MudTd DataLabel="Stock" Class="prod-col" Style="text-align:right;">
+                <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@(IsLow(context) ? Color.Error : Color.Success)">
                     @context.Stock.ToString("0.##")
                 </MudChip>
             </MudTd>
-            <MudTd DataLabel="Status">
+            <MudTd DataLabel="Status" Class="prod-col">
                 <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">@(context.IsActive ? "Active" : "Inactive")</MudChip>
             </MudTd>
-            <MudTd Style="text-align:right; white-space:nowrap;">
+            <MudTd Class="prod-col" Style="text-align:right; white-space:nowrap;">
                 @* Stops the row's own click (open details) from also firing under these links. *@
                 <div class="d-inline-flex" @onclick:stopPropagation="true">
                     <MudIconButton Icon="@Icons.Material.Filled.Inventory2" Size="Size.Small" Href="@($"medicine-batches/{context.Id}")" aria-label="Batches" />
@@ -89,6 +102,42 @@
                     {
                         <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Href="@($"products/{context.Id}/edit")" aria-label="Edit" />
                     }
+                </div>
+            </MudTd>
+            @* Phones: the whole product as one card (the cells above are hidden there). Tap opens it. *@
+            <MudTd Class="prod-card-cell">
+                <div class="prod-card @(context.IsActive ? "" : "prod-card-inactive")" data-testid="product-card">
+                    <div class="prod-card-main">
+                        <div class="prod-card-name">@context.Name</div>
+                        <div class="prod-card-meta">
+                            @if (!string.IsNullOrEmpty(context.ProductCode))
+                            {
+                                <span>@context.ProductCode</span>
+                            }
+                            @if (!string.IsNullOrEmpty(context.Category))
+                            {
+                                @if (!string.IsNullOrEmpty(context.ProductCode))
+                                {
+                                    <span class="prod-dot">·</span>
+                                }
+                                <span>@context.Category</span>
+                            }
+                        </div>
+                        <div class="prod-card-chips">
+                            <span class="prod-stock @(IsLow(context) ? "prod-stock-low" : "prod-stock-ok")">
+                                @context.Stock.ToString("0.##") in stock
+                            </span>
+                            @if (!context.IsActive)
+                            {
+                                <span class="prod-inactive">Inactive</span>
+                            }
+                            @if (context.CostPrice.HasValue)
+                            {
+                                <span class="prod-card-cost">Cost @Money.Format(context.CostPrice.Value)</span>
+                            }
+                        </div>
+                    </div>
+                    <div class="prod-card-price">@(context.SalePrice.HasValue ? Money.Format(context.SalePrice.Value) : "-")</div>
                 </div>
             </MudTd>
         </RowTemplate>
@@ -103,6 +152,7 @@
         </PagerContent>
     </MudTable>
 </MudPaper>
+</div>
 
 @code {
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
@@ -135,6 +185,37 @@
         }
     }
 
+    // Phones sort with a select instead of the (hidden) column headers. It wins until a header is clicked.
+    private static readonly (string Key, string Label, string SortBy, bool Desc)[] SortOptions =
+    {
+        ("name", "Name A–Z", "name", false),
+        ("name-desc", "Name Z–A", "name", true),
+        ("stock-low", "Lowest stock", "stock", false),
+        ("stock-high", "Most stock", "stock", true),
+        ("price-high", "Highest price", "price", true),
+        ("price-low", "Lowest price", "price", false),
+    };
+    private string _mobileSort = "name";
+    private bool _useMobileSort;
+
+    private (string? SortBy, bool Desc) EffectiveSort(TableState state)
+    {
+        if (!_useMobileSort) return (state.SortLabel, state.SortDirection == SortDirection.Descending);
+        var option = SortOptions.First(o => o.Key == _mobileSort);
+        return (option.SortBy, option.Desc);
+    }
+
+    private async Task OnMobileSortChanged(string value)
+    {
+        _mobileSort = value;
+        _useMobileSort = true;
+        if (_table != null) await _table.ReloadServerData();
+    }
+
+    private void OnHeaderSort(SortDirection _) => _useMobileSort = false;
+
+    private static bool IsLow(ProductListItemDto p) => p.Stock <= p.LowStockCount;
+
     private async Task<TableData<ProductListItemDto>> LoadPageAsync(TableState state, CancellationToken token)
     {
         var filterKey = $"{_search.Trim()}|{_categoryId}";
@@ -143,8 +224,8 @@
         try
         {
             if (!Sync.Status.BrowserOnline) throw new HttpRequestException("offline");
-            var result = await Api.GetAsync(_search, page + 1, state.PageSize, _categoryId,
-                state.SortLabel, state.SortDirection == SortDirection.Descending, token);
+            var (sortBy, desc) = EffectiveSort(state);
+            var result = await Api.GetAsync(_search, page + 1, state.PageSize, _categoryId, sortBy, desc, token);
             _usingOfflineCatalog = false;
             if (page != state.Page) _ = InvokeAsync(() => _table?.NavigateTo(page));
             return new TableData<ProductListItemDto> { Items = result.Items, TotalItems = result.Total };
@@ -169,8 +250,8 @@
                 || (p.Barcode != null && p.Barcode.Contains(s, StringComparison.OrdinalIgnoreCase))
                 || (p.Category != null && p.Category.Contains(s, StringComparison.OrdinalIgnoreCase)));
         }
-        var desc = state.SortDirection == SortDirection.Descending;
-        filtered = (state.SortLabel ?? string.Empty) switch
+        var (sortBy, desc) = EffectiveSort(state);
+        filtered = (sortBy ?? string.Empty) switch
         {
             "code" => desc ? filtered.OrderByDescending(p => p.ProductCode) : filtered.OrderBy(p => p.ProductCode),
             "price" => desc ? filtered.OrderByDescending(p => p.SalePrice) : filtered.OrderBy(p => p.SalePrice),
