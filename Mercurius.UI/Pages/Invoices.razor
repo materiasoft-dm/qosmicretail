@@ -15,7 +15,7 @@
 
 @* Search, plus (phones only) a sort control: the table's own column headers are hidden there. Pinned while scrolling on phones. *@
 <div class="inv-toolbar">
-    <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Placeholder="Invoice # or customer" Variant="Variant.Outlined"
+    <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Placeholder="Invoice #, customer or item" Variant="Variant.Outlined"
                   Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
                   Margin="Margin.Dense" Class="inv-search" aria-label="Search by invoice # or customer..." />
     <div class="inv-sort-wrap">
@@ -50,6 +50,7 @@
             <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="date" InitialDirection="SortDirection.Descending" SortDirectionChanged="OnHeaderSort">Date</MudTableSortLabel></MudTh>
             <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="due" SortDirectionChanged="OnHeaderSort">Due date</MudTableSortLabel></MudTh>
             <MudTh>Customer</MudTh>
+            <MudTh>Items</MudTh>
             <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="status" SortDirectionChanged="OnHeaderSort">Status</MudTableSortLabel></MudTh>
             <MudTh Style="text-align:right;"><MudTableSortLabel T="InvoiceListItemDto" SortLabel="paid" SortDirectionChanged="OnHeaderSort">Paid amount</MudTableSortLabel></MudTh>
             <MudTh></MudTh>
@@ -61,6 +62,9 @@
             @* Sales without a due date store DateTime.MinValue rather than null. *@
             <MudTd DataLabel="Due date" Class="inv-col">@(HasDueDate(context) ? LocalTime.FormatDate(context.InvoiceDueDate!.Value) : "—")</MudTd>
             <MudTd DataLabel="Customer" Class="inv-col">@CustomerLabel(context)</MudTd>
+            <MudTd DataLabel="Items" Class="inv-col inv-items-col">
+                <div class="inv-items" title="@ItemsSummary(context)" data-testid="invoice-items">@ItemsSummary(context)</div>
+            </MudTd>
             <MudTd DataLabel="Status" Class="inv-col">
                 <MudChip T="string" Size="Size.Small" Color="@StatusColor(context.StatusId)">@context.StatusName</MudChip>
                 @if (context.HasRefund)
@@ -84,6 +88,10 @@
                             <span class="inv-dot">·</span>
                             <span>@ShortDate(context.InvoiceDate)</span>
                         </div>
+                        @if (context.Lines.Count > 0)
+                        {
+                            <div class="inv-card-items" data-testid="invoice-card-items">@ItemsSummary(context)</div>
+                        }
                         <div class="inv-card-chips">
                             <span class="inv-status inv-status-@StatusClass(context.StatusId)">@context.StatusName</span>
                             @if (context.HasRefund)
@@ -195,6 +203,10 @@
     }
 
     private void OnHeaderSort(SortDirection _) => _useMobileSort = false;
+
+    // "2 × Paracetamol 500mg, 1 × Biogesic Syrup"; the page clips it to two lines (full text on hover).
+    private static string ItemsSummary(InvoiceListItemDto i) =>
+        string.Join(", ", i.Lines.Select(l => $"{l.Quantity:0.##} × {(string.IsNullOrEmpty(l.ProductName) ? "(item)" : l.ProductName)}"));
 
     private static bool HasDueDate(InvoiceListItemDto i) => i.InvoiceDueDate is { Year: > 1 };
 

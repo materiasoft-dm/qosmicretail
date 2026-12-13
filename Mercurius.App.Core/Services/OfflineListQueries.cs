@@ -89,7 +89,8 @@ namespace Mercurius.App.Core.Services
             }
             if (search.Length > 0)
             {
-                items = items.Where(i => i.InvoiceNumber.ToLowerInvariant().Contains(search) || i.CustomerName.ToLowerInvariant().Contains(search));
+                items = items.Where(i => i.InvoiceNumber.ToLowerInvariant().Contains(search) || i.CustomerName.ToLowerInvariant().Contains(search)
+                    || i.Lines.Any(l => l.ProductName.ToLowerInvariant().Contains(search)));
             }
             var desc = !string.Equals(Get(q, "desc"), "false", StringComparison.OrdinalIgnoreCase);
             Func<InvoiceListItemDto, object?> key = (Get(q, "sortBy") ?? "date").ToLowerInvariant() switch

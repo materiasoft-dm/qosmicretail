@@ -53,6 +53,11 @@ public class InvoiceListTests : BlazorTestBase
         await Assertions.Expect(Page.GetByLabel("From", new PageGetByLabelOptions { Exact = true })).ToHaveValueAsync(today, new LocatorAssertionsToHaveValueOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(Page.GetByLabel("To", new PageGetByLabelOptions { Exact = true })).ToHaveValueAsync(today);
         await Assertions.Expect(FirstRow).ToContainTextAsync("Completed", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        // The row lists what was sold, and searching by an item's name finds the sale.
+        await Assertions.Expect(FirstRow.Locator("[data-testid=invoice-items]")).ToContainTextAsync($"1 × {productName}");
+        await Page.GetByLabel("Search by invoice # or customer...").FillAsync(productName);
+        await Assertions.Expect(Page.Locator(".mud-table-body tr.mud-table-row")).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+        await Page.GetByLabel("Search by invoice # or customer...").FillAsync("");
 
         // A range that ends yesterday doesn't include it.
         await GotoAppAsync($"invoices?from={yesterday}&to={yesterday}");
@@ -76,6 +81,7 @@ public class InvoiceListTests : BlazorTestBase
         var card = Page.Locator("[data-testid=invoice-card]").First;
         await Assertions.Expect(card).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(card).ToContainTextAsync("Completed");
+        await Assertions.Expect(card.Locator("[data-testid=invoice-card-items]")).ToBeVisibleAsync();
         await Assertions.Expect(Page.Locator(".inv-col").First).ToBeHiddenAsync();
         await Page.Locator(".inv-sort-wrap .inv-sort").ClickAsync();
         await Page.Locator(".mud-popover-open .mud-list-item").Filter(new LocatorFilterOptions { HasTextString = "Highest amount" }).First.ClickAsync();

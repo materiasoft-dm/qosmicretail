@@ -72,10 +72,18 @@ namespace Mercurius.Controllers.Api
                              || (c.LastName != null && c.LastName.ToLower().Contains(s)))
                     .Select(c => c.Id).ToList();
 
-                query = matchingCustomerIds.Count > 0
-                    ? query.Where(i => (i.InvoiceNumber != null && i.InvoiceNumber.ToLower().Contains(s))
-                                     || (i.CustomerId.HasValue && matchingCustomerIds.Contains(i.CustomerId.Value)))
-                    : query.Where(i => i.InvoiceNumber != null && i.InvoiceNumber.ToLower().Contains(s));
+                // Invoice #, customer name, or the name/SKU of an item on it.
+                var matchingProductIds = _unitOfWork.Query<Product>()
+                    .Where(p => (p.Name != null && p.Name.ToLower().Contains(s))
+                             || (p.ProductCode != null && p.ProductCode.ToLower().Contains(s)))
+                    .Select(p => p.Id);
+                var invoicesWithProduct = _unitOfWork.Query<InvoiceItem>()
+                    .Where(ii => matchingProductIds.Contains(ii.ProductId))
+                    .Select(ii => ii.InvoiceId);
+
+                query = query.Where(i => (i.InvoiceNumber != null && i.InvoiceNumber.ToLower().Contains(s))
+                                      || (i.CustomerId.HasValue && matchingCustomerIds.Contains(i.CustomerId.Value))
+                                      || invoicesWithProduct.Contains(i.Id));
             }
 
             var total = query.Count();
@@ -97,6 +105,16 @@ namespace Mercurius.Controllers.Api
                 : _unitOfWork.Query<Customer>().Where(c => customerIds.Contains(c.Id))
                     .ToDictionary(c => c.Id, c => $"{c.FirstName} {c.LastName}".Trim());
 
+            // The page's lines with their product names, in two queries for the whole page.
+            var pageIds = pageItems.Select(i => i.Id).ToList();
+            var pageLines = pageIds.Count == 0 ? new List<InvoiceItem>()
+                : _unitOfWork.Query<InvoiceItem>().Where(ii => pageIds.Contains(ii.InvoiceId)).OrderBy(ii => ii.Id).ToList();
+            var lineProductIds = pageLines.Select(l => l.ProductId).Distinct().ToList();
+            var productNames = lineProductIds.Count == 0 ? new Dictionary<int, string>()
+                : _unitOfWork.Query<Product>().Where(p => lineProductIds.Contains(p.Id))
+                    .ToDictionary(p => p.Id, p => p.Name ?? string.Empty);
+            var linesByInvoice = pageLines.ToLookup(l => l.InvoiceId);
+
             var items = pageItems.Select(i =>
             {
                 string customerName = string.Empty;
@@ -114,7 +132,12 @@ namespace Mercurius.Controllers.Api
                     StatusId = i.StatusId,
                     StatusName = statusName,
                     PaidAmount = i.PaidAmount,
-                    HasRefund = i.HasRefund
+                    HasRefund = i.HasRefund,
+                    Lines = linesByInvoice[i.Id].Select(l => new InvoiceListLineDto
+                    {
+                        ProductName = productNames.TryGetValue(l.ProductId, out var name) ? name : string.Empty,
+                        Quantity = l.Quantity
+                    }).ToList()
                 };
             }).ToList();
 

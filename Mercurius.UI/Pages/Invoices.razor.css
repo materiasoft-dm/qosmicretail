@@ -44,6 +44,22 @@
     margin: 0;
 }
 
+/* Items column: what was sold, clipped to two lines. */
+.inv-wrap ::deep .inv-items-col {
+    min-width: 200px;
+    max-width: 360px;
+}
+
+.inv-wrap ::deep .inv-items {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    font-size: 0.85rem;
+    color: var(--mud-palette-text-secondary);
+    overflow-wrap: anywhere;
+}
+
 /* The card cell exists only for phones. */
 .inv-wrap ::deep .inv-card-cell {
     display: none;
@@ -157,6 +173,19 @@
 
     .inv-wrap ::deep .inv-dot {
         margin: 0 4px;
+    }
+
+    /* Two lines at most; the invoice has the rest. */
+    .inv-wrap ::deep .inv-card-items {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        margin-top: 4px;
+        font-size: 0.82rem;
+        line-height: 1.35;
+        color: var(--mud-palette-text-primary);
+        overflow-wrap: anywhere;
     }
 
     .inv-wrap ::deep .inv-card-chips {

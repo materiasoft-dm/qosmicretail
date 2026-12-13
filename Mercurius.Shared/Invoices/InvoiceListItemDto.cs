@@ -11,6 +11,14 @@ namespace Mercurius.Shared.Invoices
         public string StatusName { get; set; } = string.Empty;
         public decimal? PaidAmount { get; set; }
         public bool HasRefund { get; set; }
+        // What was sold, one entry per line in the order rung up, so the list can show it without opening the invoice.
+        public List<InvoiceListLineDto> Lines { get; set; } = new();
+    }
+
+    public class InvoiceListLineDto
+    {
+        public string ProductName { get; set; } = string.Empty;
+        public decimal Quantity { get; set; }
     }
 
     public class InvoiceListResultDto
