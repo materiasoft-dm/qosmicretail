@@ -28,7 +28,6 @@ namespace Mercurius.Repo.Repositories
         public DbSet<Address> Addresses => Set<Address>();
         public DbSet<Adjustment> Adjustments => Set<Adjustment>();
         public DbSet<AdjustmentReason> AdjustmentReasons => Set<AdjustmentReason>();
-        public DbSet<BulkPackage> BulkPackages => Set<BulkPackage>();
         public DbSet<CategoryField> CategoryFields => Set<CategoryField>();
         public DbSet<ContactInformation> ContactInformations => Set<ContactInformation>();
         public DbSet<Customer> Customers => Set<Customer>();
@@ -40,7 +39,6 @@ namespace Mercurius.Repo.Repositories
         public DbSet<InvoiceItemRefund> InvoiceItemRefunds => Set<InvoiceItemRefund>();
         public DbSet<InvoiceRefund> InvoiceRefunds => Set<InvoiceRefund>();
         public DbSet<InvoiceStatus> InvoiceStatuses => Set<InvoiceStatus>();
-        public DbSet<ItemMovement> ItemMovements => Set<ItemMovement>();
         public DbSet<Location> Locations => Set<Location>();
         public DbSet<LocationSetting> LocationSettings => Set<LocationSetting>();
         public DbSet<MedicineBatch> MedicineBatches => Set<MedicineBatch>();
@@ -94,7 +92,6 @@ namespace Mercurius.Repo.Repositories
             base.OnModelCreating(builder);
 
             // Mirrors LiteDbContext.EnsureCoreIndexes() 1:1.
-            builder.Entity<ItemMovement>().HasIndex(m => m.TransactionId).IsUnique();
 
             builder.Entity<Product>().HasIndex(p => p.ProductCode);
             builder.Entity<Product>().HasIndex(p => p.Name);

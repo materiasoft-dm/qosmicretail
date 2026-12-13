@@ -48,7 +48,7 @@ If a `dotnet run` process is left running, a subsequent `dotnet build` will fail
 
 ## Architecture
 
-**Projects**: `Mercurius` (ASP.NET Core host, entry point: the `/api` controllers, the sign-in/error pages in `Components/`, and prerendering for the Blazor client), `Mercurius.Client` (the web UI, Blazor WebAssembly + MudBlazor, served from the site root), `Mercurius.Shared` (DTOs shared by server and client, plus `ModuleRegistry`), `Mercurius.Repo` (EF Core persistence + domain models), `Mercurius.Common` (cross-cutting constants, shared helpers), `Mercurius.Tests` (xUnit).
+**Projects**: `Mercurius` (ASP.NET Core host, entry point: the `/api` controllers, the sign-in/error pages in `Components/`, and prerendering for the Blazor client), `Mercurius.Client` (the web UI, Blazor WebAssembly + MudBlazor, served from the site root), `Mercurius.Shared` (DTOs shared by server and client, plus `ModuleRegistry`), `Mercurius.Repo` (EF Core persistence + domain models), `Mercurius.Common` (server-side constants: `StatusCollection`, `LocationSettingKeys`), `Mercurius.Tests` (xUnit).
 
 ### Persistence is provider-switchable
 
@@ -152,8 +152,8 @@ MAUI when a text field was focused, and closing a till on one stray press is wro
 They live in git history (commit before this one) and the first two are also copied to `parked-native-desktop-2026-11-24/`
 next to the repo (not tracked). The server side they used is unchanged and still maintained, so terminals already running
 the native app keep working: `Api/AuthController`, `Api/SyncController` and the "Mobile sync API" section above. Their
-downloads stay under "Older native apps (paused)" on the Install page. The `release-pos-apps` skill builds the removed
-app and no longer works.
+downloads stay under "Older native apps (paused)" on the Install page. (The old `release-pos-apps` skill that built
+them was removed with it.)
 
 ### Installable app (`Mercurius.App`, .NET MAUI Blazor Hybrid) — Windows first, then Android, iOS
 
@@ -489,8 +489,8 @@ are financial records, and refunds go through the usual invoice refund flow.
 - **Storage**: a wholesale order is an ordinary `Invoice` with `SourceChannel = "Wholesale"`, a
   `WS-` invoice number and `InvoiceItem.IsWholeSale = true` on every line. So it counts in sales,
   the dashboard and the Invoices list like any other sale. A customer is required.
-  `InvoiceItem.WholeSaleId` and the `BulkPackage` table are leftovers from an older version and
-  are unused.
+  `InvoiceItem.WholeSaleId` is a leftover from an older version and is unused (the old
+  `BulkPackages` table, and the never-written `ItemMovements` table, were dropped in 2026-12).
 - **Credit**: an order can be sold with nothing or part paid up front. Its status follows the
   payment: `Completed` (shown as Paid), `PartiallyPaid` or `DeferredPayment` (shown as Unpaid).
   An optional due date makes an unpaid order show as Overdue once it passes. Recording a payment
@@ -626,4 +626,4 @@ Gotchas hit while building it:
 
 ### Legacy artifacts — do not treat as current
 
-`Mercurius.Repo/DbCreateScripts/*.sql` and `Mercurius.Repo/Scripts/Demo_intial.sql` are dumps from a prior SQL Server-based version of this app (before a LiteDB port, before the current EF Core setup) — historical only, not read by any code path. `Properties/PublishProfiles/*.pubxml` and `site1.PublishSettings` are Web Deploy profiles for a site4now.net shared-hosting target.
+The SQL dumps from the app's pre-EF Core versions (`Mercurius.Repo/DbCreateScripts/`, `Mercurius.Repo/Scripts/`) were removed in the 2026-12 cleanup; they are in git history if ever needed. `Properties/PublishProfiles/*.pubxml` and `site1.PublishSettings` are Web Deploy profiles for a site4now.net shared-hosting target.

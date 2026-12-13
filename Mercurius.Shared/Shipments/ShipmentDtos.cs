@@ -70,11 +70,6 @@ namespace Mercurius.Shared.Shipments
         public decimal UnitSalePrice { get; set; }
     }
 
-    public class CreatedShipmentDto
-    {
-        public int Id { get; set; }
-    }
-
     public class ShipmentStatusDto
     {
         public int Id { get; set; }

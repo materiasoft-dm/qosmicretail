@@ -20,7 +20,7 @@ public DateTime DateRefunded { get; set; }
 
     // Optional free-text detail alongside RefundReasonId — the reason dropdown is what's
     // actually required/reportable; this is just extra context for that specific line.
-    public string Remarks { get; set; }
+    public string? Remarks { get; set; }
 
     public int InvoiceRefundId { get; set; }
 

@@ -71,7 +71,6 @@ public decimal MarkUpPercentage { get; set; }
     public decimal LowStockCount { get; set; }
 
 public virtual ICollection<Adjustment> Adjustments { get; set; } = new List<Adjustment>();
-public virtual ICollection<BulkPackage> BulkPackages { get; set; } = new List<BulkPackage>();
 public virtual ICollection<InvoiceItem> InvoiceItems { get; set; } = new List<InvoiceItem>();
 public virtual ProductCategory ProductCategory { get; set; }
 public virtual ICollection<ShipmentArrivalItem> ShipmentArrivalItems { get; set; } = new List<ShipmentArrivalItem>();

@@ -28,7 +28,7 @@ public string InvoiceNumber { get; set; }
 public DateTime InvoiceDueDate { get; set; }
 
     public int LocationId { get; set; }
-public string Notes { get; set; }
+public string? Notes { get; set; }
 public DateTime CreatedDate { get; set; }
 
     public Guid CreatedBy { get; set; }

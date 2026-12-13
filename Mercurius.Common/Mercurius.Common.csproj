@@ -13,8 +13,4 @@
     <ProjectReference Include="..\Mercurius.Shared\Mercurius.Shared.csproj" />
   </ItemGroup>
 
-  <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-  </ItemGroup>
-
 </Project>

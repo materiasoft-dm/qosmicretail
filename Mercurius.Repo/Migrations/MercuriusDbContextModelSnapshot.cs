@@ -362,56 +362,6 @@ namespace Mercurius.Repo.Migrations
                     b.ToTable("AuditLogs");
                 });
 
-            modelBuilder.Entity("Mercurius.Repo.Models.BulkPackage", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("DateCreated")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("DateUpdated")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Description")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Filenames")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("LocationId")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("ProductId")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<int>("QuantityInPackage")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<decimal>("SalePrice")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("TenantId")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<Guid?>("UpdatedBy")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ProductId");
-
-                    b.ToTable("BulkPackages");
-                });
-
             modelBuilder.Entity("Mercurius.Repo.Models.CategoryField", b =>
                 {
                     b.Property<int>("Id")
@@ -986,59 +936,6 @@ namespace Mercurius.Repo.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("InvoiceStatuses");
-                });
-
-            modelBuilder.Entity("Mercurius.Repo.Models.ItemMovement", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER");
-
-                    b.Property<decimal?>("CountAfterTransaction")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("TEXT");
-
-                    b.Property<decimal?>("CountBeforeTransaction")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("Direction")
-                        .HasMaxLength(50)
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("ItemName")
-                        .HasColumnType("TEXT");
-
-                    b.Property<int?>("LocationId")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("MovementType")
-                        .HasMaxLength(50)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int?>("ProductId")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<decimal?>("Quantity")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("TEXT");
-
-                    b.Property<int>("TenantId")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<DateTime?>("TransactionDate")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("TransactionId")
-                        .HasMaxLength(100)
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TransactionId")
-                        .IsUnique();
-
-                    b.ToTable("ItemMovements");
                 });
 
             modelBuilder.Entity("Mercurius.Repo.Models.Location", b =>
@@ -1896,17 +1793,6 @@ namespace Mercurius.Repo.Migrations
                     b.Navigation("Reason");
                 });
 
-            modelBuilder.Entity("Mercurius.Repo.Models.BulkPackage", b =>
-                {
-                    b.HasOne("Mercurius.Repo.Models.Product", "Product")
-                        .WithMany("BulkPackages")
-                        .HasForeignKey("ProductId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Product");
-                });
-
             modelBuilder.Entity("Mercurius.Repo.Models.Customer", b =>
                 {
                     b.HasOne("Mercurius.Repo.Models.Address", "Address")
@@ -2226,8 +2112,6 @@ namespace Mercurius.Repo.Migrations
             modelBuilder.Entity("Mercurius.Repo.Models.Product", b =>
                 {
                     b.Navigation("Adjustments");
-
-                    b.Navigation("BulkPackages");
 
                     b.Navigation("InvoiceItemRefunds");
 

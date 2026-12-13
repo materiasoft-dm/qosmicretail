@@ -377,58 +377,6 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                     b.ToTable("AuditLogs");
                 });
 
-            modelBuilder.Entity("Mercurius.Repo.Models.BulkPackage", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<Guid>("CreatedBy")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<DateTime>("DateCreated")
-                        .HasColumnType("datetime2");
-
-                    b.Property<DateTime?>("DateUpdated")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("Description")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Filenames")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("bit");
-
-                    b.Property<int>("LocationId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("ProductId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("QuantityInPackage")
-                        .HasColumnType("int");
-
-                    b.Property<decimal>("SalePrice")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
-
-                    b.Property<int>("TenantId")
-                        .HasColumnType("int");
-
-                    b.Property<Guid?>("UpdatedBy")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ProductId");
-
-                    b.ToTable("BulkPackages");
-                });
-
             modelBuilder.Entity("Mercurius.Repo.Models.CategoryField", b =>
                 {
                     b.Property<int>("Id")
@@ -1031,62 +979,6 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("InvoiceStatuses");
-                });
-
-            modelBuilder.Entity("Mercurius.Repo.Models.ItemMovement", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<decimal?>("CountAfterTransaction")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
-
-                    b.Property<decimal?>("CountBeforeTransaction")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
-
-                    b.Property<string>("Direction")
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.Property<string>("ItemName")
-                        .HasColumnType("nvarchar(max)");
-
-                    b.Property<int?>("LocationId")
-                        .HasColumnType("int");
-
-                    b.Property<string>("MovementType")
-                        .HasMaxLength(50)
-                        .HasColumnType("nvarchar(50)");
-
-                    b.Property<int?>("ProductId")
-                        .HasColumnType("int");
-
-                    b.Property<decimal?>("Quantity")
-                        .HasPrecision(18, 4)
-                        .HasColumnType("decimal(18,4)");
-
-                    b.Property<int>("TenantId")
-                        .HasColumnType("int");
-
-                    b.Property<DateTime?>("TransactionDate")
-                        .HasColumnType("datetime2");
-
-                    b.Property<string>("TransactionId")
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("TransactionId")
-                        .IsUnique()
-                        .HasFilter("[TransactionId] IS NOT NULL");
-
-                    b.ToTable("ItemMovements");
                 });
 
             modelBuilder.Entity("Mercurius.Repo.Models.Location", b =>
@@ -1981,17 +1873,6 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                     b.Navigation("Reason");
                 });
 
-            modelBuilder.Entity("Mercurius.Repo.Models.BulkPackage", b =>
-                {
-                    b.HasOne("Mercurius.Repo.Models.Product", "Product")
-                        .WithMany("BulkPackages")
-                        .HasForeignKey("ProductId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Product");
-                });
-
             modelBuilder.Entity("Mercurius.Repo.Models.Customer", b =>
                 {
                     b.HasOne("Mercurius.Repo.Models.Address", "Address")
@@ -2311,8 +2192,6 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
             modelBuilder.Entity("Mercurius.Repo.Models.Product", b =>
                 {
                     b.Navigation("Adjustments");
-
-                    b.Navigation("BulkPackages");
 
                     b.Navigation("InvoiceItemRefunds");
 
