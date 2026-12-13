@@ -396,6 +396,16 @@
     .mobile-toggle {
         order: -1;
     }
+}
+
+/* Phones share this bar with the branch and account (MainLayout.razor.css): icon only. */
+@media (max-width: 599.98px) {
+    .brand-text {
+        display: none;
+    }
+}
+
+@media (max-width: 991.98px) {
 
     .sidebar-nav {
         position: fixed;

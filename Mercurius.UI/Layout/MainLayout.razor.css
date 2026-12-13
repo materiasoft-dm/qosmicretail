@@ -283,6 +283,44 @@ main {
     }
 }
 
+/* Phones only (tablets and desktop keep their two bars): one bar, not two. The context/actions bar is
+   laid over the right of the sidebar's own bar (menu button + brand icon) instead of stacking under
+   it. It's transparent and lets clicks through except on its own items, so the menu button and brand
+   underneath stay usable. The tenant name is left out; the branch is what changes day to day. */
+@media (max-width: 599.98px) {
+    .topbar {
+        top: 0;
+        margin-top: -64px;
+        z-index: 1061;
+        padding-left: 96px; /* clear of the menu button + brand icon */
+        padding-right: 0.75rem;
+        gap: 0.5rem;
+        background: transparent;
+        border-bottom: none;
+        pointer-events: none;
+    }
+
+        .topbar > * {
+            pointer-events: auto;
+        }
+
+    .topbar-tenant {
+        display: none;
+    }
+
+    .topbar-context {
+        flex: 1 1 auto;
+    }
+
+    .topbar-branch {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-weight: 600;
+        color: var(--mc-text);
+    }
+}
+
 @media print {
     .sidebar,
     .topbar {

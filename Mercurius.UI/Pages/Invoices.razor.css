@@ -76,13 +76,13 @@
         line-height: 1.2;
     }
 
-    /* Search and sort stay in reach while scrolling, pinned under the two app bars (64px + 64px). */
+    /* Search and sort stay in reach while scrolling, pinned under the app bar (64px). */
     .inv-toolbar {
         display: flex;
         width: auto;
         max-width: none;
         position: sticky;
-        top: 128px;
+        top: 64px;
         z-index: 5;
         margin: 0 -16px 0;
         padding: 8px 16px;
