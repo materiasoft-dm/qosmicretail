@@ -57,9 +57,9 @@ namespace Mercurius.Shared.Configuration
         public string? CityTown { get; set; }
         public string? Province { get; set; }
         public string? Country { get; set; }
-        // Dashboard targets, as numbers of sales. Null means the default (10).
-        public decimal? MonthlyTargetSalesCount { get; set; }
-        public int? DailySalesTarget { get; set; }
+        // Dashboard targets, in pesos of sales. Null means no target.
+        public decimal? DailySalesTargetAmount { get; set; }
+        public decimal? MonthlySalesTargetAmount { get; set; }
         public bool IsActive { get; set; }
     }
     public class CreateLocationRequest
@@ -73,8 +73,8 @@ namespace Mercurius.Shared.Configuration
         public string? CityTown { get; set; }
         public string? Province { get; set; }
         public string? Country { get; set; }
-        public decimal? MonthlyTargetSalesCount { get; set; }
-        public int? DailySalesTarget { get; set; }
+        public decimal? DailySalesTargetAmount { get; set; }
+        public decimal? MonthlySalesTargetAmount { get; set; }
     }
     // IsActive=false is the (soft) delete.
     public class UpdateLocationRequest : CreateLocationRequest

@@ -10,12 +10,14 @@
 
             <MudItem xs="12"><MudText Typo="Typo.subtitle2">Dashboard targets</MudText></MudItem>
             <MudItem xs="12" sm="6">
-                <MudNumericField T="int?" @bind-Value="_dailyTarget" Label="Daily sales target" Variant="Variant.Outlined" Min="0"
-                                 HelperText="Sales per day (blank = 10)" HideSpinButtons="true" />
+                <MudNumericField T="decimal?" @bind-Value="_dailyTarget" Label="Daily sales target (₱)" Variant="Variant.Outlined" Min="0"
+                                 Adornment="Adornment.Start" AdornmentText="₱" Format="N2"
+                                 HelperText="Pesos of sales per day (blank = no target)" HideSpinButtons="true" />
             </MudItem>
             <MudItem xs="12" sm="6">
-                <MudNumericField T="decimal?" @bind-Value="_monthlyTarget" Label="Monthly sales target" Variant="Variant.Outlined" Min="0"
-                                 HelperText="Sales per month (blank = 10)" HideSpinButtons="true" />
+                <MudNumericField T="decimal?" @bind-Value="_monthlyTarget" Label="Monthly sales target (₱)" Variant="Variant.Outlined" Min="0"
+                                 Adornment="Adornment.Start" AdornmentText="₱" Format="N2"
+                                 HelperText="Pesos of sales per month (blank = no target)" HideSpinButtons="true" />
             </MudItem>
 
             @if (!TargetsOnly)
@@ -66,7 +68,7 @@
     private string _name = string.Empty, _line1 = string.Empty, _line2 = string.Empty, _city = string.Empty,
         _province = string.Empty, _country = string.Empty, _mobile = string.Empty, _phone = string.Empty, _email = string.Empty;
     private decimal? _monthlyTarget;
-    private int? _dailyTarget;
+    private decimal? _dailyTarget;
     private bool _isActive = true;
     private bool _busy;
     private string? _error;
@@ -83,8 +85,8 @@
         _mobile = Existing.MobilePhone ?? string.Empty;
         _phone = Existing.PhoneNumber ?? string.Empty;
         _email = Existing.EmailAddress ?? string.Empty;
-        _monthlyTarget = Existing.MonthlyTargetSalesCount;
-        _dailyTarget = Existing.DailySalesTarget;
+        _monthlyTarget = Existing.MonthlySalesTargetAmount;
+        _dailyTarget = Existing.DailySalesTargetAmount;
         _isActive = Existing.IsActive;
     }
 
@@ -107,8 +109,8 @@
                 MobilePhone = _mobile,
                 PhoneNumber = _phone,
                 EmailAddress = _email,
-                MonthlyTargetSalesCount = _monthlyTarget,
-                DailySalesTarget = _dailyTarget,
+                MonthlySalesTargetAmount = _monthlyTarget,
+                DailySalesTargetAmount = _dailyTarget,
                 IsActive = _isActive
             };
             var ok = Existing == null

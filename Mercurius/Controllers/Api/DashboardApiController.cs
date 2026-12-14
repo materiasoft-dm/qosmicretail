@@ -21,7 +21,6 @@ namespace Mercurius.Controllers.Api
     [Authorize]
     public class DashboardApiController : ControllerBase
     {
-        private const int DefaultTarget = 10;
         private const int FullWidth = 12;
         private const int HalfWidth = 6;
 
@@ -71,29 +70,20 @@ namespace Mercurius.Controllers.Api
             var firstOfLastMonth = Utc(firstOfThisMonthLocal.AddMonths(-1));
             var lastTickLastMonth = firstOfThisMonth.AddTicks(-1);
 
-            if (visible.Contains(DashboardWidgets.DailySales))
+            if (visible.Contains(DashboardWidgets.DailySales) || visible.Contains(DashboardWidgets.PreviousMonthSales))
             {
-                dto.DailySalesTarget = await GetOrCreateTargetAsync(locationId, LocationSettingKeys.DailySalesTarget, ct);
-                dto.DailySalesCount = await _unitOfWork.Repository<Invoice>().CountAsync(
-                    i => i.StatusId != (int)StatusCollection.InvoiceStatus.Deleted
-                      && i.InvoiceDate >= today && i.InvoiceDate <= dayEnd && i.LocationId == locationId, ct);
+                var targets = (await _unitOfWork.Repository<LocationSetting>().FindAsync(
+                    t => t.LocationId == locationId
+                      && (t.SettingCode == LocationSettingKeys.DailySalesTargetAmount || t.SettingCode == LocationSettingKeys.MonthlySalesTargetAmount), ct))
+                    .ToList();
+                decimal? Target(string code) => LocationTargets.Parse(targets.FirstOrDefault(t => t.SettingCode == code)?.SettingValue);
+                if (visible.Contains(DashboardWidgets.DailySales)) dto.DailySalesTargetAmount = Target(LocationSettingKeys.DailySalesTargetAmount);
+                if (visible.Contains(DashboardWidgets.PreviousMonthSales)) dto.MonthlySalesTargetAmount = Target(LocationSettingKeys.MonthlySalesTargetAmount);
             }
 
-            if (visible.Contains(DashboardWidgets.PreviousMonthSales))
+            // Today / this month / last month revenue (the sales overview, and what the targets measure), and today's profit.
+            if (visible.Contains(DashboardWidgets.MonthlyTarget) || visible.Contains(DashboardWidgets.DailySales) || visible.Contains(DashboardWidgets.PreviousMonthSales))
             {
-                // The branch's own monthly target (set on the Locations page) wins over the setting.
-                var location = await _unitOfWork.Repository<Location>().GetByIdAsync(locationId, ct);
-                dto.PreviousMonthSalesTarget = location?.MetaMonthlyTargetSalesCount is > 0
-                    ? (int)Math.Round(location.MetaMonthlyTargetSalesCount.Value)
-                    : await GetOrCreateTargetAsync(locationId, LocationSettingKeys.MonthlySalesTarget, ct);
-                dto.PreviousMonthSalesCount = await _unitOfWork.Repository<Invoice>().CountAsync(
-                    i => i.StatusId != (int)StatusCollection.InvoiceStatus.Deleted
-                      && i.InvoiceDate >= firstOfLastMonth && i.InvoiceDate <= lastTickLastMonth && i.LocationId == locationId, ct);
-            }
-
-            if (visible.Contains(DashboardWidgets.MonthlyTarget))
-            {
-                // Today / this month / last month revenue, and today's profit.
                 var invoices = _unitOfWork.Query<Invoice>()
                     .Where(i => i.StatusId != (int)StatusCollection.InvoiceStatus.Deleted
                              && i.LocationId == locationId
@@ -112,7 +102,7 @@ namespace Mercurius.Controllers.Api
 
                 var todayItems = ItemsBetween(today, dayEnd).ToList();
                 dto.TodaySales = SumLineTotal(todayItems);
-                if (User.HasClaim(MercuriusClaimTypes.AccessPages, ModuleRegistry.Pages.PRODUCTS_INDEX_SHOW_COST))
+                if (visible.Contains(DashboardWidgets.MonthlyTarget) && User.HasClaim(MercuriusClaimTypes.AccessPages, ModuleRegistry.Pages.PRODUCTS_INDEX_SHOW_COST))
                 {
                     dto.TodayProfit = dto.TodaySales - SumCost(todayItems);
                 }
@@ -229,19 +219,6 @@ namespace Mercurius.Controllers.Api
             }
             await _unitOfWork.SaveChangesAsync(ct);
             return Ok();
-        }
-
-        private async Task<int> GetOrCreateTargetAsync(int locationId, string settingCode, CancellationToken ct)
-        {
-            var settings = await _unitOfWork.Repository<LocationSetting>().FindAsync(s => s.SettingCode == settingCode && s.LocationId == locationId, ct);
-            var target = settings.FirstOrDefault();
-            if (target == null)
-            {
-                target = new LocationSetting { LocationId = locationId, SettingCode = settingCode, SettingValue = DefaultTarget.ToString() };
-                await _unitOfWork.Repository<LocationSetting>().AddAsync(target, ct);
-                await _unitOfWork.SaveChangesAsync(ct);
-            }
-            return int.TryParse(target.SettingValue, out var v) && v > 0 ? v : DefaultTarget;
         }
     }
 }

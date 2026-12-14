@@ -151,11 +151,11 @@ else
                                 break;
 
                             case DashboardWidgets.DailySales:
-                                <TargetProgress Count="_d.DailySalesCount" Target="_d.DailySalesTarget" Unit="sales today" />
+                                <TargetProgress Value="_d.TodaySales" Target="_d.DailySalesTargetAmount" Unit="sold today" />
                                 break;
 
                             case DashboardWidgets.PreviousMonthSales:
-                                <TargetProgress Count="_d.PreviousMonthSalesCount" Target="_d.PreviousMonthSalesTarget" Unit="sales last month" />
+                                <TargetProgress Value="_d.PreviousMonthSales" Target="_d.MonthlySalesTargetAmount" Unit="sold last month" />
                                 break;
 
                             case DashboardWidgets.MonthlyNewCustomers:

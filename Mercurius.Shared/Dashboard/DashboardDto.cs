@@ -27,6 +27,12 @@ namespace Mercurius.Shared.Dashboard
         public decimal ThisMonthSales { get; set; }
         public decimal PreviousMonthSales { get; set; }
 
+        // Peso targets for the branch (null = none set), measured against TodaySales and
+        // PreviousMonthSales. The int count fields are kept (always 0) for app builds from before
+        // the targets were in pesos, which still read them.
+        public decimal? DailySalesTargetAmount { get; set; }
+        public decimal? MonthlySalesTargetAmount { get; set; }
+
         public int DailySalesCount { get; set; }
         public int DailySalesTarget { get; set; }
 

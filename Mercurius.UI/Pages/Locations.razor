@@ -31,8 +31,8 @@
             <MudTd DataLabel="Name">@context.Name</MudTd>
             <MudTd DataLabel="City / town">@context.CityTown</MudTd>
             <MudTd DataLabel="Mobile">@context.MobilePhone</MudTd>
-            <MudTd DataLabel="Daily target">@(context.DailySalesTarget?.ToString() ?? "—")</MudTd>
-            <MudTd DataLabel="Monthly target">@(context.MonthlyTargetSalesCount is > 0 ? context.MonthlyTargetSalesCount.Value.ToString("0.##") : "—")</MudTd>
+            <MudTd DataLabel="Daily target">@(context.DailySalesTargetAmount is decimal daily ? Money.Format(daily) : "—")</MudTd>
+            <MudTd DataLabel="Monthly target">@(context.MonthlySalesTargetAmount is decimal monthly ? Money.Format(monthly) : "—")</MudTd>
             <MudTd DataLabel="Status">
                 <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">
                     @(context.IsActive ? "Active" : "Inactive")

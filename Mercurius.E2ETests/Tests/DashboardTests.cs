@@ -42,14 +42,14 @@ public class DashboardTests : BlazorTestBase
         // Only the targets: the rest of the branch form stays out of the way.
         await Assertions.Expect(dialog.GetByLabel("Branch name")).ToHaveCountAsync(0);
 
-        await dialog.GetByLabel("Daily sales target").FillAsync("37");
-        await dialog.GetByLabel("Monthly sales target").FillAsync("900");
+        await dialog.GetByLabel("Daily sales target").FillAsync("5000");
+        await dialog.GetByLabel("Monthly sales target").FillAsync("150000");
         await dialog.GetByLabel("Monthly sales target").PressAsync("Tab");
         await dialog.GetByRole(AriaRole.Button, new() { Name = "Save" }).ClickAsync();
         await Assertions.Expect(dialog).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
 
-        await Assertions.Expect(daily.Locator(".target-goal")).ToContainTextAsync("37", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
-        await Assertions.Expect(Page.Locator("[data-widget='PreviousMonthSalesWidget'] .target-goal")).ToContainTextAsync("900");
+        await Assertions.Expect(daily.Locator(".target-goal")).ToContainTextAsync("₱5,000.00", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(Page.Locator("[data-widget='PreviousMonthSalesWidget'] .target-goal")).ToContainTextAsync("₱150,000.00");
         await AssertNoBlazorErrorAsync();
     }
 }

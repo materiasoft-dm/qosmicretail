@@ -12,8 +12,8 @@ using Microsoft.AspNetCore.Mvc;
 namespace Mercurius.Controllers.Api
 {
     // Branches. A Location always owns a child Address + ContactInformation row (both created
-    // here). Its dashboard targets: the monthly one is Location.MetaMonthlyTargetSalesCount, the
-    // daily one a "Daily Sales Target" LocationSetting row (DashboardApiController reads both).
+    // here). Its dashboard targets (pesos of sales) are LocationSetting rows
+    // (LocationSettingKeys.Daily/MonthlySalesTargetAmount), read by DashboardApiController.
     [ApiController]
     [Route("api/locations")]
     [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.CONFIG_LOCATIONS)]
@@ -41,17 +41,16 @@ namespace Mercurius.Controllers.Api
             var addressLookup = _unitOfWork.Query<Address>()
                 .Where(a => addressIds.Contains(a.Id))
                 .ToDictionary(a => a.Id);
-            var dailyTargets = _unitOfWork.Query<LocationSetting>()
-                .Where(s => s.SettingCode == LocationSettingKeys.DailySalesTarget)
-                .ToList()
-                .GroupBy(s => s.LocationId)
-                .ToDictionary(g => g.Key, g => int.TryParse(g.First().SettingValue, out var v) && v > 0 ? v : (int?)null);
+            var targets = _unitOfWork.Query<LocationSetting>()
+                .Where(s => s.SettingCode == LocationSettingKeys.DailySalesTargetAmount || s.SettingCode == LocationSettingKeys.MonthlySalesTargetAmount)
+                .ToList();
+            decimal? Target(int locationId, string code) =>
+                LocationTargets.Parse(targets.FirstOrDefault(t => t.LocationId == locationId && t.SettingCode == code)?.SettingValue);
 
             var items = locations.Select(l =>
             {
                 contactLookup.TryGetValue(l.ContactInformationId, out var contact);
                 addressLookup.TryGetValue(l.AddressId, out var address);
-                dailyTargets.TryGetValue(l.Id, out var dailyTarget);
                 return new LocationDto
                 {
                     Id = l.Id,
@@ -64,8 +63,8 @@ namespace Mercurius.Controllers.Api
                     CityTown = address?.CityTown,
                     Province = address?.Province,
                     Country = address?.Country,
-                    MonthlyTargetSalesCount = l.MetaMonthlyTargetSalesCount,
-                    DailySalesTarget = dailyTarget,
+                    DailySalesTargetAmount = Target(l.Id, LocationSettingKeys.DailySalesTargetAmount),
+                    MonthlySalesTargetAmount = Target(l.Id, LocationSettingKeys.MonthlySalesTargetAmount),
                     IsActive = l.IsActive
                 };
             }).ToList();
@@ -83,7 +82,6 @@ namespace Mercurius.Controllers.Api
             if (location == null) return NotFound();
 
             location.Name = request.Name.Trim();
-            location.MetaMonthlyTargetSalesCount = request.MonthlyTargetSalesCount;
             location.IsActive = request.IsActive;
             await _unitOfWork.Repository<Location>().UpdateAsync(location, ct);
 
@@ -108,26 +106,33 @@ namespace Mercurius.Controllers.Api
                 await _unitOfWork.Repository<ContactInformation>().UpdateAsync(contact, ct);
             }
 
-            await SetDailyTargetAsync(location.Id, request.DailySalesTarget, ct);
+            await SetTargetsAsync(location.Id, request, ct);
             await _unitOfWork.SaveChangesAsync(ct);
             return NoContent();
         }
 
-        // No target (or zero) removes the setting, so the dashboard falls back to its default.
-        private async Task SetDailyTargetAsync(int locationId, int? target, CancellationToken ct)
+        private async Task SetTargetsAsync(int locationId, CreateLocationRequest request, CancellationToken ct)
+        {
+            await SetTargetAsync(locationId, LocationSettingKeys.DailySalesTargetAmount, request.DailySalesTargetAmount, ct);
+            await SetTargetAsync(locationId, LocationSettingKeys.MonthlySalesTargetAmount, request.MonthlySalesTargetAmount, ct);
+        }
+
+        // No target (or zero) removes the setting: the dashboard then shows no target.
+        private async Task SetTargetAsync(int locationId, string code, decimal? target, CancellationToken ct)
         {
             var repo = _unitOfWork.Repository<LocationSetting>();
-            var existing = (await repo.FindAsync(s => s.LocationId == locationId && s.SettingCode == LocationSettingKeys.DailySalesTarget, ct)).ToList();
+            var existing = (await repo.FindAsync(s => s.LocationId == locationId && s.SettingCode == code, ct)).ToList();
             if (target is > 0)
             {
+                var value = LocationTargets.Format(target.Value);
                 var setting = existing.FirstOrDefault();
                 if (setting == null)
                 {
-                    await repo.AddAsync(new LocationSetting { LocationId = locationId, SettingCode = LocationSettingKeys.DailySalesTarget, SettingValue = target.Value.ToString() }, ct);
+                    await repo.AddAsync(new LocationSetting { LocationId = locationId, SettingCode = code, SettingValue = value }, ct);
                 }
-                else if (setting.SettingValue != target.Value.ToString())
+                else if (setting.SettingValue != value)
                 {
-                    setting.SettingValue = target.Value.ToString();
+                    setting.SettingValue = value;
                     await repo.UpdateAsync(setting, ct);
                 }
                 existing = existing.Skip(1).ToList();
@@ -168,14 +173,13 @@ namespace Mercurius.Controllers.Api
             var location = new Location
             {
                 Name = request.Name.Trim(),
-                MetaMonthlyTargetSalesCount = request.MonthlyTargetSalesCount,
                 AddressId = address.Id,
                 ContactInformationId = contactInformation.Id,
                 IsActive = true
             };
             await _unitOfWork.Repository<Location>().AddAsync(location, ct);
             await _unitOfWork.SaveChangesAsync(ct);
-            await SetDailyTargetAsync(location.Id, request.DailySalesTarget, ct);
+            await SetTargetsAsync(location.Id, request, ct);
             await _unitOfWork.SaveChangesAsync(ct);
 
             return Ok(new LocationDto
@@ -190,8 +194,8 @@ namespace Mercurius.Controllers.Api
                 CityTown = address.CityTown,
                 Province = address.Province,
                 Country = address.Country,
-                MonthlyTargetSalesCount = location.MetaMonthlyTargetSalesCount,
-                DailySalesTarget = request.DailySalesTarget is > 0 ? request.DailySalesTarget : null,
+                DailySalesTargetAmount = request.DailySalesTargetAmount is > 0 ? request.DailySalesTargetAmount : null,
+                MonthlySalesTargetAmount = request.MonthlySalesTargetAmount is > 0 ? request.MonthlySalesTargetAmount : null,
                 IsActive = location.IsActive
             });
         }
