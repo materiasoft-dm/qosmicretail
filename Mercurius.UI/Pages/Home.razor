@@ -4,6 +4,9 @@
 @inject DashboardApiClient Api
 @inject CurrentUserState CurrentUser
 @inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@inject LocationsApiClient LocationsApi
+@using Mercurius.Client.Pages.Dialogs
 
 <PageTitle>Dashboard</PageTitle>
 
@@ -100,6 +103,11 @@ else
                                            OnClick="@(() => Move(widget, 1))" />
                             <MudIconButton Icon="@(widget.FullWidth ? Icons.Material.Filled.CloseFullscreen : Icons.Material.Filled.OpenInFull)" Size="Size.Small"
                                            aria-label="@(widget.FullWidth ? "Half width" : "Full width")" OnClick="@(() => widget.FullWidth = !widget.FullWidth)" />
+                            @if (IsTargetWidget(widget.WidgetId) && CanEditTargets)
+                            {
+                                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit targets" Title="Edit targets"
+                                               Class="edit-targets" OnClick="EditTargetsAsync" />
+                            }
                             <MudIconButton Icon="@Icons.Material.Filled.VisibilityOff" Size="Size.Small" aria-label="Hide" OnClick="@(() => widget.Hidden = true)" />
                         }
                     </Actions>
@@ -364,6 +372,38 @@ else
     }
 
     private void Show(DashboardWidgetLayoutDto widget) => widget.Hidden = false;
+
+    private static bool IsTargetWidget(string id) => id is DashboardWidgets.DailySales or DashboardWidgets.PreviousMonthSales;
+
+    // The targets belong to the branch (Settings → Locations), so editing needs that permission.
+    private bool CanEditTargets => CurrentUser.User.CurrentLocationId != null && _user.Can(ModuleRegistry.Pages.CONFIG_LOCATIONS);
+
+    // Online only, like the Locations page: opens the current branch's targets and reloads the numbers after a save.
+    private async Task EditTargetsAsync()
+    {
+        LocationDto? branch;
+        try
+        {
+            branch = (await LocationsApi.GetAsync()).Items.FirstOrDefault(l => l.Id == CurrentUser.User.CurrentLocationId);
+        }
+        catch (HttpRequestException)
+        {
+            branch = null;
+        }
+        if (branch == null)
+        {
+            Snackbar.Add("The branch's targets couldn't be loaded. Check the connection and try again.", Severity.Error);
+            return;
+        }
+
+        var parameters = new DialogParameters<LocationDialog> { { d => d.Existing, branch }, { d => d.TargetsOnly, true } };
+        var dialog = await DialogService.ShowAsync<LocationDialog>($"Sales targets · {branch.Name}", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is not { Canceled: false }) return;
+
+        _d = await Api.GetAsync() ?? _d;
+        Snackbar.Add("Targets saved.", Severity.Success);
+    }
 
     private async Task SaveLayoutAsync()
     {

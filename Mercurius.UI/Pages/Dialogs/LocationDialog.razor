@@ -3,7 +3,10 @@
 <MudDialog>
     <DialogContent>
         <MudGrid Spacing="2">
-            <MudItem xs="12"><MudTextField @bind-Value="_name" Label="Branch name" Variant="Variant.Outlined" AutoFocus="true" /></MudItem>
+            @if (!TargetsOnly)
+            {
+                <MudItem xs="12"><MudTextField @bind-Value="_name" Label="Branch name" Variant="Variant.Outlined" AutoFocus="true" /></MudItem>
+            }
 
             <MudItem xs="12"><MudText Typo="Typo.subtitle2">Dashboard targets</MudText></MudItem>
             <MudItem xs="12" sm="6">
@@ -15,26 +18,29 @@
                                  HelperText="Sales per month (blank = 10)" HideSpinButtons="true" />
             </MudItem>
 
-            <MudItem xs="12"><MudText Typo="Typo.subtitle2">Address</MudText></MudItem>
-            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_line1" Label="Address line 1" Variant="Variant.Outlined" /></MudItem>
-            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_line2" Label="Address line 2" Variant="Variant.Outlined" /></MudItem>
-            <MudItem xs="12" sm="4"><MudTextField @bind-Value="_city" Label="City / town" Variant="Variant.Outlined" /></MudItem>
-            <MudItem xs="12" sm="4"><MudTextField @bind-Value="_province" Label="Province" Variant="Variant.Outlined" /></MudItem>
-            <MudItem xs="12" sm="4"><MudTextField @bind-Value="_country" Label="Country" Variant="Variant.Outlined" /></MudItem>
-
-            <MudItem xs="12"><MudText Typo="Typo.subtitle2">Contact</MudText></MudItem>
-            <MudItem xs="12" sm="4"><MudTextField @bind-Value="_mobile" Label="Mobile" Variant="Variant.Outlined" /></MudItem>
-            <MudItem xs="12" sm="4"><MudTextField @bind-Value="_phone" Label="Phone" Variant="Variant.Outlined" /></MudItem>
-            <MudItem xs="12" sm="4"><MudTextField @bind-Value="_email" Label="Email" Variant="Variant.Outlined" /></MudItem>
-
-            @if (Existing != null)
+            @if (!TargetsOnly)
             {
-                <MudItem xs="12">
-                    <MudSwitch @bind-Value="_isActive" Color="Color.Primary" Label="Active" />
-                    <MudText Typo="Typo.caption" Class="d-block">
-                        An inactive branch can't be picked for new sales or devices; its past sales and stock are kept.
-                    </MudText>
-                </MudItem>
+                <MudItem xs="12"><MudText Typo="Typo.subtitle2">Address</MudText></MudItem>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_line1" Label="Address line 1" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" sm="6"><MudTextField @bind-Value="_line2" Label="Address line 2" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_city" Label="City / town" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_province" Label="Province" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_country" Label="Country" Variant="Variant.Outlined" /></MudItem>
+
+                <MudItem xs="12"><MudText Typo="Typo.subtitle2">Contact</MudText></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_mobile" Label="Mobile" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_phone" Label="Phone" Variant="Variant.Outlined" /></MudItem>
+                <MudItem xs="12" sm="4"><MudTextField @bind-Value="_email" Label="Email" Variant="Variant.Outlined" /></MudItem>
+
+                @if (Existing != null)
+                {
+                    <MudItem xs="12">
+                        <MudSwitch @bind-Value="_isActive" Color="Color.Primary" Label="Active" />
+                        <MudText Typo="Typo.caption" Class="d-block">
+                            An inactive branch can't be picked for new sales or devices; its past sales and stock are kept.
+                        </MudText>
+                    </MudItem>
+                }
             }
         </MudGrid>
         @if (_error != null)
@@ -53,6 +59,9 @@
 
     // Null to add a new branch.
     [Parameter] public LocationDto? Existing { get; set; }
+
+    // Show only the dashboard targets (the dashboard's edit icon); everything else is kept as it is.
+    [Parameter] public bool TargetsOnly { get; set; }
 
     private string _name = string.Empty, _line1 = string.Empty, _line2 = string.Empty, _city = string.Empty,
         _province = string.Empty, _country = string.Empty, _mobile = string.Empty, _phone = string.Empty, _email = string.Empty;
