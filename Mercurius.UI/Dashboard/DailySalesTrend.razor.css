@@ -1,0 +1,129 @@
+.trend-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 28px;
+    margin-bottom: 16px;
+}
+
+    .trend-summary > div {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .trend-summary strong {
+        font-size: 1.15rem;
+        font-weight: 700;
+        color: var(--mud-palette-text-primary);
+    }
+
+.trend-summary-label,
+.trend-summary-sub {
+    font-size: .75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.trend-plot {
+    position: relative;
+    height: 160px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.trend-bars {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+}
+
+/* The whole column is the hover/tap target, not just the (maybe tiny) bar. */
+.trend-col {
+    position: relative;
+    flex: 1 1 0;
+    display: flex;
+    align-items: flex-end;
+    cursor: pointer;
+    border-radius: 4px 4px 0 0;
+}
+
+    .trend-col:hover,
+    .trend-col.selected {
+        background: color-mix(in srgb, var(--mud-palette-text-primary) 6%, transparent);
+    }
+
+.trend-bar {
+    width: 100%;
+    background: var(--mud-palette-success);
+    border-radius: 4px 4px 0 0;
+}
+
+    /* Today isn't over yet. */
+    .trend-bar.today {
+        opacity: .55;
+    }
+
+.trend-col:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: .75rem;
+    background: var(--mud-palette-surface);
+    color: var(--mud-palette-text-primary);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .18);
+    z-index: 2;
+    pointer-events: none;
+}
+
+.trend-col.tip-right:hover::after { left: 0; transform: none; }
+.trend-col.tip-left:hover::after { left: auto; right: 0; transform: none; }
+
+.trend-target {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 2px dashed var(--mud-palette-text-secondary);
+    z-index: 1;
+    pointer-events: none;
+}
+
+.trend-key {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: .75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.trend-key-line {
+    width: 18px;
+    border-top: 2px dashed var(--mud-palette-text-secondary);
+}
+
+.trend-axis {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
+    font-size: .72rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.trend-selected,
+.trend-note {
+    margin-top: 8px;
+    font-size: .85rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+    .trend-selected strong {
+        color: var(--mud-palette-text-primary);
+    }
+
+.trend-empty {
+    color: var(--mud-palette-text-secondary);
+}

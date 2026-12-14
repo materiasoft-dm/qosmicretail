@@ -1,0 +1,80 @@
+@* Sales per day for the last 30 days as bars, with the branch's daily target as a dashed line.
+   Plain HTML/CSS so it reflows on phones; each day's column shows its date and amount on hover/tap. *@
+@if (Points.Count == 0)
+{
+    <div class="trend-empty">No sales data yet.</div>
+}
+else
+{
+    <div class="trend-summary">
+        <div><span class="trend-summary-label">30-day total</span><strong>@Money.Format(Total)</strong></div>
+        <div><span class="trend-summary-label">Daily average</span><strong>@Money.Format(Average)</strong></div>
+        @if (Best is { Amount: > 0 } best)
+        {
+            <div><span class="trend-summary-label">Best day</span><strong>@Money.Format(best.Amount)</strong><span class="trend-summary-sub">@best.Date.ToString("ddd d MMM")</span></div>
+        }
+        @if (HasTarget)
+        {
+            <div><span class="trend-summary-label">Days on target</span><strong>@DaysOnTarget of @Points.Count</strong></div>
+        }
+    </div>
+
+    @if (HasTarget)
+    {
+        <div class="trend-key"><span class="trend-key-line"></span>Daily target @Money.Format(Target!.Value)</div>
+    }
+    <div class="trend-plot" role="img" aria-label="@AriaLabel">
+        @if (HasTarget)
+        {
+            <div class="trend-target" style="bottom: @Pct(Target!.Value)%"></div>
+        }
+        <div class="trend-bars">
+            @for (var i = 0; i < Points.Count; i++)
+            {
+                var p = Points[i];
+                var isToday = i == Points.Count - 1;
+                var tip = $"{(isToday ? "Today" : p.Date.ToString("ddd d MMM"))}: {Money.Format(p.Amount)}";
+                <div class="trend-col @(_selected == i ? "selected" : null) @(i < Points.Count / 3 ? "tip-right" : i > Points.Count * 2 / 3 ? "tip-left" : null)"
+                     title="@tip" data-tip="@tip" @onclick="@(() => _selected = _selected == i ? null : i)">
+                    <div class="trend-bar @(isToday ? "today" : null)" style="height: @Pct(p.Amount)%"></div>
+                </div>
+            }
+        </div>
+    </div>
+    <div class="trend-axis">
+        <span>@Points[0].Date.ToString("d MMM")</span>
+        <span>@Points[Points.Count / 2].Date.ToString("d MMM")</span>
+        <span>Today</span>
+    </div>
+    @if (_selected is int s && s < Points.Count)
+    {
+        <div class="trend-selected">@(s == Points.Count - 1 ? "Today (so far)" : Points[s].Date.ToString("dddd d MMM")): <strong>@Money.Format(Points[s].Amount)</strong></div>
+    }
+    @if (!HasTarget)
+    {
+        <div class="trend-note">No daily target set. Add one with Customize, or under Locations.</div>
+    }
+}
+
+@code {
+    [Parameter] public List<DailySalesPointDto> Points { get; set; } = new();
+    [Parameter] public decimal? Target { get; set; }
+
+    private int? _selected;
+
+    private bool HasTarget => Target is > 0;
+    private decimal Total => Points.Sum(p => p.Amount);
+    private decimal Average => Points.Count == 0 ? 0 : Total / Points.Count;
+    private DailySalesPointDto? Best => Points.OrderByDescending(p => p.Amount).FirstOrDefault();
+    private int DaysOnTarget => HasTarget ? Points.Count(p => p.Amount >= Target!.Value) : 0;
+
+    // Headroom above the tallest bar (or the target) so neither touches the top.
+    private decimal Scale => Math.Max(Points.Count == 0 ? 0 : Points.Max(p => p.Amount), Target ?? 0) * 1.1m;
+
+    private string Pct(decimal amount) =>
+        (Scale <= 0 ? 0 : Math.Clamp(amount / Scale * 100, 0, 100)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private string AriaLabel =>
+        $"Daily sales for the last {Points.Count} days: total {Money.Format(Total)}, average {Money.Format(Average)} a day"
+        + (HasTarget ? $", {DaysOnTarget} days at or above the {Money.Format(Target!.Value)} target." : ".");
+}

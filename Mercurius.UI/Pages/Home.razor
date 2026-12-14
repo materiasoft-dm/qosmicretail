@@ -158,6 +158,10 @@ else
                                 <TargetProgress Value="_d.PreviousMonthSales" Target="_d.MonthlySalesTargetAmount" Unit="sold last month" />
                                 break;
 
+                            case DashboardWidgets.DailySalesTrend:
+                                <DailySalesTrend Points="_d.DailySalesTrend" Target="_d.DailySalesTargetAmount" />
+                                break;
+
                             case DashboardWidgets.MonthlyNewCustomers:
                                 <div class="big-number">@_d.NewCustomersThisMonth</div>
                                 <div class="mud-text-secondary">new @(_d.NewCustomersThisMonth == 1 ? "customer" : "customers") this month</div>
@@ -272,6 +276,7 @@ else
         new(DashboardWidgets.MonthlyTarget, "Sales overview", "Revenue at this branch", "bi-graph-up-arrow", "primary", true),
         new(DashboardWidgets.DailySales, "Today's sales", "Against the daily target", "bi-bullseye", "success", false),
         new(DashboardWidgets.PreviousMonthSales, "Last month", "Against the monthly target", "bi-calendar-check", "info", false),
+        new(DashboardWidgets.DailySalesTrend, "Daily sales trend", "Last 30 days at this branch", "bi-bar-chart", "success", true),
         new(DashboardWidgets.Shortcuts, "Quick actions", "Jump straight to common tasks", "bi-lightning-charge", "primary", false),
         new(DashboardWidgets.MonthlyNewCustomers, "New customers", "Signed up this month", "bi-person-plus", "info", false),
         new(DashboardWidgets.ItemsSoldToday, "Items sold today", "Best sellers first", "bi-bag-check", "success", false),
@@ -373,7 +378,7 @@ else
 
     private void Show(DashboardWidgetLayoutDto widget) => widget.Hidden = false;
 
-    private static bool IsTargetWidget(string id) => id is DashboardWidgets.DailySales or DashboardWidgets.PreviousMonthSales;
+    private static bool IsTargetWidget(string id) => id is DashboardWidgets.DailySales or DashboardWidgets.PreviousMonthSales or DashboardWidgets.DailySalesTrend;
 
     // The targets belong to the branch (Settings → Locations), so editing needs that permission.
     private bool CanEditTargets => CurrentUser.User.CurrentLocationId != null && _user.Can(ModuleRegistry.Pages.CONFIG_LOCATIONS);

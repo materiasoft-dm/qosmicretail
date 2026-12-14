@@ -32,6 +32,8 @@ namespace Mercurius.Controllers.Api
             (DashboardWidgets.MonthlyTarget, ModuleRegistry.Pages.CLIENT_DASHBOARD_MonthlyTargetWidget),
             (DashboardWidgets.DailySales, ModuleRegistry.Pages.CLIENT_DASHBOARD_DailySalesWidget),
             (DashboardWidgets.PreviousMonthSales, ModuleRegistry.Pages.CLIENT_DASHBOARD_PreviousMonthSalesWidget),
+            // Same figures as the daily sales widget, so the same permission.
+            (DashboardWidgets.DailySalesTrend, ModuleRegistry.Pages.CLIENT_DASHBOARD_DailySalesWidget),
             (DashboardWidgets.MonthlyNewCustomers, ModuleRegistry.Pages.CLIENT_DASHBOARD_MonthlyNewCustomers),
             (DashboardWidgets.ItemsSoldToday, ModuleRegistry.Pages.CLIENT_DASHBOARD_ItemsSoldTodayWidget),
             (DashboardWidgets.StockWarning, ModuleRegistry.Pages.CLIENT_DASHBOARD_StockWarningWidget),
@@ -70,14 +72,15 @@ namespace Mercurius.Controllers.Api
             var firstOfLastMonth = Utc(firstOfThisMonthLocal.AddMonths(-1));
             var lastTickLastMonth = firstOfThisMonth.AddTicks(-1);
 
-            if (visible.Contains(DashboardWidgets.DailySales) || visible.Contains(DashboardWidgets.PreviousMonthSales))
+            if (visible.Contains(DashboardWidgets.DailySales) || visible.Contains(DashboardWidgets.PreviousMonthSales)
+                || visible.Contains(DashboardWidgets.DailySalesTrend))
             {
                 var targets = (await _unitOfWork.Repository<LocationSetting>().FindAsync(
                     t => t.LocationId == locationId
                       && (t.SettingCode == LocationSettingKeys.DailySalesTargetAmount || t.SettingCode == LocationSettingKeys.MonthlySalesTargetAmount), ct))
                     .ToList();
                 decimal? Target(string code) => LocationTargets.Parse(targets.FirstOrDefault(t => t.SettingCode == code)?.SettingValue);
-                if (visible.Contains(DashboardWidgets.DailySales)) dto.DailySalesTargetAmount = Target(LocationSettingKeys.DailySalesTargetAmount);
+                if (visible.Contains(DashboardWidgets.DailySales) || visible.Contains(DashboardWidgets.DailySalesTrend)) dto.DailySalesTargetAmount = Target(LocationSettingKeys.DailySalesTargetAmount);
                 if (visible.Contains(DashboardWidgets.PreviousMonthSales)) dto.MonthlySalesTargetAmount = Target(LocationSettingKeys.MonthlySalesTargetAmount);
             }
 
@@ -108,6 +111,32 @@ namespace Mercurius.Controllers.Api
                 }
                 dto.ThisMonthSales = SumLineTotal(ItemsBetween(firstOfThisMonth, lastTickThisMonth));
                 dto.PreviousMonthSales = SumLineTotal(ItemsBetween(firstOfLastMonth, lastTickLastMonth));
+            }
+
+            if (visible.Contains(DashboardWidgets.DailySalesTrend))
+            {
+                // Last 30 local days, today included. Same sales figure as "Today's sales".
+                var firstDayLocal = localToday.AddDays(-29);
+                var from = Utc(firstDayLocal);
+                var trendInvoices = _unitOfWork.Query<Invoice>()
+                    .Where(i => i.StatusId != (int)StatusCollection.InvoiceStatus.Deleted
+                             && i.LocationId == locationId
+                             && i.InvoiceDate >= from && i.InvoiceDate <= dayEnd)
+                    .Select(i => new { i.Id, i.InvoiceDate })
+                    .ToList();
+                var trendIds = trendInvoices.Select(i => i.Id).ToList();
+                var lineTotals = trendIds.Count == 0 ? new List<(int InvoiceId, decimal Total)>()
+                    : _unitOfWork.Query<InvoiceItem>().Where(ii => trendIds.Contains(ii.InvoiceId))
+                        .Select(ii => new { ii.InvoiceId, ii.CustomTotalPrice, ii.SalePrice, ii.Quantity })
+                        .ToList()
+                        .Select(x => (InvoiceId: x.InvoiceId, Total: x.CustomTotalPrice.HasValue && x.CustomTotalPrice.Value > 0 ? x.CustomTotalPrice.Value : x.SalePrice * x.Quantity))
+                        .ToList();
+                var dayOf = trendInvoices.ToDictionary(i => i.Id, i => (i.InvoiceDate + offset).Date);
+                var byDay = lineTotals.GroupBy(l => dayOf[l.InvoiceId]).ToDictionary(g => g.Key, g => g.Sum(l => l.Total));
+                dto.DailySalesTrend = Enumerable.Range(0, 30)
+                    .Select(d => firstDayLocal.AddDays(d))
+                    .Select(day => new DailySalesPointDto { Date = day, Amount = byDay.TryGetValue(day, out var amount) ? amount : 0 })
+                    .ToList();
             }
 
             Dictionary<int, Product>? products = null;

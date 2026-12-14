@@ -5,6 +5,7 @@ namespace Mercurius.Shared.Dashboard
     {
         public const string MonthlyTarget = "MonthlyTargetWidget";
         public const string DailySales = "DailySalesWidget";
+        public const string DailySalesTrend = "DailySalesTrendWidget";
         public const string PreviousMonthSales = "PreviousMonthSalesWidget";
         public const string MonthlyNewCustomers = "MonthlyNewCustomers";
         public const string ItemsSoldToday = "ItemsSoldTodayWidget";
@@ -39,6 +40,9 @@ namespace Mercurius.Shared.Dashboard
         public int PreviousMonthSalesCount { get; set; }
         public int PreviousMonthSalesTarget { get; set; }
 
+        // Sales per day for the last 30 days (the viewer's calendar days, oldest first, today last).
+        public List<DailySalesPointDto> DailySalesTrend { get; set; } = new();
+
         public int NewCustomersThisMonth { get; set; }
 
         public int ItemsSoldTodayTotal { get; set; }
@@ -51,6 +55,13 @@ namespace Mercurius.Shared.Dashboard
         public int ExpiringWithin30Days { get; set; }
         public int ExpiringWithin90Days { get; set; }
         public List<ExpiryItemDto> ExpiringItems { get; set; } = new();
+    }
+
+    public class DailySalesPointDto
+    {
+        // The viewer's local calendar day.
+        public DateTime Date { get; set; }
+        public decimal Amount { get; set; }
     }
 
     public class SoldItemDto
