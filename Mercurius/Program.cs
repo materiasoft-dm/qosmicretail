@@ -531,6 +531,8 @@ app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api"),
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
+// A temporary password (new staff account, admin reset) unlocks only choosing your own.
+app.UseMiddleware<Mercurius.Middleware.MustChangePasswordMiddleware>();
 app.UseAuthorization();
 app.UseAntiforgery();
 

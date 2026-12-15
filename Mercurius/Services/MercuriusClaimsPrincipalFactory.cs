@@ -42,6 +42,11 @@ namespace Mercurius.Services
                 identity.AddClaim(new Claim(Mercurius.Common.Constants.MercuriusClaimTypes.IsPlatformAdmin, "true"));
             }
 
+            if (user.MustChangePassword)
+            {
+                identity.AddClaim(new Claim(Mercurius.Common.Constants.MercuriusClaimTypes.MustChangePassword, "true"));
+            }
+
             var roles = await UserManager.GetRolesAsync(user);
             foreach (var roleName in roles)
             {

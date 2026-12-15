@@ -69,7 +69,8 @@ namespace Mercurius.Controllers.Api
                     RoleIds = roles.Where(roleIdsByName.ContainsKey).Select(r => roleIdsByName[r]).ToList(),
                     IsActive = u.IsActive,
                     IsLockedOut = u.LockoutEnd.HasValue && u.LockoutEnd.Value > DateTimeOffset.UtcNow,
-                    IsCurrentUser = u.Id == currentUserId
+                    IsCurrentUser = u.Id == currentUserId,
+                    MustChangePassword = u.MustChangePassword
                 });
             }
             return Ok(new ListResultDto<UserListItemDto> { Items = items, Total = items.Count });
@@ -107,7 +108,8 @@ namespace Mercurius.Controllers.Api
                 FirstName = request.FirstName.Trim(),
                 LastName = request.LastName.Trim(),
                 IsActive = true,
-                TenantId = _tenant.TenantId
+                TenantId = _tenant.TenantId,
+                MustChangePassword = request.RequirePasswordChange
             };
             var roleNames = await ResolveRoleNamesAsync(request.RoleIds);
             if (!CallerIsPlatformAdmin && roleNames.Contains(DatabaseAdministratorRole)) return DatabaseRolePlatformAdminOnly();
@@ -175,6 +177,8 @@ namespace Mercurius.Controllers.Api
             if (user == null) return NotFound();
             if (user.IsPlatformAdmin && !CallerIsPlatformAdmin) return PlatformAdminOnly();
 
+            // Never on your own account: you'd be asked to change the password you just chose.
+            user.MustChangePassword = request.RequirePasswordChange && user.Id != _userManager.GetUserId(User);
             var token = await _userManager.GeneratePasswordResetTokenAsync(user);
             var result = await _userManager.ResetPasswordAsync(user, token, request.NewPassword ?? string.Empty);
             if (!result.Succeeded) return BadRequest(new { error = Describe(result) });

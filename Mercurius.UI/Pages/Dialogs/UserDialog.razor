@@ -10,7 +10,7 @@
             <MudItem xs="12" sm="6"><MudTextField @bind-Value="_firstName" Label="First name" Variant="Variant.Outlined" /></MudItem>
             <MudItem xs="12" sm="6"><MudTextField @bind-Value="_lastName" Label="Last name" Variant="Variant.Outlined" /></MudItem>
             <MudItem xs="12" sm="6">
-                <MudTextField @bind-Value="_password" Label="Password" Variant="Variant.Outlined"
+                <MudTextField @bind-Value="_password" Label="@(_requireChange ? "Temporary password" : "Password")" Variant="Variant.Outlined"
                               InputType="@(_showPassword ? InputType.Text : InputType.Password)"
                               Adornment="Adornment.End" AdornmentIcon="@(_showPassword ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
                               AdornmentAriaLabel="Show password" OnAdornmentClick="@(() => _showPassword = !_showPassword)" />
@@ -21,6 +21,10 @@
             </MudItem>
             <MudItem xs="12">
                 <MudText Typo="Typo.caption" Class="mud-text-secondary">@PasswordRules.Hint</MudText>
+            </MudItem>
+            <MudItem xs="12">
+                <MudCheckBox T="bool" @bind-Value="_requireChange" Color="Color.Primary" Dense="true" id="requirePasswordChange"
+                             Label="Ask them to choose their own password the first time they sign in" />
             </MudItem>
             <MudItem xs="12">
                 <MudText Typo="Typo.subtitle2" Class="mb-1">Roles</MudText>
@@ -49,6 +53,7 @@
     private string _email = string.Empty, _firstName = string.Empty, _lastName = string.Empty;
     private string _password = string.Empty, _confirmPassword = string.Empty;
     private bool _showPassword;
+    private bool _requireChange = true;
     private readonly HashSet<string> _roleIds = new();
     private bool _busy;
     private string? _error;
@@ -81,7 +86,8 @@
                 FirstName = _firstName.Trim(),
                 LastName = _lastName.Trim(),
                 Password = _password,
-                RoleIds = _roleIds.ToList()
+                RoleIds = _roleIds.ToList(),
+                RequirePasswordChange = _requireChange
             });
             if (!success) { _error = error; return; }
             MudDialog.Close(DialogResult.Ok(true));

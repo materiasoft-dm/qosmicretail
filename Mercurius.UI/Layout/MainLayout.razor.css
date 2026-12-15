@@ -362,3 +362,18 @@ main {
     font-size: 2rem;
     color: var(--mc-text-muted);
 }
+
+/* The change-password screen for a temporary password (ForcedPasswordChange), in place of the app. */
+::deep .forced-password {
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    background: var(--mc-bg, #f5f6f8);
+}
+
+::deep .forced-password-card {
+    width: 100%;
+    max-width: 440px;
+}

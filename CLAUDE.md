@@ -497,6 +497,13 @@ tills selling the last unit, a double-clicked refund or wholesale payment).
 - `GlobalLimiter` (Program.cs) allows 10 sign-in POSTs per minute per client IP on `/account/login` and
   `/api/auth/login` (loopback exempt, for local runs and the E2E suite). Other endpoints are unlimited;
   the named "fixed"/"sliding" policies defined there are not attached to anything.
+- **Temporary passwords** (`MercuriusUser.MustChangePassword`): adding a user (Settings → Users) or an admin
+  password reset ticks "ask them to choose their own password" by default. The flag becomes the
+  `must_change_password` claim; while it's there `MustChangePasswordMiddleware` answers 403 to every API except
+  `api/account/me`, `api/account/change-password` and `api/auth/*`, and `MainLayout` shows only
+  `Layout/ForcedPasswordChange` (no sidebar, no outbox sync). Changing the password clears it (web: cookie reissued;
+  app: `IAppHost.RenewSignInAsync` signs in again, since the stamp change ends its token). Online only. Tests:
+  `StaffPasswordTests`.
 - Non-development requests outside `/api` are redirected to HTTPS (`/api` is left alone so apps built for
   http:// keep working). The mobile app targets `https://` (`ApiConfig.LiveBaseUrl`) — apps need a new
   release to use it.

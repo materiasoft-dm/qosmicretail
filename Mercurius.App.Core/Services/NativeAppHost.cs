@@ -51,6 +51,9 @@ namespace Mercurius.App.Core.Services
             _navigation.NavigateTo($"account/login?ReturnUrl={Uri.EscapeDataString(returnUrl)}");
         }
 
+        public Task<string?> RenewSignInAsync(string email, string newPassword) =>
+            _session.SignInAsync(email, newPassword);
+
         public async Task SignOutAsync()
         {
             await _session.SignOutAsync();

@@ -110,9 +110,17 @@ namespace Mercurius.Controllers.Api
             var user = await _userManager.GetUserAsync(User);
             if (user == null) return Unauthorized();
 
+            if (request.NewPassword == request.CurrentPassword)
+            {
+                return BadRequest(new { error = "Choose a new password, different from the current one." });
+            }
+            // Saved by ChangePasswordAsync together with the new password, and only if it succeeds.
+            var wasTemporary = user.MustChangePassword;
+            user.MustChangePassword = false;
             var result = await _userManager.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
             if (!result.Succeeded)
             {
+                user.MustChangePassword = wasTemporary;
                 return BadRequest(new { error = string.Join(" ", result.Errors.Select(e => e.Description)) });
             }
 

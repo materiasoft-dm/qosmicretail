@@ -33,6 +33,13 @@ namespace Mercurius.Client.Services
 
         /// <summary>Signs out (the app only: the web posts the sign-out form, which clears the cookie on the server).</summary>
         Task SignOutAsync();
+
+        /// <summary>
+        /// After the person changed their own password: the server has already reissued the web's
+        /// cookie, but the app's token carried the old security stamp and is no longer accepted, so
+        /// the app signs in again with the new password. Returns what to tell them if that failed.
+        /// </summary>
+        Task<string?> RenewSignInAsync(string email, string newPassword);
     }
 
     public sealed class WebAppHost : IAppHost
@@ -55,5 +62,7 @@ namespace Mercurius.Client.Services
             _navigation.NavigateTo("account/login", forceLoad: true);
             return Task.CompletedTask;
         }
+
+        public Task<string?> RenewSignInAsync(string email, string newPassword) => Task.FromResult<string?>(null);
     }
 }

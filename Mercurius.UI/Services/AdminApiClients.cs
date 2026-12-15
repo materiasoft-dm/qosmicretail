@@ -57,9 +57,9 @@ namespace Mercurius.Client.Services
             return response.IsSuccessStatusCode ? (true, null) : (false, await ApiErrors.ReadAsync(response, "The user couldn't be updated."));
         }
 
-        public async Task<(bool Success, string? Error)> ResetPasswordAsync(string id, string newPassword)
+        public async Task<(bool Success, string? Error)> ResetPasswordAsync(string id, string newPassword, bool requirePasswordChange = true)
         {
-            var response = await _http.PostAsJsonAsync($"api/users/{id}/password", new ResetUserPasswordRequest { NewPassword = newPassword });
+            var response = await _http.PostAsJsonAsync($"api/users/{id}/password", new ResetUserPasswordRequest { NewPassword = newPassword, RequirePasswordChange = requirePasswordChange });
             return response.IsSuccessStatusCode ? (true, null) : (false, await ApiErrors.ReadAsync(response, "The password couldn't be reset."));
         }
     }

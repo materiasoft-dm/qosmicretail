@@ -22,6 +22,13 @@
 @* data-interactive flips to true once WebAssembly has taken over from the prerendered HTML —
    until then the page is visible but buttons don't respond yet (the E2E tests wait for it). *@
 <div class="page" data-interactive="@(_interactive ? "true" : "false")">
+    @if (_mustChangePassword)
+    {
+        @* Still on the password an administrator gave them: nothing else until they choose their own. *@
+        <ForcedPasswordChange Name="@CurrentUser.User.FullName" Email="@CurrentUser.User.Email" />
+    }
+    else
+    {
     <div class="sidebar">
         <NavMenu />
     </div>
@@ -156,6 +163,7 @@
             </ErrorBoundary>
         </article>
     </main>
+    }
 </div>
 
 @code {
@@ -185,6 +193,7 @@
         // profile would only add a 401. (The web never gets here signed out: the server redirects first.)
         var user = AuthState != null ? (await AuthState).User : null;
         if (user?.Identity?.IsAuthenticated != true) return;
+        _mustChangePassword = user.HasClaim(Mercurius.Common.Constants.MercuriusClaimTypes.MustChangePassword, "true");
         try
         {
             Profile ??= await ProfileSource.GetAsync();
@@ -203,6 +212,7 @@
     private ErrorBoundary? _errorBoundary;
     private bool _interactive;
     private bool _accountOpen;
+    private bool _mustChangePassword;
 
     private void ToggleAccount() => _accountOpen = !_accountOpen;
     private void CloseAccount() => _accountOpen = false;
@@ -217,6 +227,9 @@
         Nav.LocationChanged += OnLocationChanged;
         Sync.ChangeQueued += OnChangeQueued;
         StateHasChanged();
+        // Every API but changing the password is refused until then: sending the outbox now would
+        // get its entries marked as refused.
+        if (_mustChangePassword) return;
 
         // Offline support: send anything waiting, keep the till's catalog, and save the pages a
         // cashier needs to open this app with no connection.

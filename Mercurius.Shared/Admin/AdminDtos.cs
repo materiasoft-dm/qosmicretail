@@ -39,6 +39,8 @@ namespace Mercurius.Shared.Admin
         // Locked out after too many failed sign-ins (until LockoutEnd).
         public bool IsLockedOut { get; set; }
         public bool IsCurrentUser { get; set; }
+        // Still has the password an administrator gave them; asked to choose their own at sign-in.
+        public bool MustChangePassword { get; set; }
     }
 
     public class SetUserActiveRequest
@@ -59,12 +61,16 @@ namespace Mercurius.Shared.Admin
         public string LastName { get; set; } = string.Empty;
         public string Password { get; set; } = string.Empty;
         public List<string> RoleIds { get; set; } = new();
+        // The password is a temporary one: they must choose their own the first time they sign in.
+        public bool RequirePasswordChange { get; set; } = true;
     }
 
     // An admin sets a new password for a user who forgot theirs (also clears a lockout).
     public class ResetUserPasswordRequest
     {
         public string NewPassword { get; set; } = string.Empty;
+        // They must choose their own password the next time they sign in.
+        public bool RequirePasswordChange { get; set; } = true;
     }
 
     public class LogFileDto

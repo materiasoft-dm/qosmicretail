@@ -34,5 +34,10 @@ namespace Mercurius.Repo.IdentityModel
         // itself (create/suspend tenants) or deliberately bypass another entity's tenant filter.
         // See §3.6/§4.3.
         public bool IsPlatformAdmin { get; set; }
+
+        // Set when an administrator gives the user a password (a new account, or a reset): until
+        // they choose their own, every API but changing it is refused (MustChangePasswordMiddleware)
+        // and the app shows only the change-password screen. Cleared by api/account/change-password.
+        public bool MustChangePassword { get; set; }
     }
 }

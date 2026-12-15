@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @inject AccountApiClient Api
 @inject ISnackbar Snackbar
+@inject IAppHost Host
 
 <PageTitle>Account settings</PageTitle>
 
@@ -109,8 +110,11 @@ else
                 _passwordError = error;
                 return;
             }
+            // The app's sign-in ended with the old password: sign in again with the new one.
+            var renewError = await Host.RenewSignInAsync(_profile?.Email ?? string.Empty, _newPassword);
             _currentPassword = _newPassword = _confirmPassword = string.Empty;
-            Snackbar.Add("Your password was changed.", Severity.Success);
+            if (renewError != null) Snackbar.Add($"Your password was changed. {renewError}", Severity.Warning);
+            else Snackbar.Add("Your password was changed.", Severity.Success);
         }
         finally
         {

@@ -46,6 +46,10 @@
                 {
                     <MudChip T="string" Size="Size.Small" Color="Color.Warning">Locked out</MudChip>
                 }
+                @if (context.MustChangePassword)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">Temporary password</MudChip>
+                }
             </MudTd>
             <MudTd DataLabel="Actions">
                 <BusyButton Size="Size.Small" Variant="Variant.Outlined" Class="me-1" OnClick="@(() => EditRolesAsync(context))">Roles</BusyButton>
@@ -125,7 +129,8 @@
         var parameters = new DialogParameters<ResetPasswordDialog>
         {
             { d => d.UserId, user.Id },
-            { d => d.UserName, string.IsNullOrEmpty(user.Email) ? user.UserName : user.Email }
+            { d => d.UserName, string.IsNullOrEmpty(user.Email) ? user.UserName : user.Email },
+            { d => d.IsCurrentUser, user.IsCurrentUser }
         };
         var dialog = await DialogService.ShowAsync<ResetPasswordDialog>("Reset password", parameters,
             new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
