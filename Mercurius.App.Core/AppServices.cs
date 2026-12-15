@@ -20,6 +20,12 @@ namespace Mercurius.App.Core
             services.AddSingleton<AppDatabase>();
             services.AddSingleton<AppSession>();
             services.AddSingleton<OfflineDataSync>();
+            if (options.QuitForUpdate != null)
+            {
+                // Only where the app can replace itself (Windows): the top bar's update notice finds it.
+                services.AddSingleton<AppUpdater>();
+                services.AddSingleton<IAppUpdates>(sp => sp.GetRequiredService<AppUpdater>());
+            }
             services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(new AppLoggerProvider(options));
 
             services.AddMercuriusClientServices();

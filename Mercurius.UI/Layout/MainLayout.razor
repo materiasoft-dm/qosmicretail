@@ -6,6 +6,7 @@
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject Mercurius.Client.Services.IAppHost Host
+@inject IServiceProvider Services
 @* Constructed here so it starts recording from the first page (BackButton reads it). *@
 @inject Mercurius.Client.Services.NavigationHistory NavHistory
 @implements IDisposable
@@ -39,6 +40,7 @@
             </div>
             <div class="topbar-actions">
                 <SyncIndicator />
+                <AppUpdateNotice />
                 <AuthorizeView Policy="@ModuleRegistry.Pages.NEWSALE_CREATE">
                     <MudButton Href="sell" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                                StartIcon="@Icons.Material.Filled.PointOfSale" Class="d-none d-sm-inline-flex">New sale</MudButton>
@@ -83,6 +85,24 @@
                             <a class="account-menu-item" href="account/settings" @onclick="CloseAccount">
                                 <i class="bi bi-person-gear"></i> Account settings
                             </a>
+                            @if (AppWindow is { } window)
+                            {
+                                @* Windows app only: the counter-terminal switches (IAppWindow). *@
+                                <div class="account-menu-divider"></div>
+                                <button type="button" class="account-menu-item" id="fullScreenToggle"
+                                        @onclick="() => { window.SetFullScreen(!window.IsFullScreen); CloseAccount(); }">
+                                    <i class="bi @(window.IsFullScreen ? "bi-fullscreen-exit" : "bi-fullscreen")"></i>
+                                    @(window.IsFullScreen ? "Exit full screen" : "Full screen")
+                                </button>
+                                <button type="button" class="account-menu-item" id="startupToggle"
+                                        @onclick="() => window.SetStartsWithWindows(!window.StartsWithWindows)">
+                                    <i class="bi @(window.StartsWithWindows ? "bi-check-square" : "bi-square")"></i>
+                                    Open when Windows starts
+                                </button>
+                                <button type="button" class="account-menu-item" id="closeAppButton" @onclick="window.Close">
+                                    <i class="bi bi-x-circle"></i> Close Mercurius
+                                </button>
+                            }
                             <div class="account-menu-divider"></div>
                             @if (Host.IsNativeApp)
                             {
@@ -186,6 +206,9 @@
 
     private void ToggleAccount() => _accountOpen = !_accountOpen;
     private void CloseAccount() => _accountOpen = false;
+
+    private Mercurius.Client.Services.IAppWindow? AppWindow =>
+        Services.GetService(typeof(Mercurius.Client.Services.IAppWindow)) as Mercurius.Client.Services.IAppWindow;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {

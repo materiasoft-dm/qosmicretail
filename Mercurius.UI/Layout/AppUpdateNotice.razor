@@ -1,0 +1,55 @@
+@* "Update available" in the top bar of the Windows app (IAppUpdates). Nothing on the web or when up
+   to date. A click asks first (the app closes for about a minute while the installer runs), then shows
+   the download's progress in the same chip; nothing else on the screen is covered or blocked. *@
+@implements IDisposable
+@inject IServiceProvider Services
+@inject IDialogService Dialogs
+
+@if (_updates is { State.UpdateAvailable: true } u)
+{
+    var s = u.State;
+    <button type="button" class="sync-chip update-chip" id="appUpdateChip" disabled="@(s.Progress != null || s.Installing)"
+            title="@(s.Error ?? $"Mercurius {s.AvailableVersion} is available (this is {s.CurrentVersion}).")" @onclick="InstallAsync">
+        @if (s.Installing)
+        {
+            <i class="bi bi-arrow-repeat sync-spin"></i><span>Installing… the app will reopen</span>
+        }
+        else if (s.Progress is double p)
+        {
+            <i class="bi bi-cloud-arrow-down"></i><span>Downloading update @((int)p)%</span>
+        }
+        else
+        {
+            <i class="bi @(s.Error != null ? "bi-exclamation-triangle" : "bi-arrow-up-circle")"></i>
+            <span>@(s.Error != null ? "Update failed · retry" : $"Update to {s.AvailableVersion}")</span>
+        }
+    </button>
+}
+
+@code {
+    private Mercurius.Client.Services.IAppUpdates? _updates;
+
+    protected override void OnInitialized()
+    {
+        _updates = Services.GetService(typeof(Mercurius.Client.Services.IAppUpdates)) as Mercurius.Client.Services.IAppUpdates;
+        if (_updates != null) _updates.Changed += OnChanged;
+    }
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task InstallAsync()
+    {
+        if (_updates == null) return;
+        var s = _updates.State;
+        var ok = await Dialogs.ShowMessageBoxAsync($"Update to Mercurius {s.AvailableVersion}?",
+            "Mercurius will download the update, close, install it and open again by itself. That takes about a minute. " +
+            "You stay signed in, and changes that haven't been sent yet are kept on this computer.",
+            yesText: "Update now", cancelText: "Later");
+        if (ok == true) await _updates.InstallAsync();
+    }
+
+    public void Dispose()
+    {
+        if (_updates != null) _updates.Changed -= OnChanged;
+    }
+}

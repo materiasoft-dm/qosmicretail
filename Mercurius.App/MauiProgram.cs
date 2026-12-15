@@ -1,5 +1,6 @@
 using Mercurius.App.Core;
 using Mercurius.App.Core.Services;
+using Microsoft.Maui.LifecycleEvents;
 
 namespace Mercurius.App;
 
@@ -32,8 +33,17 @@ public static class MauiProgram
                 : platform == DevicePlatform.Android ? "Android app"
                 : "iOS app",
             // "1.0.5" (Windows reports four parts: 1.0.5.5).
-            Version = string.Join('.', AppInfo.Current.VersionString.Split('.').Take(3))
+            Version = string.Join('.', AppInfo.Current.VersionString.Split('.').Take(3)),
+            // Windows updates itself from the Install page (AppUpdater); Android/iOS install by hand.
+            QuitForUpdate = platform == DevicePlatform.WinUI ? () => Application.Current?.Quit() : null
         });
+
+#if WINDOWS
+        // Counter-terminal feel: full screen over the taskbar, opens when Windows starts (WindowsAppWindow).
+        builder.ConfigureLifecycleEvents(events => events.AddWindows(windows =>
+            windows.OnWindowCreated(window => WindowsAppWindow.Attach(window))));
+        builder.Services.AddSingleton<Mercurius.Client.Services.IAppWindow, WindowsAppWindow>();
+#endif
 
         return builder.Build();
     }

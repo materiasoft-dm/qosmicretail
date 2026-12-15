@@ -3,6 +3,8 @@
 ; %LOCALAPPDATA%\Programs\Mercurius, with Start menu and desktop shortcuts. Upgrading installs over
 ; the old version; the app's own data (sign-in, unsent sales, saved data) is in its data folder and
 ; is kept, also on uninstall (removing it could lose sales that were never sent).
+; The app turns on "open when Windows starts" itself on its first run (HKCU\...\Run\Mercurius); the
+; uninstaller removes that entry.
 ; Not code-signed: Windows SmartScreen asks once ("More info" -> "Run anyway").
 ;
 ;   iscc /DAppVersion=1.0.5 /DSourceDir=..\..\out\win /DOutputDir=..\..\out Mercurius.iss
@@ -52,5 +54,10 @@ Type: filesandordirs; Name: "{app}\*"
 Name: "{userprograms}\Mercurius"; Filename: "{app}\Mercurius.App.exe"
 Name: "{userdesktop}\Mercurius"; Filename: "{app}\Mercurius.App.exe"; Tasks: desktopicon
 
+[Registry]
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueName: "Mercurius"; ValueType: none; Flags: uninsdeletevalue dontcreatekey
+
 [Run]
 Filename: "{app}\Mercurius.App.exe"; Description: "Open Mercurius"; Flags: nowait postinstall skipifsilent
+; An update started from inside the app (AppUpdater runs this installer with /SILENT): open it again.
+Filename: "{app}\Mercurius.App.exe"; Flags: nowait; Check: WizardSilent

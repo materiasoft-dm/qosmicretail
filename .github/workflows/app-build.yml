@@ -102,6 +102,30 @@ jobs:
           Stop-Process -Id $p.Id -Force
           echo "::notice title=Step 3b::The app started and was still running after 30 s"
 
+      - name: Update test (install, then update over the running app the way the app does it)
+        shell: pwsh
+        run: |
+          # AppUpdater starts the installer with these flags and closes itself; the installer must
+          # replace the files and open the app again (Mercurius.iss: [Run] ... Check: WizardSilent).
+          $setup = (Get-Item "out/Mercurius-Setup-$env:VERSION.exe").FullName
+          $flags = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS"
+          $exe = "$env:LOCALAPPDATA\Programs\Mercurius\Mercurius.App.exe"
+          $i = Start-Process -FilePath $setup -ArgumentList $flags -PassThru -Wait
+          if ($i.ExitCode -ne 0 -or !(Test-Path $exe)) { echo "::error::First install failed (exit $($i.ExitCode))"; exit 1 }
+          Start-Sleep -Seconds 15
+          $first = Get-Process Mercurius.App -ErrorAction SilentlyContinue
+          if (!$first) { echo "::error::The installer didn't open the app after a silent install"; exit 1 }
+          echo "::notice title=Step 3c::Silent install OK and the app opened (pid $($first.Id))"
+          # Update over the running app: the installer closes it, replaces the files, opens it again.
+          $u = Start-Process -FilePath $setup -ArgumentList $flags -PassThru -Wait
+          Start-Sleep -Seconds 15
+          $after = Get-Process Mercurius.App -ErrorAction SilentlyContinue
+          if ($u.ExitCode -ne 0) { echo "::error::Update over the running app failed (exit $($u.ExitCode))"; exit 1 }
+          if (!$after) { echo "::error::The app didn't reopen after the update"; exit 1 }
+          if ($after.Id -contains $first.Id) { echo "::error::The old app was still running: it wasn't closed for the update"; exit 1 }
+          echo "::notice title=Step 3d::Update over the running app OK: closed, replaced, reopened (pid $($after.Id))"
+          $after | Stop-Process -Force
+
       - uses: actions/upload-artifact@v4
         with:
           name: Mercurius-Windows

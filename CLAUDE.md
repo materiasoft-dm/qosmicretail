@@ -193,7 +193,16 @@ SQLite file, which no browser can clear. Same look as the web because it runs th
 - **Sync spinner** (`SyncActivity`, singleton in Mercurius.UI): background work wraps itself in
   `activity.Begin("what")`; `SyncIndicator` shows a small spinning icon while anything runs (web and app).
   Connection pings aren't shown.
-- Not done yet: downloads/printing inside the app, iOS build, update check.
+- **Over-the-air updates (Windows)** (`AppUpdater`, registered only when `AppOptions.QuitForUpdate` is set):
+  checks `api/downloads` (App.Version) at start/sign-in and hourly; `Layout/AppUpdateNotice` shows "Update to
+  1.0.N"; installing downloads `/Downloads/App/Windows` with the bearer token, checks it's an exe, runs it with
+  `/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS` and quits; `Mercurius.iss` reopens the app after a
+  silent install. The Windows job's "Update test" step installs and updates over the running app on the runner.
+  Only versions published with `[publish]` are offered. DevHost: `--Version=1.0.1 --SelfUpdate=true` shows the chip.
+- **Counter-terminal mode (Windows)** (`Platforms/Windows/WindowsAppWindow.cs`, `IAppWindow`): full screen over
+  the taskbar and "open when Windows starts" (HKCU Run value `Mercurius`), both on by default from the first run;
+  switches and "Close Mercurius" in the account menu. Alt+F4 also closes.
+- Not done yet: downloads/printing inside the app, iOS build, Android self-update.
 
 ### End-to-end tests (`Mercurius.E2ETests`)
 

@@ -15,6 +15,12 @@ namespace Mercurius.App.Core.Services
         /// <summary>This build's version, shown on the sign-in page.</summary>
         public string Version { get; set; } = "1.0.0";
 
+        /// <summary>
+        /// Set on Windows: the app can update itself from the live site's Install page (AppUpdater).
+        /// Called to close the app once the installer has started.
+        /// </summary>
+        public Action? QuitForUpdate { get; set; }
+
         /// <summary>How long a read waits for the server before the saved copy is shown instead.</summary>
         public TimeSpan ReadTimeout { get; set; } = TimeSpan.FromSeconds(10);
     }

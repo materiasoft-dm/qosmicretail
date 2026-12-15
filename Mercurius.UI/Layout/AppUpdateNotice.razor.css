@@ -1,0 +1,39 @@
+.sync-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    height: 32px;
+    padding: 0 0.75rem;
+    border-radius: 999px;
+    border: 1px solid #a7f3d0;
+    background: #ecfdf5;
+    color: #047857;
+    font: inherit;
+    font-size: 0.8rem;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+    .sync-chip:disabled {
+        cursor: default;
+    }
+
+    .sync-chip:hover:not(:disabled) {
+        filter: brightness(0.97);
+    }
+
+.sync-spin {
+    display: inline-block;
+    animation: update-spin 0.9s linear infinite;
+}
+
+@keyframes update-spin {
+    to { transform: rotate(360deg); }
+}
+
+@media (max-width: 575.98px) {
+    .sync-chip span {
+        display: none;
+    }
+}
