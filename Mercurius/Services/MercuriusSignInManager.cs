@@ -9,7 +9,8 @@ namespace Mercurius.Services
     /// Identity's sign-in manager, plus: a deactivated user (MercuriusUser.IsActive = false) can't
     /// sign in. Both password sign-ins — the web form (PasswordSignInAsync, which calls this) and
     /// the mobile app (Api/AuthController) — go through CheckPasswordSignInAsync, so a deactivated
-    /// account gets SignInResult.NotAllowed on both.
+    /// account gets SignInResult.NotAllowed on both, and so does a user whose business (Tenant) is
+    /// suspended.
     ///
     /// The check runs only AFTER the password is verified (unlike CanSignInAsync, which Identity
     /// calls before looking at the password): otherwise anyone who knew an email address could
@@ -26,15 +27,29 @@ namespace Mercurius.Services
             IOptions<IdentityOptions> optionsAccessor,
             ILogger<SignInManager<MercuriusUser>> logger,
             IAuthenticationSchemeProvider schemes,
-            IUserConfirmation<MercuriusUser> confirmation)
+            IUserConfirmation<MercuriusUser> confirmation,
+            TenantStatus tenantStatus)
             : base(userManager, contextAccessor, claimsFactory, optionsAccessor, logger, schemes, confirmation)
         {
+            _tenantStatus = tenantStatus;
         }
+
+        private readonly TenantStatus _tenantStatus;
 
         public override async Task<SignInResult> CheckPasswordSignInAsync(MercuriusUser user, string password, bool lockoutOnFailure)
         {
             var result = await base.CheckPasswordSignInAsync(user, password, lockoutOnFailure);
-            return result.Succeeded && !user.IsActive ? SignInResult.NotAllowed : result;
+            if (!result.Succeeded) return result;
+            return !user.IsActive || !await _tenantStatus.IsActiveAsync(user.TenantId) ? SignInResult.NotAllowed : result;
+        }
+
+        // What to tell someone refused with NotAllowed (only ever after the right password).
+        public async Task<string> NotAllowedMessageAsync(string? email)
+        {
+            var user = string.IsNullOrWhiteSpace(email) ? null : await UserManager.FindByEmailAsync(email);
+            return user != null && user.IsActive && !await _tenantStatus.IsActiveAsync(user.TenantId)
+                ? "This business's account is suspended. Contact the Mercurius administrator."
+                : "This account has been deactivated. Ask an administrator.";
         }
     }
 }

@@ -779,13 +779,13 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
 
                     b.HasIndex("InvoiceDate");
 
-                    b.HasIndex("InvoiceNumber")
+                    b.HasIndex("StatusId");
+
+                    b.HasIndex("TenantId", "InvoiceNumber")
                         .IsUnique()
                         .HasFilter("[InvoiceNumber] IS NOT NULL");
 
-                    b.HasIndex("StatusId");
-
-                    b.HasIndex("SyncId")
+                    b.HasIndex("TenantId", "SyncId")
                         .IsUnique();
 
                     b.ToTable("Invoices");
@@ -852,7 +852,7 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
 
                     b.HasIndex("StatusId");
 
-                    b.HasIndex("SyncId")
+                    b.HasIndex("TenantId", "SyncId")
                         .IsUnique();
 
                     b.ToTable("InvoiceItems");
@@ -1219,7 +1219,7 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
 
                     b.HasIndex("ProductCode");
 
-                    b.HasIndex("SyncId")
+                    b.HasIndex("TenantId", "SyncId")
                         .IsUnique();
 
                     b.ToTable("Products");
@@ -1518,7 +1518,7 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
 
                     b.HasIndex("SupplierId");
 
-                    b.HasIndex("SyncId")
+                    b.HasIndex("TenantId", "SyncId")
                         .IsUnique()
                         .HasFilter("[SyncId] IS NOT NULL");
 

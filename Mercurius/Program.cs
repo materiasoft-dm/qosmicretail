@@ -204,6 +204,8 @@ builder.Services.ConfigureApplicationCookie(options =>
 
 var jwtSection = builder.Configuration.GetSection("Jwt");
 builder.Services.AddScoped<Mercurius.Services.BearerClaimsCache>();
+builder.Services.AddSingleton<Mercurius.Services.TenantStatus>();
+builder.Services.AddSingleton<Mercurius.Services.ProductImageStore>();
 var jwtKey = jwtSection.GetValue<string>("Key") ?? string.Empty;
 
 builder.Services.AddAuthentication()
@@ -236,6 +238,13 @@ builder.Services.AddAuthentication()
                 if (user == null || !user.IsActive)
                 {
                     context.Fail("This account is no longer active.");
+                    return;
+                }
+                // A suspended business's tokens stop working at once, including old tokens that
+                // carry no security stamp (suspending also changes every stamp in that business).
+                if (!await context.HttpContext.RequestServices.GetRequiredService<Mercurius.Services.TenantStatus>().IsActiveAsync(user.TenantId))
+                {
+                    context.Fail("This business's account is suspended.");
                     return;
                 }
                 var tokenStamp = context.Principal?.FindFirst(MercuriusClaimTypes.SecurityStamp)?.Value;
@@ -526,8 +535,9 @@ if (!app.Environment.IsDevelopment())
 app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api"),
     branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
 
-// Runtime uploads (wwwroot/ProductImages) aren't known at build time, so MapStaticAssets below
-// can't serve them — the classic static file middleware does.
+// Files that aren't known at build time, so MapStaticAssets below can't serve them. (Product photos
+// are not among them any more: they live per business under App_Data, served by
+// ProductImagesController to that business's users only.)
 app.UseStaticFiles();
 app.UseRouting();
 app.UseAuthentication();
@@ -589,6 +599,14 @@ using (var schemaScope = app.Services.CreateScope())
 // ============================================
 
 await SeedDataAsync(app);
+
+// Photos uploaded before they were kept per business move into their business's folder (a no-op
+// once done).
+using (var imageScope = app.Services.CreateScope())
+{
+    await imageScope.ServiceProvider.GetRequiredService<Mercurius.Services.ProductImageStore>()
+        .MoveLegacyAsync(imageScope.ServiceProvider.GetRequiredService<Mercurius.Repo.Repositories.MercuriusDbContext>());
+}
 
 app.Run();
 

@@ -166,6 +166,16 @@ namespace Mercurius.Controllers.Api
             {
                 return BadRequest(new { error = "Supplier and at least one valid product line are required." });
             }
+            // Tenant-filtered lookups: another business's supplier or product isn't found.
+            if (!_unitOfWork.Query<Supplier>().Any(s => s.Id == request.SupplierId))
+            {
+                return BadRequest(new { error = "That supplier wasn't found." });
+            }
+            var lineProductIds = request.Lines.Select(l => l.ProductId).Distinct().ToList();
+            if (_unitOfWork.Query<Product>().Count(p => lineProductIds.Contains(p.Id)) != lineProductIds.Count)
+            {
+                return BadRequest(new { error = "A product on this order wasn't found." });
+            }
 
             var order = new PurchaseOrder
             {

@@ -51,6 +51,14 @@ namespace Mercurius.Shared.Admin
         public string? ContactNumber { get; set; }
         public string AdminEmail { get; set; } = string.Empty;
         public string AdminPassword { get; set; } = string.Empty;
+        // The admin must choose their own password at first sign-in (MustChangePassword).
+        public bool RequirePasswordChange { get; set; } = true;
+    }
+
+    // Suspending (false) or reactivating (true) a tenant from its details dialog.
+    public class SetTenantActiveRequestDto
+    {
+        public bool IsActive { get; set; }
     }
 
     // Editing a tenant's own details from its details dialog on the Tenants page.

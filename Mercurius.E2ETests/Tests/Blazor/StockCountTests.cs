@@ -62,7 +62,7 @@ public class StockCountTests : BlazorTestBase
         var email = $"counter-{stamp}@e2e.test";
         var user = await Context.APIRequest.PostAsync("/api/users", new APIRequestContextOptions
         {
-            DataObject = new { email, firstName = "Cora", lastName = "Counter", password = StaffPassword, roleIds = new[] { roleId } }
+            DataObject = new { email, firstName = "Cora", lastName = "Counter", password = StaffPassword, roleIds = new[] { roleId }, requirePasswordChange = false }
         });
         Assert.True(user.Ok, await user.TextAsync());
 

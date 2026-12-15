@@ -112,6 +112,8 @@ public class BlazorAdminTests : BlazorTestBase
         await FillFieldAsync("Contact number", "0917 555 0101");
         await FillFieldAsync("Email (sign-in)", email);
         await FillFieldAsync("Password", password);
+        // This test signs in as the new admin straight away, so no temporary password.
+        await Page.GetByLabel("Ask them to choose their own password the first time they sign in").UncheckAsync();
         await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create tenant" }).ClickAsync();
         await Assertions.Expect(Rows.Filter(new LocatorFilterOptions { HasTextString = business })).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
 
@@ -165,6 +167,8 @@ public class BlazorAdminTests : BlazorTestBase
         await FillFieldAsync("Contact number", "0917 555 0101");
         await FillFieldAsync("Email (sign-in)", email);
         await FillFieldAsync("Password", password);
+        // This test signs in as the new admin straight away, so no temporary password.
+        await Page.GetByLabel("Ask them to choose their own password the first time they sign in").UncheckAsync();
         await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create tenant" }).ClickAsync();
         await Assertions.Expect(Rows.Filter(new LocatorFilterOptions { HasTextString = $"E2E Pharmacy {stamp}" })).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
 

@@ -73,6 +73,14 @@ namespace Mercurius.Middleware
                 context.Response.StatusCode = StatusCodes.Status409Conflict;
                 await context.Response.WriteAsJsonAsync(new { error = "Someone else changed the same stock or order at the same moment, so nothing was saved. Please try again." });
             }
+            catch (Mercurius.Repo.Repositories.CrossTenantReferenceException ex) when (context.Request.Path.StartsWithSegments("/api") && !context.Response.HasStarted)
+            {
+                // A request named another business's record (MercuriusDbContext refused to save it).
+                // Answered like a record that doesn't exist, which is what it is to this business.
+                _logger.LogWarning(ex, "Cross-business reference refused on {Method} {Path}", context.Request.Method, context.Request.Path);
+                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                await context.Response.WriteAsJsonAsync(new { error = "A record in this request wasn't found." });
+            }
             catch (Exception ex)
             {
                 await HandleExceptionAsync(context, ex);

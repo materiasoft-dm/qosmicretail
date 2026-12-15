@@ -180,6 +180,21 @@ namespace Mercurius.Services.Loyverse
             return (scope, scope.ServiceProvider.GetRequiredService<IUnitOfWork>());
         }
 
+        // Everything a sync writes goes to the business that started it (every query and insert runs
+        // as that tenant, Open) and to one of that business's own branches: the starter's current
+        // branch if it is one, else the business's first branch.
+        private int ResolveBranch(int tenantId, int requested)
+        {
+            var (scope, uow) = Open(tenantId);
+            using (scope)
+            {
+                var branches = uow.Query<Location>();
+                if (requested > 0 && branches.Any(l => l.Id == requested)) return requested;
+                var first = branches.OrderByDescending(l => l.IsActive).ThenBy(l => l.Id).Select(l => l.Id).FirstOrDefault();
+                return first > 0 ? first : throw new InvalidOperationException("This business has no branch to import into. Add one under Settings → Locations.");
+            }
+        }
+
         public async Task<string?> GetTokenAsync(int tenantId, CancellationToken ct)
         {
             var (scope, uow) = Open(tenantId);
@@ -203,7 +218,9 @@ namespace Mercurius.Services.Loyverse
         public async Task RunAsync(LoyverseSyncJob job, CancellationToken ct)
         {
             var t = job.TenantId;
+            if (t <= 0) throw new InvalidOperationException("The sync has no business to import into.");
             _tracker.Step(t, "Preparing", "Loading the saved access token…");
+            job.LocationId = ResolveBranch(t, job.LocationId);
             var token = await GetTokenAsync(t, ct) ?? throw new InvalidOperationException("No Loyverse access token is saved.");
             var previousStockRead = await GetStockSyncedUtcAsync(t, ct);
             _tracker.Log(t, previousStockRead is DateTime last

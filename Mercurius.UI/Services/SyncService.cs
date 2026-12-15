@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using Mercurius.Shared.Sales;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.JSInterop;
 
 namespace Mercurius.Client.Services
@@ -54,14 +55,43 @@ namespace Mercurius.Client.Services
 
         private readonly IAppHost _host;
         private readonly SyncActivity _activity;
+        private readonly AuthenticationStateProvider _auth;
 
-        public SyncService(HttpClient http, OfflineStoreService store, IJSRuntime js, IAppHost host, SyncActivity activity)
+        public SyncService(HttpClient http, OfflineStoreService store, IJSRuntime js, IAppHost host, SyncActivity activity,
+            AuthenticationStateProvider auth)
         {
             _http = http;
             _store = store;
             _js = js;
             _host = host;
             _activity = activity;
+            _auth = auth;
+        }
+
+        // The signed-in user's business, or null when nobody is signed in.
+        private async Task<int?> CurrentTenantAsync()
+        {
+            var user = (await _auth.GetAuthenticationStateAsync()).User;
+            return int.TryParse(user.FindFirst(Mercurius.Common.Constants.MercuriusClaimTypes.TenantId)?.Value, out var t) ? t : null;
+        }
+
+        // The outbox entries that belong to the signed-in business (and older entries with no business).
+        private async Task<List<OutboxEntry>> MyOutboxAsync()
+        {
+            var tenant = await CurrentTenantAsync();
+            return (await _store.GetOutboxAsync()).Where(e => e.TenantId == null || e.TenantId == tenant).ToList();
+        }
+
+        // The till catalog on this device was downloaded by one business; another business signing in
+        // here starts from an empty one (refilled from the server as soon as it can be reached).
+        private async Task ClaimCatalogAsync()
+        {
+            if (await CurrentTenantAsync() is not int tenant) return;
+            var mine = tenant.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            if (await _store.GetCatalogOwnerAsync() == mine) return;
+            await _store.ReplaceProductsAsync(new List<OfflineProductDto>());
+            await _store.SetCatalogOwnerAsync(mine);
+            _catalogPulledUtc = null;
         }
 
         public SyncStatus Status { get; private set; } = new(true, true, 0, 0, 0, false, false, null, null);
@@ -93,6 +123,7 @@ namespace Mercurius.Client.Services
             }
 
             await MoveLegacyQueueAsync();
+            try { await ClaimCatalogAsync(); } catch (JSException) { }
             await RefreshCountsAsync();
             _ = SyncNowAsync();
 
@@ -121,6 +152,7 @@ namespace Mercurius.Client.Services
         /// <summary>Adds a change to the outbox and tries to send it straight away.</summary>
         public async Task QueueAsync(OutboxEntry entry, bool authRequired = false, bool announce = true)
         {
+            entry.TenantId ??= await CurrentTenantAsync();
             await _store.PutOutboxEntryAsync(entry);
             if (authRequired) Status = Status with { AuthRequired = true };
             await RefreshCountsAsync();
@@ -144,7 +176,7 @@ namespace Mercurius.Client.Services
             }, announce: false);   // the till says so itself
         }
 
-        public async Task<List<OutboxEntry>> GetOutboxAsync() => await _store.GetOutboxAsync();
+        public Task<List<OutboxEntry>> GetOutboxAsync() => MyOutboxAsync();
 
         /// <summary>Puts a refused or conflicting change back in the queue (after the person fixed the cause).</summary>
         public async Task RetryAsync(OutboxEntry entry)
@@ -204,7 +236,7 @@ namespace Mercurius.Client.Services
 
                 var reachedServer = false;
                 var stopped = false;
-                foreach (var entry in (await _store.GetOutboxAsync()).Where(e => e.Status == OutboxEntry.Pending))
+                foreach (var entry in (await MyOutboxAsync()).Where(e => e.Status == OutboxEntry.Pending))
                 {
                     var outcome = await SendAsync(entry);
                     if (outcome == SendOutcome.Unreachable) { stopped = true; break; }
@@ -334,6 +366,10 @@ namespace Mercurius.Client.Services
                 if (products != null)
                 {
                     await _store.ReplaceProductsAsync(products);
+                    if (await CurrentTenantAsync() is int owner)
+                    {
+                        await _store.SetCatalogOwnerAsync(owner.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    }
                     _catalogPulledUtc = DateTime.UtcNow;
                 }
                 Status = Status with { AuthRequired = false };
@@ -425,7 +461,7 @@ namespace Mercurius.Client.Services
         {
             try
             {
-                var entries = await _store.GetOutboxAsync();
+                var entries = await MyOutboxAsync();
                 Status = Status with
                 {
                     Pending = entries.Count(e => e.Status == OutboxEntry.Pending),

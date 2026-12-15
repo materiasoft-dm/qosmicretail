@@ -39,6 +39,10 @@ namespace Mercurius.App.Core.Services
             await transaction.CommitAsync();
         }
 
+        public override Task<string?> GetCatalogOwnerAsync() => _db.GetSettingAsync(CatalogOwnerKey);
+
+        public override Task SetCatalogOwnerAsync(string owner) => _db.SetSettingAsync(CatalogOwnerKey, owner);
+
         public override async Task<List<OfflineProductDto>> GetAllProductsAsync()
         {
             var products = new List<OfflineProductDto>();

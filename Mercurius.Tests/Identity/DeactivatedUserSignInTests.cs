@@ -35,6 +35,8 @@ namespace Mercurius.Tests.Identity
             services.AddSingleton<IHttpContextAccessor>(new HttpContextAccessor { HttpContext = new DefaultHttpContext() });
             services.AddScoped<ICurrentTenantContext>(_ => TestTenantContext.Instance);
             services.AddDbContext<MercuriusDbContext>(options => options.UseSqlite(_connection));
+            services.AddMemoryCache();
+            services.AddSingleton<Mercurius.Services.TenantStatus>();
             services.AddAuthentication().AddIdentityCookies();
             services.AddIdentityCore<MercuriusUser>(o =>
                 {
@@ -110,6 +112,50 @@ namespace Mercurius.Tests.Identity
 
             var result = await SignIn.CheckPasswordSignInAsync(user, Password, lockoutOnFailure: true);
             Assert.True(result.IsLockedOut);
+        }
+
+        private async Task SuspendBusinessAsync()
+        {
+            var db = _scope.ServiceProvider.GetRequiredService<MercuriusDbContext>();
+            var tenant = await db.Tenants.FindAsync(TestTenantContext.DefaultTenantId);
+            if (tenant == null)
+            {
+                db.Tenants.Add(new Mercurius.Repo.Models.Tenant { Id = TestTenantContext.DefaultTenantId, Name = "Suspended Pharmacy", IsActive = false, CreatedDate = DateTime.UtcNow });
+            }
+            else
+            {
+                tenant.IsActive = false;
+            }
+            await db.SaveChangesAsync();
+        }
+
+        [Fact]
+        public async Task ActiveUser_OfASuspendedBusiness_IsRefused_WithTheReason()
+        {
+            var user = await AddUserAsync(active: true);
+            await SuspendBusinessAsync();
+            var manager = (MercuriusSignInManager)SignIn;
+            var result = await manager.CheckPasswordSignInAsync(user, Password, lockoutOnFailure: true);
+            Assert.True(result.IsNotAllowed);
+            Assert.Contains("suspended", await manager.NotAllowedMessageAsync(user.Email));
+        }
+
+        [Fact]
+        public async Task SuspendedBusiness_WithWrongPassword_LooksLikeAnyWrongPassword()
+        {
+            var user = await AddUserAsync(active: true);
+            await SuspendBusinessAsync();
+            var result = await SignIn.CheckPasswordSignInAsync(user, "not-the-password", lockoutOnFailure: true);
+            Assert.False(result.Succeeded);
+            Assert.False(result.IsNotAllowed);
+        }
+
+        [Fact]
+        public async Task DeactivatedUser_GetsTheDeactivatedMessage()
+        {
+            var user = await AddUserAsync(active: false);
+            var manager = (MercuriusSignInManager)SignIn;
+            Assert.Contains("deactivated", await manager.NotAllowedMessageAsync(user.Email));
         }
 
         [Fact]

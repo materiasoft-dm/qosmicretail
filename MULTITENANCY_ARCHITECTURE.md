@@ -1,6 +1,6 @@
 # Mercurius Multitenancy Architecture — Proposed Design
 
-Status: **partially implemented** (checked against the code on 2026-10-15). The core tenant
+Status: **implemented** (see CLAUDE.md "Multi-tenancy" for the current rules, 2026-12-15). Checked against the code on 2026-10-15: The core tenant
 isolation described in §4.1 is in place: `ITenantScoped`, `ICurrentTenantContext` /
 `ITenantScopeOverride` (`HttpContextCurrentTenantContext`), the global query filter in
 `MercuriusDbContext`, `TenantId` auto-stamping in `EfRepository.AddAsync`, and the tenant claim

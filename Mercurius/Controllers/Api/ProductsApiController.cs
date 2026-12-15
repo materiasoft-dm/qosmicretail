@@ -30,15 +30,16 @@ namespace Mercurius.Controllers.Api
         private const long MaxImportBytes = 20 * 1024 * 1024;
 
         private readonly IUnitOfWork _unitOfWork;
-        private readonly IWebHostEnvironment _env;
         private readonly Mercurius.Services.ImportJobTracker _importJobTracker;
         private readonly Mercurius.Services.ProductImportQueue _importQueue;
+        private readonly Mercurius.Services.ProductImageStore _images;
 
-        public ProductsApiController(IUnitOfWork unitOfWork, IWebHostEnvironment env,
-            Mercurius.Services.ImportJobTracker importJobTracker, Mercurius.Services.ProductImportQueue importQueue)
+        public ProductsApiController(IUnitOfWork unitOfWork,
+            Mercurius.Services.ImportJobTracker importJobTracker, Mercurius.Services.ProductImportQueue importQueue,
+            Mercurius.Services.ProductImageStore images)
         {
             _unitOfWork = unitOfWork;
-            _env = env;
+            _images = images;
             _importJobTracker = importJobTracker;
             _importQueue = importQueue;
         }
@@ -187,7 +188,7 @@ namespace Mercurius.Controllers.Api
                 CustomWarning = product.CustomWarning,
                 IsActive = product.IsActive,
                 DetailsVersion = product.DetailsVersion,
-                ImageUrl = string.IsNullOrWhiteSpace(product.ImageFilename) ? null : $"/ProductImages/{product.ImageFilename}",
+                ImageUrl = string.IsNullOrWhiteSpace(product.ImageFilename) ? null : Mercurius.Services.ProductImageStore.Url(product.TenantId, product.ImageFilename),
                 CreateDate = product.CreateDate,
                 UpdatedDate = product.UpdatedDate,
                 CustomFields = product.ProductCategoryId.HasValue
@@ -278,14 +279,11 @@ namespace Mercurius.Controllers.Api
             var product = await _unitOfWork.Repository<Product>().GetByIdAsync(id, ct);
             if (product == null) return NotFound();
 
-            // Same storage as the MVC upload (wwwroot/ProductImages, random name) so both UIs and
-            // existing photos keep working unchanged.
-            var folder = Path.Combine(_env.WebRootPath, "ProductImages");
-            Directory.CreateDirectory(folder);
-            var storedName = $"{Guid.NewGuid():N}{ext}";
-            await using (var stream = new FileStream(Path.Combine(folder, storedName), FileMode.Create))
+            // In this business's own photo folder (ProductImageStore), served only to its users.
+            string storedName;
+            await using (var stream = file.OpenReadStream())
             {
-                await file.CopyToAsync(stream, ct);
+                storedName = await _images.SaveAsync(product.TenantId, stream, ext, ct);
             }
 
             product.ImageFilename = storedName;
@@ -294,7 +292,7 @@ namespace Mercurius.Controllers.Api
             await _unitOfWork.Repository<Product>().UpdateAsync(product, ct);
             await _unitOfWork.SaveChangesAsync(ct);
 
-            return Ok(new { imageUrl = $"/ProductImages/{storedName}" });
+            return Ok(new { imageUrl = Mercurius.Services.ProductImageStore.Url(product.TenantId, storedName) });
         }
 
         // Same payload as the MVC QRCode action (ProductCode + Name), as SVG.
@@ -309,6 +307,8 @@ namespace Mercurius.Controllers.Api
         }
 
         // ------------------------------------------------------------------ CSV import
+
+        private int CurrentTenantId => int.TryParse(User.FindFirstValue(MercuriusClaimTypes.TenantId), out var t) ? t : -1;
 
         // Queues the same background import the MVC Import page uses (ProductImportBackgroundService)
         // and returns a job id to poll.
@@ -332,13 +332,17 @@ namespace Mercurius.Controllers.Api
             }
 
             var jobId = Guid.NewGuid().ToString();
-            _importJobTracker.CreateJob(jobId).FileName = csvFile.FileName;
+            var tenantId = int.TryParse(User.FindFirstValue(MercuriusClaimTypes.TenantId), out var tid) ? tid : 0;
+            if (tenantId <= 0) return Forbid();
+            var job = _importJobTracker.CreateJob(jobId);
+            job.FileName = csvFile.FileName;
+            job.TenantId = tenantId;
             await _importQueue.EnqueueAsync(new Mercurius.Services.ProductImportJob
             {
                 JobId = jobId,
                 FileContent = content,
                 UpdateExisting = updateExisting,
-                TenantId = int.TryParse(User.FindFirstValue(MercuriusClaimTypes.TenantId), out var tid) ? tid : 0,
+                TenantId = tenantId,
                 LocationId = await Mercurius.Services.CurrentLocation.GetIdAsync(_unitOfWork, User),
                 UserId = CurrentUserId
             }, ct);
@@ -350,7 +354,7 @@ namespace Mercurius.Controllers.Api
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PRODUCTS_CREATE)]
         public ActionResult<ProductImportStatusDto> GetImportStatus(string jobId)
         {
-            var state = _importJobTracker.Get(jobId);
+            var state = _importJobTracker.Get(jobId, CurrentTenantId);
             if (state == null) return NotFound();
             return Ok(new ProductImportStatusDto
             {
@@ -373,7 +377,7 @@ namespace Mercurius.Controllers.Api
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PRODUCTS_CREATE)]
         public ActionResult<ProductImportReportDto> GetImportReport(string jobId)
         {
-            var state = _importJobTracker.Get(jobId);
+            var state = _importJobTracker.Get(jobId, CurrentTenantId);
             if (state == null || state.Status != "Completed") return NotFound();
             return Ok(new ProductImportReportDto
             {

@@ -4,7 +4,7 @@
 @using Mercurius.Services.Auditing
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Identity
-@inject SignInManager<MercuriusUser> SignInManager
+@inject Mercurius.Services.MercuriusSignInManager SignInManager
 @inject IAuditLogger AuditLogger
 @inject NavigationManager Nav
 @inject ILogger<Login> Logger
@@ -87,8 +87,8 @@
         {
             // Only returned once the password was right (MercuriusSignInManager checks IsActive after
             // verifying it), so this doesn't tell a stranger which accounts exist or are inactive.
-            await AuditAsync(AuditActions.LoginFailed, $"Web sign-in refused — account deactivated: {Input.Email}");
-            _error = "This account has been deactivated. Ask an administrator.";
+            _error = await SignInManager.NotAllowedMessageAsync(Input.Email);
+            await AuditAsync(AuditActions.LoginFailed, $"Web sign-in refused — {(_error.Contains("suspended") ? "business suspended" : "account deactivated")}: {Input.Email}");
             return;
         }
 

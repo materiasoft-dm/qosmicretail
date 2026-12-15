@@ -186,6 +186,11 @@ namespace Mercurius.Controllers.Api
                 if (problem != null) return BadRequest(new { error = problem });
             }
 
+            if (request.SupplierId is int supplierId && supplierId > 0 && !_unitOfWork.Query<Supplier>().Any(s => s.Id == supplierId))
+            {
+                return BadRequest(new { error = "That supplier wasn't found." });
+            }
+
             PurchaseOrder? purchaseOrder = null;
             if (request.PurchaseOrderId is int poId)
             {

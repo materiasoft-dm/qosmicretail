@@ -37,6 +37,10 @@
             <MudItem xs="12" md="6">
                 <MudTextField @bind-Value="_request.AdminPassword" Label="Password" InputType="InputType.Password" Variant="Variant.Outlined" Required="true" autocomplete="new-password" />
             </MudItem>
+            <MudItem xs="12">
+                <MudCheckBox T="bool" @bind-Value="_request.RequirePasswordChange" Color="Color.Primary" Dense="true" id="tenantRequirePasswordChange"
+                             Label="Ask them to choose their own password the first time they sign in" />
+            </MudItem>
         </MudGrid>
         @if (_error != null)
         {
@@ -69,7 +73,7 @@
             <MudTd DataLabel="Branches" Style="text-align:right;">@context.BranchCount</MudTd>
             <MudTd DataLabel="Users" Style="text-align:right;">@context.UserCount</MudTd>
             <MudTd DataLabel="Status">
-                <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">@(context.IsActive ? "Active" : "Inactive")</MudChip>
+                <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Warning)">@(context.IsActive ? "Active" : "Suspended")</MudChip>
             </MudTd>
             <MudTd DataLabel="Created">@LocalTime.FormatDate(context.CreatedDate)</MudTd>
         </RowTemplate>

@@ -556,6 +556,37 @@ tenant); `AuditTrailApiController` filters by tenant explicitly. Viewing is gate
 `ADMIN - Audit Trail` permission, grantable/revocable per role in Roles management. Reads are not
 audited.
 
+### Multi-tenancy: several businesses on one system (`MULTITENANCY_ARCHITECTURE.md`)
+
+One database; every business row is `ITenantScoped` (`TenantId`), filtered by an EF global query filter
+(`MercuriusDbContext`). A business (Tenant) has many branches (`Location`); the catalog, customers and
+suppliers are shared by its branches, sales/adjustments/shipments record their branch. The platform admin
+(`IsPlatformAdmin`, the seed admin) creates businesses under Settings → Tenants (`PlatformAdminApiController`,
+`TenantProvisioningService`; the first admin can be given a temporary password).
+
+- **Writes can't cross businesses.** `MercuriusDbContext.CheckTenantReferences` refuses any save where a new or
+  changed foreign key on a tenant row points at another tenant's row (`CrossTenantReferenceException`, answered
+  400 by `ExceptionHandlingMiddleware`). New tenant rows with `TenantId` 0 (children added through a parent's
+  collection) take the current tenant on save. Still check ids from requests with a tenant-filtered lookup for a
+  friendly message.
+- **Unique numbers are per business**: `(TenantId, InvoiceNumber)`, `(TenantId, SyncId)` on Product, Invoice,
+  InvoiceItem, ShipmentArrival (migration `TenantScopedUniqueNumbers`). Two Loyverse shops share receipt numbers.
+- **Branch**: `CurrentLocation.GetIdAsync` only ever returns one of the user's own tenant's branches (falls back
+  to its first). The Loyverse sync and CSV import re-check the branch inside the job's tenant and refuse a job
+  with no tenant.
+- **Suspending a business** (`PUT api/platform/tenants/{id}/active`, Suspend on the tenant dialog): sign-in is
+  refused (`MercuriusSignInManager`, after the right password), app tokens fail (`TenantStatus` in
+  `OnTokenValidated`), and every user's stamp changes so browser sessions end within 5 minutes. A business with a
+  platform admin in it can't be suspended.
+- **Product photos** live per business outside wwwroot (`ProductImageStore`: `App_Data/ProductImages/<tenantId>/`,
+  config `ProductImages:Path`), served by `ProductImagesController` (`/ProductImages/{tenantId}/{file}`) only to
+  that business's users. Old photos in `wwwroot/ProductImages` are moved at startup (`MoveLegacyAsync`).
+- **In-memory job state** (CSV import, Loyverse sync) is keyed or checked by tenant (`ImportJobTracker.Get(id, tenant)`).
+- **Devices**: outbox entries carry `TenantId` and are only sent/listed while that business is signed in
+  (`SyncService.MyOutboxAsync`); the till catalog is cleared when another business signs in on the device.
+- Users (`MercuriusUser`) and `AuditLog` are NOT query-filtered: filter by `TenantId` explicitly.
+- Tests: `MultiTenancyTests` (E2E, two businesses), `TenantIsolationTests` (unit).
+
 ### Repository pattern — controllers never touch `DbContext` directly
 
 `IUnitOfWork` / `IRepository<T>` (in `Mercurius.Repo/Repositories/`) wrap `MercuriusDbContext`; controllers depend on `IUnitOfWork` (scoped per request), never the context. `IRepository<T>` covers standard CRUD/paging. For server-paged list endpoints behind the Blazor tables (server-side sort/filter/paging), the API controllers instead call `IUnitOfWork.Query<T>()` (returns `IQueryable<T>` straight off the `DbSet`) and compose `.Where()`/`.OrderBy()`/`.Skip()`/`.Take()` directly — this is the pattern to follow for any new paged list, mirroring `ProductsApiController.Get` as the reference implementation.

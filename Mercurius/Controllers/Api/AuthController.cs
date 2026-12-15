@@ -37,11 +37,11 @@ namespace Mercurius.Controllers.Api
     public class AuthController : ControllerBase
     {
         private readonly UserManager<MercuriusUser> _userManager;
-        private readonly SignInManager<MercuriusUser> _signInManager;
+        private readonly Mercurius.Services.MercuriusSignInManager _signInManager;
         private readonly IConfiguration _configuration;
         private readonly Mercurius.Services.Auditing.IAuditLogger _auditLogger;
 
-        public AuthController(UserManager<MercuriusUser> userManager, SignInManager<MercuriusUser> signInManager,
+        public AuthController(UserManager<MercuriusUser> userManager, Mercurius.Services.MercuriusSignInManager signInManager,
             IConfiguration configuration, Mercurius.Services.Auditing.IAuditLogger auditLogger)
         {
             _userManager = userManager;
@@ -101,8 +101,8 @@ namespace Mercurius.Controllers.Api
                         "Too many failed sign-in attempts. Try again in 15 minutes.")
                     : result.IsNotAllowed
                         ? (Mercurius.Services.Auditing.AuditActions.LoginFailed,
-                            $"{appLabel} sign-in refused — account deactivated: {request.Email}",
-                            "This account has been deactivated. Ask an administrator.")
+                            $"{appLabel} sign-in refused — account deactivated or business suspended: {request.Email}",
+                            await _signInManager.NotAllowedMessageAsync(request.Email))
                         : (Mercurius.Services.Auditing.AuditActions.LoginFailed,
                             $"Failed {appName} sign-in attempt for {request.Email}",
                             "Invalid credentials.");

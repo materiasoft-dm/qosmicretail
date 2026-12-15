@@ -8,6 +8,8 @@ namespace Mercurius.Services
     public class ImportJobState
     {
         public string JobId { get; set; } = "";
+        // The business that started it: only its users can see the progress and report.
+        public int TenantId { get; set; }
         // Queued, Parsing, Importing, Completed, Failed
         public string Status { get; set; } = "Queued";
         public int Total { get; set; }
@@ -50,6 +52,13 @@ namespace Mercurius.Services
         public ImportJobState? Get(string jobId)
         {
             return _jobs.TryGetValue(jobId, out var job) ? job : null;
+        }
+
+        // The job, only if it belongs to this business.
+        public ImportJobState? Get(string jobId, int tenantId)
+        {
+            var job = Get(jobId);
+            return job != null && job.TenantId == tenantId ? job : null;
         }
 
         public void AppendLog(string jobId, string line)

@@ -745,12 +745,12 @@ namespace Mercurius.Repo.Migrations
 
                     b.HasIndex("InvoiceDate");
 
-                    b.HasIndex("InvoiceNumber")
-                        .IsUnique();
-
                     b.HasIndex("StatusId");
 
-                    b.HasIndex("SyncId")
+                    b.HasIndex("TenantId", "InvoiceNumber")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId", "SyncId")
                         .IsUnique();
 
                     b.ToTable("Invoices");
@@ -815,7 +815,7 @@ namespace Mercurius.Repo.Migrations
 
                     b.HasIndex("StatusId");
 
-                    b.HasIndex("SyncId")
+                    b.HasIndex("TenantId", "SyncId")
                         .IsUnique();
 
                     b.ToTable("InvoiceItems");
@@ -1168,7 +1168,7 @@ namespace Mercurius.Repo.Migrations
 
                     b.HasIndex("ProductCode");
 
-                    b.HasIndex("SyncId")
+                    b.HasIndex("TenantId", "SyncId")
                         .IsUnique();
 
                     b.ToTable("Products");
@@ -1453,7 +1453,7 @@ namespace Mercurius.Repo.Migrations
 
                     b.HasIndex("SupplierId");
 
-                    b.HasIndex("SyncId")
+                    b.HasIndex("TenantId", "SyncId")
                         .IsUnique();
 
                     b.ToTable("ShipmentArrivals");

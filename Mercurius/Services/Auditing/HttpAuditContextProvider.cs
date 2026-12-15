@@ -83,9 +83,19 @@ namespace Mercurius.Services.Auditing
             info.LocationId = locationId;
             // Unfiltered by tenant on purpose: this is only a display-name lookup for an id we
             // already have, and during sign-in the tenant claim isn't on the principal yet.
+            // Still only within the user's own tenant when it's known, so a device header naming
+            // another business's branch can't put that business's branch name into this log.
             var id = locationId.Value;
-            info.LocationName = db.Set<Location>().IgnoreQueryFilters().AsNoTracking()
-                .Where(l => l.Id == id).Select(l => l.Name).FirstOrDefault();
+            var tenantId = info.TenantId;
+            var branch = db.Set<Location>().IgnoreQueryFilters().AsNoTracking()
+                .Where(l => l.Id == id && (tenantId == null || l.TenantId == tenantId))
+                .Select(l => new { l.Name }).FirstOrDefault();
+            if (branch == null)
+            {
+                info.LocationId = null;
+                return;
+            }
+            info.LocationName = branch.Name;
         }
 
         private static string SourceOf(HttpContext http)

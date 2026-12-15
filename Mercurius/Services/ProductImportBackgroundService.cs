@@ -73,11 +73,14 @@ namespace Mercurius.Services
             using var scope = _scopeFactory.CreateScope();
             // Act as the uploader's tenant: there's no HttpContext here, so without this every
             // query saw nothing and every created product got no real tenant (invisible).
-            if (job.TenantId > 0)
-            {
-                scope.ServiceProvider.GetRequiredService<ITenantScopeOverride>().UseTenant(job.TenantId);
-            }
+            // An upload with no tenant (shouldn't happen: the API requires a signed-in user) is refused
+            // rather than run as nobody's.
+            if (job.TenantId <= 0) throw new InvalidOperationException("The import has no business to import into.");
+            scope.ServiceProvider.GetRequiredService<ITenantScopeOverride>().UseTenant(job.TenantId);
             var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+            // Stock changes go to one of this business's own branches (Query<Location>() runs as the
+            // uploader's tenant here): the uploader's branch if it is one, else the first branch.
+            if (job.LocationId > 0 && !unitOfWork.Query<Location>().Any(l => l.Id == job.LocationId)) job.LocationId = 0;
 
             // Loyverse (and similar POS) exports decorate several headers with a per-location
             // suffix, e.g. "Price [Store Name]" / "In stock [Store Name]" instead of a plain
@@ -229,7 +232,7 @@ namespace Mercurius.Services
                             ? stockInReason ??= await GetOrCreateStockImportReasonAsync(unitOfWork, inbound: true, ct)
                             : stockOutReason ??= await GetOrCreateStockImportReasonAsync(unitOfWork, inbound: false, ct);
                         locationId ??= job.LocationId > 0 ? job.LocationId
-                            : (await unitOfWork.Repository<Location>().GetAllAsync(ct)).Select(l => l.Id).DefaultIfEmpty(0).Min();
+                            : unitOfWork.Query<Location>().OrderByDescending(l => l.IsActive).ThenBy(l => l.Id).Select(l => l.Id).FirstOrDefault();
                         var adjustment = new Adjustment
                         {
                             AdjustmentDate = DateTime.UtcNow,

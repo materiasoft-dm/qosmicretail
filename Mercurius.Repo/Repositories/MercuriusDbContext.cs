@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Reflection;
@@ -68,6 +70,17 @@ namespace Mercurius.Repo.Repositories
         private void BumpVersions()
         {
             ChangeTracker.DetectChanges();
+            // New tenant rows that nobody stamped (a child added through its parent's collection
+            // never goes through EfRepository.AddAsync) take the current tenant, so they can't land
+            // as TenantId 0, which the query filter would hide from everyone.
+            var tenantId = _currentTenantContext.TenantId;
+            if (tenantId > 0)
+            {
+                foreach (var entry in ChangeTracker.Entries<ITenantScoped>())
+                {
+                    if (entry.State == EntityState.Added && entry.Entity.TenantId == 0) entry.Entity.TenantId = tenantId;
+                }
+            }
             foreach (var entry in ChangeTracker.Entries<IVersioned>())
             {
                 if (entry.State == EntityState.Modified)
@@ -77,15 +90,81 @@ namespace Mercurius.Repo.Repositories
             }
         }
 
+        // The query filter stops one business reading another's rows, but a request could still send
+        // another business's id (a product, customer, branch...) and have it stored as a reference.
+        // Every new or changed reference from a tenant row to a tenant row is checked here, in one
+        // query per referenced table, against the referencing row's own TenantId (so platform
+        // tooling that creates rows for another tenant on purpose still works).
+        private void CheckTenantReferences()
+        {
+            var wanted = new Dictionary<(Type Principal, string Key), List<(int Id, int Tenant, string Entity, string Reference)>>();
+            var trackedTenants = new Dictionary<(Type, int), int>();
+            foreach (var entry in ChangeTracker.Entries<ITenantScoped>())
+            {
+                if (entry.State == EntityState.Unchanged || entry.State == EntityState.Detached) continue;
+                var keyProp = entry.Metadata.FindPrimaryKey()?.Properties;
+                if (keyProp is { Count: 1 } && entry.Property(keyProp[0].Name).CurrentValue is int ownId && ownId > 0)
+                {
+                    trackedTenants[(entry.Metadata.ClrType, ownId)] = entry.Entity.TenantId;
+                }
+            }
+            foreach (var entry in ChangeTracker.Entries<ITenantScoped>())
+            {
+                if (entry.State is not (EntityState.Added or EntityState.Modified)) continue;
+                var tenant = entry.Entity.TenantId;
+                if (tenant <= 0) continue;
+                foreach (var fk in entry.Metadata.GetForeignKeys())
+                {
+                    var principal = fk.PrincipalEntityType.ClrType;
+                    if (!typeof(ITenantScoped).IsAssignableFrom(principal) || fk.Properties.Count != 1 || fk.PrincipalKey.Properties.Count != 1) continue;
+                    var prop = entry.Property(fk.Properties[0].Name);
+                    if (entry.State == EntityState.Modified && !prop.IsModified) continue;
+                    if (prop.IsTemporary || prop.CurrentValue is not int id || id <= 0) continue;
+                    if (trackedTenants.TryGetValue((principal, id), out var trackedTenant))
+                    {
+                        if (trackedTenant != tenant) throw new CrossTenantReferenceException(entry.Metadata.ClrType.Name, principal.Name);
+                        continue;
+                    }
+                    var key = (principal, fk.PrincipalKey.Properties[0].Name);
+                    if (!wanted.TryGetValue(key, out var list)) wanted[key] = list = new();
+                    list.Add((id, tenant, entry.Metadata.ClrType.Name, principal.Name));
+                }
+            }
+            foreach (var ((principal, keyName), refs) in wanted)
+            {
+                var ids = refs.Select(r => r.Id).Distinct().ToList();
+                var owners = (Dictionary<int, int>)LoadTenantsMethod.MakeGenericMethod(principal).Invoke(this, new object[] { keyName, ids })!;
+                foreach (var r in refs)
+                {
+                    // A missing row is left to the database's own foreign key check.
+                    if (owners.TryGetValue(r.Id, out var owner) && owner != r.Tenant)
+                    {
+                        throw new CrossTenantReferenceException(r.Entity, r.Reference);
+                    }
+                }
+            }
+        }
+
+        private static readonly MethodInfo LoadTenantsMethod =
+            typeof(MercuriusDbContext).GetMethod(nameof(LoadTenants), BindingFlags.NonPublic | BindingFlags.Instance)!;
+
+        private Dictionary<int, int> LoadTenants<TEntity>(string keyName, List<int> ids) where TEntity : class, ITenantScoped =>
+            Set<TEntity>().IgnoreQueryFilters().AsNoTracking()
+                .Where(e => ids.Contains(EF.Property<int>(e, keyName)))
+                .Select(e => new { Id = EF.Property<int>(e, keyName), e.TenantId })
+                .ToDictionary(x => x.Id, x => x.TenantId);
+
         public override int SaveChanges(bool acceptAllChangesOnSuccess)
         {
             BumpVersions();
+            CheckTenantReferences();
             return base.SaveChanges(acceptAllChangesOnSuccess);
         }
 
         public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
         {
             BumpVersions();
+            CheckTenantReferences();
             return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
 
@@ -99,17 +178,19 @@ namespace Mercurius.Repo.Repositories
             builder.Entity<Product>().HasIndex(p => p.Name);
             builder.Entity<Product>().HasIndex(p => p.IsActive);
             builder.Entity<Product>().HasIndex(p => p.CurrentStock);
-            builder.Entity<Product>().HasIndex(p => p.SyncId).IsUnique();
+            builder.Entity<Product>().HasIndex(p => new { p.TenantId, p.SyncId }).IsUnique();
             // Not unique: products are tenant-scoped, and two tenants can legitimately stock the
             // same manufacturer barcode.
             builder.Entity<Product>().HasIndex(p => p.Barcode);
 
-            builder.Entity<Invoice>().HasIndex(i => i.InvoiceNumber).IsUnique();
+            // Unique per business, not system-wide: two businesses' Loyverse imports both have
+            // receipt numbers like LV-1-1001, and the same Loyverse ids if a shop is connected to two.
+            builder.Entity<Invoice>().HasIndex(i => new { i.TenantId, i.InvoiceNumber }).IsUnique();
             builder.Entity<Invoice>().HasIndex(i => i.CustomerId);
             builder.Entity<Invoice>().HasIndex(i => i.StatusId);
             builder.Entity<Invoice>().HasIndex(i => i.InvoiceDate);
-            builder.Entity<Invoice>().HasIndex(i => i.SyncId).IsUnique();
-            builder.Entity<ShipmentArrival>().HasIndex(s => s.SyncId).IsUnique();
+            builder.Entity<Invoice>().HasIndex(i => new { i.TenantId, i.SyncId }).IsUnique();
+            builder.Entity<ShipmentArrival>().HasIndex(s => new { s.TenantId, s.SyncId }).IsUnique();
             builder.Entity<IdempotencyRecord>().HasIndex(r => r.Key).IsUnique();
             builder.Entity<IdempotencyRecord>().HasIndex(r => r.CreatedUtc);
             builder.Entity<IntegrationSetting>().HasIndex(i => new { i.TenantId, i.Provider }).IsUnique();
@@ -122,7 +203,7 @@ namespace Mercurius.Repo.Repositories
             builder.Entity<InvoiceItem>().HasIndex(ii => ii.ProductId);
             builder.Entity<InvoiceItem>().HasIndex(ii => ii.InvoiceId);
             builder.Entity<InvoiceItem>().HasIndex(ii => ii.StatusId);
-            builder.Entity<InvoiceItem>().HasIndex(ii => ii.SyncId).IsUnique();
+            builder.Entity<InvoiceItem>().HasIndex(ii => new { ii.TenantId, ii.SyncId }).IsUnique();
             builder.Entity<InvoiceItem>().HasIndex(ii => ii.MedicineBatchId);
 
             builder.Entity<MedicineBatch>().HasIndex(mb => new { mb.ProductId, mb.IsActive, mb.ReceivedDate });

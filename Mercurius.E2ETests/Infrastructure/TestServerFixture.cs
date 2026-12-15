@@ -25,6 +25,8 @@ public class TestServerFixture : IAsyncLifetime
     private Process? _process;
     private string _dbName = "";
     private string _mercuriusDir = "";
+    // Product photos uploaded during the run (per-business folders), deleted on teardown.
+    private readonly string _imagesDir = Path.Combine(Path.GetTempPath(), $"mercurius-e2e-images-{Guid.NewGuid():N}");
 
     public async Task InitializeAsync()
     {
@@ -58,6 +60,7 @@ public class TestServerFixture : IAsyncLifetime
         psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         psi.Environment["Loyverse__BaseUrl"] = FakeLoyverse.BaseUrl;
         psi.Environment["Loyverse__PauseMilliseconds"] = "0";
+        psi.Environment["ProductImages__Path"] = _imagesDir;
 
         _process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start Mercurius process.");
 
@@ -147,6 +150,7 @@ public class TestServerFixture : IAsyncLifetime
             var path = Path.Combine(_mercuriusDir, pattern);
             try { if (File.Exists(path)) File.Delete(path); } catch { /* best-effort cleanup */ }
         }
+        try { if (Directory.Exists(_imagesDir)) Directory.Delete(_imagesDir, recursive: true); } catch { /* best-effort cleanup */ }
 
         await Task.CompletedTask;
     }

@@ -113,6 +113,13 @@ namespace Mercurius.Client.Services
             if (response.IsSuccessStatusCode) return (await response.Content.ReadFromJsonAsync<TenantDto>(), null);
             return (null, await ApiErrors.ReadAsync(response, "The tenant couldn't be saved."));
         }
+
+        public async Task<(TenantDto? Tenant, string? Error)> SetTenantActiveAsync(int id, bool isActive)
+        {
+            var response = await _http.PutAsJsonAsync($"api/platform/tenants/{id}/active", new SetTenantActiveRequestDto { IsActive = isActive });
+            if (response.IsSuccessStatusCode) return (await response.Content.ReadFromJsonAsync<TenantDto>(), null);
+            return (null, await ApiErrors.ReadAsync(response, isActive ? "The business couldn't be reactivated." : "The business couldn't be suspended."));
+        }
     }
 
     // Criteria for one audit trail search. From/To are the viewer's local calendar dates; the

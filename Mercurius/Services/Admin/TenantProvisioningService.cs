@@ -44,7 +44,8 @@ namespace Mercurius.Services.Admin
         }
 
         public async Task<TenantProvisioningResult> CreateAsync(string tenantName, string firstLocationName,
-            string? tenantAddress, string? tenantContactNumber, string adminEmail, string adminPassword, CancellationToken ct)
+            string? tenantAddress, string? tenantContactNumber, string adminEmail, string adminPassword, CancellationToken ct,
+            bool requirePasswordChange = false)
         {
             if (await _userManager.FindByEmailAsync(adminEmail) != null)
             {
@@ -92,7 +93,8 @@ namespace Mercurius.Services.Admin
                     FirstName = "Admin",
                     LastName = "User",
                     IsActive = true,
-                    TenantId = tenant.Id
+                    TenantId = tenant.Id,
+                    MustChangePassword = requirePasswordChange
                 };
                 var createResult = await _userManager.CreateAsync(adminUser, adminPassword);
                 if (!createResult.Succeeded)

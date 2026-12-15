@@ -25,6 +25,11 @@ namespace Mercurius.Client.Services
         public DateTime? LastAttemptUtc { get; set; }
         // For a conflict on a product edit: the version the record is at now, so "overwrite with mine" can retarget the edit.
         public int? ConflictVersion { get; set; }
+        // The business (tenant) whose signed-in user made the change. It is only ever sent, listed or
+        // counted while someone of that business is signed in on this device, so a shared PC never
+        // posts one business's queued sale into another's account. Null for entries saved before
+        // this existed (sent as before).
+        public int? TenantId { get; set; }
     }
 
     // The device's product catalog and its outbox. On the web: a thin wrapper over
@@ -54,6 +59,16 @@ namespace Mercurius.Client.Services
 
         public virtual Task RemoveOutboxEntryAsync(string id) =>
             _js.InvokeVoidAsync("mercuriusOfflineStore.removeOutboxEntry", id).AsTask();
+
+        // Which business the device's till catalog belongs to (the catalog is cleared when another
+        // business signs in on this device).
+        public virtual async Task<string?> GetCatalogOwnerAsync() =>
+            await _js.InvokeAsync<string?>("localStorage.getItem", CatalogOwnerKey);
+
+        public virtual Task SetCatalogOwnerAsync(string owner) =>
+            _js.InvokeVoidAsync("localStorage.setItem", CatalogOwnerKey, owner).AsTask();
+
+        protected const string CatalogOwnerKey = "mercurius.catalogTenant";
 
         // The queue from before the outbox existed; read once at start to move its sales across.
         public virtual async Task<List<OfflineSaleRequest>> GetLegacyPendingSalesAsync() =>

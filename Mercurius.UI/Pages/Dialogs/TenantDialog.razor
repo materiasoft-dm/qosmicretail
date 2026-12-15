@@ -2,6 +2,7 @@
    into a form. Closes with DialogResult.Ok(true) when something was saved, so the list reloads. *@
 @inject AdminToolsApiClient Api
 @inject ISnackbar Snackbar
+@inject IDialogService DialogService
 
 <MudDialog>
     <DialogContent>
@@ -12,7 +13,7 @@
                 <div class="tenant-head-text">
                     <div class="tenant-name">@_tenant.Name</div>
                     <div class="tenant-sub">
-                        <MudChip T="string" Size="Size.Small" Color="@(_tenant.IsActive ? Color.Success : Color.Default)">@(_tenant.IsActive ? "Active" : "Inactive")</MudChip>
+                        <MudChip T="string" Size="Size.Small" Color="@(_tenant.IsActive ? Color.Success : Color.Warning)">@(_tenant.IsActive ? "Active" : "Suspended")</MudChip>
                         <span>Tenant #@_tenant.Id · since @LocalTime.FormatDate(_tenant.CreatedDate)</span>
                     </div>
                 </div>
@@ -36,6 +37,16 @@
                     <dd>@_tenant.UserCount</dd>
                 </div>
             </dl>
+            @if (!_tenant.IsActive)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3" id="tenantSuspendedNote">
+                    Suspended: its staff can't sign in. Its data is kept, and reactivating lets them back in.
+                </MudAlert>
+            }
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>
+            }
         }
         else
         {
@@ -54,6 +65,14 @@
     <DialogActions>
         @if (!_editing)
         {
+            @if (_tenant.IsActive)
+            {
+                <BusyButton Color="Color.Warning" StartIcon="@Icons.Material.Filled.Block" OnClick="SuspendAsync" Class="mr-auto">Suspend</BusyButton>
+            }
+            else
+            {
+                <BusyButton Color="Color.Success" StartIcon="@Icons.Material.Filled.PlayArrow" OnClick="ReactivateAsync" Class="mr-auto">Reactivate</BusyButton>
+            }
             <BusyButton OnClick="Close">Close</BusyButton>
             <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Edit" OnClick="StartEditing">Edit</BusyButton>
         }
@@ -116,6 +135,27 @@
         {
             _busy = false;
         }
+    }
+
+    private async Task SuspendAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync("Suspend this business?",
+            $"Nobody at {_tenant.Name} will be able to sign in, and anyone signed in now is signed out within a few minutes. Their data is kept, and you can reactivate the business at any time.",
+            yesText: "Suspend", cancelText: "Cancel");
+        if (confirmed != true) return;
+        await SetActiveAsync(false);
+    }
+
+    private Task ReactivateAsync() => SetActiveAsync(true);
+
+    private async Task SetActiveAsync(bool isActive)
+    {
+        _error = null;
+        var (updated, error) = await Api.SetTenantActiveAsync(_tenant.Id, isActive);
+        if (updated == null) { _error = error; return; }
+        _tenant = updated;
+        _saved = true;
+        Snackbar.Add(isActive ? $"{_tenant.Name} is active again." : $"{_tenant.Name} is suspended.", Severity.Success);
     }
 
     private void Close()
