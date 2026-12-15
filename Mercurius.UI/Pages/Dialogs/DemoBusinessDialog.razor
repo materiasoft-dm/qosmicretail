@@ -1,0 +1,134 @@
+@using System.Threading
+@implements IDisposable
+@inject HttpClient Http
+
+@* Platform Admin → "Demo business": creates a new business filled with sample pharmacy data
+   (server: DemoBusinessApiController / DemoTenantSeeder). Online only. *@
+<MudDialog>
+    <DialogContent>
+        @if (_status is { State: "Running" })
+        {
+            <div class="d-flex align-center gap-3 my-4" id="demoRunning">
+                <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
+                <div>
+                    <MudText Typo="Typo.subtitle1">Creating @_status.BusinessName</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary">@(_status.Step ?? "Starting")…</MudText>
+                </div>
+            </div>
+            <MudText Typo="Typo.caption" Class="mud-text-secondary">This takes a minute or two. You can close this window; it carries on.</MudText>
+        }
+        else if (_status is { State: "Done" })
+        {
+            <MudAlert Severity="Severity.Success" Class="mb-3" id="demoDone">@_status.BusinessName is ready.</MudAlert>
+            <MudText Typo="Typo.body2" Class="mb-2">
+                @_status.Products products, @_status.Customers customers, @_status.Suppliers suppliers,
+                @_status.Sales.ToString("N0") sales (₱@_status.SalesTotal.ToString("N2")), @_status.WholesaleOrders wholesale orders,
+                @_status.Refunds refunds, @_status.Adjustments adjustments, @_status.PurchaseOrders purchase orders and @_status.Deliveries deliveries.
+            </MudText>
+            <MudText Typo="Typo.subtitle2" Class="mt-3">Sign-ins (all use the password you entered)</MudText>
+            <ul class="mt-1">
+                @foreach (var account in _status.StaffAccounts)
+                {
+                    <li><MudText Typo="Typo.body2">@account</MudText></li>
+                }
+            </ul>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mb-3">
+                Creates a new business with two branches, staff in four roles (owner, pharmacists, cashiers, inventory clerk),
+                about 300 Philippine pharmacy products, customers, suppliers, and months of sales, deliveries, refunds and
+                stock adjustments. For demos only: it is a real business on this server, kept separate from every other.
+            </MudText>
+            @if (_status is { State: "Failed" })
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-3">The last run failed: @_status.Error</MudAlert>
+            }
+            <MudGrid Spacing="2">
+                <MudItem xs="12"><MudTextField @bind-Value="_request.BusinessName" Label="Business name" Variant="Variant.Outlined" id="demoName" /></MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_request.AdminEmail" Label="Owner's email (sign-in)" InputType="InputType.Email" Variant="Variant.Outlined" id="demoEmail"
+                                  HelperText="The staff accounts use the same domain, e.g. ramon.dizon@yourdomain" />
+                </MudItem>
+                <MudItem xs="12" md="8">
+                    <MudTextField @bind-Value="_request.Password" Label="Password for every demo account" InputType="InputType.Password" Variant="Variant.Outlined"
+                                  autocomplete="new-password" id="demoPassword" HelperText="@PasswordRules.Hint" />
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudNumericField @bind-Value="_request.Days" Label="Days of sales" Min="14" Max="180" Variant="Variant.Outlined" id="demoDays" />
+                </MudItem>
+            </MudGrid>
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        @if (_status is { State: "Running" or "Done" })
+        {
+            <BusyButton OnClick="Close" Variant="Variant.Filled" Color="Color.Primary">Close</BusyButton>
+        }
+        else
+        {
+            <BusyButton OnClick="Close">Cancel</BusyButton>
+            <BusyButton Color="Color.Primary" Variant="Variant.Filled" OnClick="StartAsync" id="demoCreate">Create demo business</BusyButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private readonly CreateDemoBusinessRequestDto _request = new();
+    private DemoBusinessStatusDto? _status;
+    private string? _error;
+    private Timer? _poll;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _status = await Http.GetFromJsonAsync<DemoBusinessStatusDto>("api/platform/demo-business");
+        // A finished run from earlier is shown only while it's the current one; a new dialog starts a new form.
+        if (_status is { State: "Done" }) _status = null;
+        if (_status is { State: "Running" }) StartPolling();
+    }
+
+    private async Task StartAsync()
+    {
+        _error = null;
+        var response = await Http.PostAsJsonAsync("api/platform/demo-business", _request);
+        if (!response.IsSuccessStatusCode)
+        {
+            _error = await ApiErrors.ReadAsync(response, "The demo business couldn't be created.");
+            return;
+        }
+        _status = await response.Content.ReadFromJsonAsync<DemoBusinessStatusDto>();
+        StartPolling();
+    }
+
+    private void StartPolling()
+    {
+        _poll?.Dispose();
+        _poll = new Timer(async _ =>
+        {
+            try
+            {
+                var status = await Http.GetFromJsonAsync<DemoBusinessStatusDto>("api/platform/demo-business");
+                await InvokeAsync(() =>
+                {
+                    _status = status;
+                    if (status is not { State: "Running" }) _poll?.Dispose();
+                    StateHasChanged();
+                });
+            }
+            catch (Exception)
+            {
+                // A missed poll is retried on the next tick.
+            }
+        }, null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+    }
+
+    private void Close() => MudDialog.Close(DialogResult.Ok(_status?.State == "Done"));
+
+    public void Dispose() => _poll?.Dispose();
+}

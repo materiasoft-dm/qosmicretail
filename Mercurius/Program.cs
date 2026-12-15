@@ -331,6 +331,8 @@ builder.Services.AddScoped<Mercurius.Services.ProductHistoryService>();
 builder.Services.AddScoped<Mercurius.Services.SalesReports>();
 builder.Services.AddScoped<Mercurius.Services.Admin.DataQueryService>();
 builder.Services.AddScoped<Mercurius.Services.Admin.TenantProvisioningService>();
+builder.Services.AddScoped<Mercurius.Services.Admin.DemoData.DemoTenantSeeder>();
+builder.Services.AddSingleton<Mercurius.Services.Admin.DemoData.DemoBusinessJobs>();
 builder.Services.AddScoped<TenantRoles>();
 
 builder.Services.Configure<DatabaseBackupOptions>(builder.Configuration.GetSection("DatabaseBackup"));

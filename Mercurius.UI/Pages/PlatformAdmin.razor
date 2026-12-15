@@ -13,7 +13,10 @@
     <MudText Typo="Typo.h4">Tenants</MudText>
     @if (!_showCreate)
     {
-        <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="ShowCreate">New tenant</BusyButton>
+        <div class="d-flex gap-2">
+            <BusyButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Storefront" OnClick="OpenDemoAsync" id="demoBusinessButton">Demo business</BusyButton>
+            <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="ShowCreate">New tenant</BusyButton>
+        </div>
     }
 </div>
 
@@ -100,6 +103,13 @@
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
         var result = await dialog.Result;
         if (result is { Canceled: false }) _tenants = await Api.GetTenantsAsync();
+    }
+
+    private async Task OpenDemoAsync()
+    {
+        var dialog = await DialogService.ShowAsync<DemoBusinessDialog>("Demo business", new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
+        await dialog.Result;
+        _tenants = await Api.GetTenantsAsync();
     }
 
     private void ShowCreate()

@@ -401,6 +401,20 @@ access token; read-only, nothing is ever written to Loyverse). Permission `CONFI
 - Verified against the real account: sales (gross, discounts, net, cost, gross profit), stock units and stock cost value
   all equal Loyverse's. Tests: `LoyverseSyncTests` (fake Loyverse). Migration `AddIntegrationSettings` (both providers).
 
+### Demo business (Platform Admin → Demo business, `DemoBusinessApiController`, `Services/Admin/DemoData/`)
+
+For sales demos: `POST api/platform/demo-business` (platform admins only, online only) provisions a new tenant
+through `TenantProvisioningService`, then `DemoBusinessJobs` runs `DemoTenantSeeder` in the background (progress
+polled by `DemoBusinessDialog`). The seeder adds a second branch, peso sales targets, roles Pharmacist / Cashier /
+Inventory Clerk with their permissions, 6 staff (+ the owner, all on the password entered), ~305 Philippine pharmacy
+products (`DemoCatalog`, with category custom fields), suppliers, customers (incl. clinics), and plays N days forward:
+supplier POs → received deliveries → FIFO batches, sales from them (same batch rule as `BatchPricingService`), senior
+discounts, card/cash, wholesale on credit, refunds with restock, write-offs, expired batches, monthly stock counts
+(approved + a current draft), and reorders on each supplier's order days. Stock always equals what the app would
+have. One transaction; every row carries the demo tenant's id; refuses a tenant that already has products or a name
+that exists. Bulk rows aren't audited (`AuditSuppression`, an AsyncLocal the interceptor checks); one
+`DemoDataCreated` audit row is written instead. Test: `DemoBusinessTests`.
+
 ### Receiving stock (`StockReceiving`, Shipments → Receive Shipment)
 
 Stock goes **up** through: a shipment recorded as **Received** (this), a manual batch

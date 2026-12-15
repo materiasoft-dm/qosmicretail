@@ -88,6 +88,7 @@ namespace Mercurius.Repo.Repositories.Auditing
         private void Capture(DbContext? context)
         {
             if (context == null || _writingAuditRows) return;
+            if (AuditSuppression.IsSuppressed) { _pending.Clear(); return; }
             _pending.Clear();
 
             try
