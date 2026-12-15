@@ -1,21 +1,5 @@
 namespace Mercurius.Shared.Admin
 {
-    // Raw SQL console. The key is the "AdminQueryApiKey" secret, required on every request on top
-    // of the ADMIN_DATA_QUERY permission.
-    public class DataQueryRequest
-    {
-        public string ApiKey { get; set; } = string.Empty;
-        public string Sql { get; set; } = string.Empty;
-    }
-
-    public class DataQueryResultDto
-    {
-        public List<string> Columns { get; set; } = new();
-        public List<Dictionary<string, object?>> Rows { get; set; } = new();
-        // Meaningful for INSERT/UPDATE/DELETE; -1 for a SELECT.
-        public int RecordsAffected { get; set; }
-    }
-
     // Daily SQLite snapshots (DatabaseBackupService). Enabled is false under SQL Server, whose
     // hosting provider manages backups instead.
     public class DatabaseBackupsDto

@@ -8,9 +8,6 @@ public class BlazorAdminTests : BlazorTestBase
 {
     public BlazorAdminTests(MercuriusCollectionFixture fixture) : base(fixture) { }
 
-    // appsettings.json's AdminQueryApiKey for local/dev runs (see CLAUDE.md) — not a real secret.
-    private const string DevAdminQueryKey = "local-dev-only-key-not-a-secret";
-
     private static string Stamp() => Guid.NewGuid().ToString("N")[..8];
 
     private ILocator Rows => Page.Locator(".mud-table-body tr.mud-table-row");
@@ -35,31 +32,31 @@ public class BlazorAdminTests : BlazorTestBase
         await AssertNoBlazorErrorAsync();
     }
 
-    /// <summary>The raw SQL console needs the admin key on top of the permission, and asks before a write.</summary>
+    /// <summary>The raw SQL console was removed (2026-12): no page, no endpoint, old links land on Settings.</summary>
     [Fact]
-    public async Task DataQuery_RequiresKey_AndConfirmsWrites()
+    public async Task DataQuery_IsGone()
     {
         await LoginAsAdminAsync();
-        await GotoAppAsync("data-query");
 
-        await FillFieldAsync("Admin key", "wrong-key");
-        await FillFieldAsync("SQL", "SELECT 42 AS answer");
-        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Execute" }).ClickAsync();
-        await Assertions.Expect(Page.GetByText("Invalid API key.")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await GotoAppAsync("settings");
+        var content = Page.Locator("article.content");
+        await Assertions.Expect(content.GetByText("Audit Trail", new LocatorGetByTextOptions { Exact = true }))
+            .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(content.GetByText("Data Query", new LocatorGetByTextOptions { Exact = true })).ToHaveCountAsync(0);
 
-        await FillFieldAsync("Admin key", DevAdminQueryKey);
-        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Execute" }).ClickAsync();
-        var results = Page.Locator("article.content table");
-        await Assertions.Expect(results).ToContainTextAsync("answer", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
-        await Assertions.Expect(results).ToContainTextAsync("42");
+        foreach (var oldUrl in new[] { "/data-query", "/DataQuery" })
+        {
+            await Page.GotoAsync(oldUrl);
+            await Page.WaitForURLAsync(url => new Uri(url).AbsolutePath == "/settings", new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+        }
 
-        // A write asks first; cancelling runs nothing.
-        await FillFieldAsync("SQL", "UPDATE Products SET Note = Note WHERE 1 = 0");
-        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Execute" }).ClickAsync();
-        var confirm = Page.Locator(".mud-dialog");
-        await Assertions.Expect(confirm).ToContainTextAsync("can't be undone");
-        await confirm.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Run it" }).ClickAsync();
-        await Assertions.Expect(Page.GetByText("0 row(s) affected")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        // Even the platform admin (who held the permission) gets nothing from the old endpoint.
+        var api = await Page.APIRequest.PostAsync("/api/admin/data-query", new APIRequestContextOptions
+        {
+            DataObject = new { apiKey = "local-dev-only-key-not-a-secret", sql = "SELECT 1" }
+        });
+        Assert.True(api.Status is 404 or 405, $"data-query returned {api.Status}");
+
         await AssertNoBlazorErrorAsync();
     }
 
@@ -183,11 +180,6 @@ public class BlazorAdminTests : BlazorTestBase
         await Assertions.Expect(content.GetByText("Database Backups", new LocatorGetByTextOptions { Exact = true })).ToHaveCountAsync(0);
         await Assertions.Expect(content.GetByText("Logs", new LocatorGetByTextOptions { Exact = true })).ToHaveCountAsync(0);
 
-        var dataQuery = await Page.APIRequest.PostAsync("/api/admin/data-query", new APIRequestContextOptions
-        {
-            DataObject = new { apiKey = DevAdminQueryKey, sql = "SELECT 1" }
-        });
-        Assert.True(dataQuery.Status is 401 or 403, $"data-query returned {dataQuery.Status}");
         var backups = await Page.APIRequest.GetAsync("/api/admin/backups");
         Assert.True(backups.Status is 401 or 403, $"backups returned {backups.Status}");
         var logs = await Page.APIRequest.GetAsync("/api/logs");

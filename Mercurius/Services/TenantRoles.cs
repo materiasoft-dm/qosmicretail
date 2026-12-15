@@ -90,6 +90,11 @@ namespace Mercurius.Services
                     await _roleManager.AddClaimAsync(role, new Claim(MercuriusClaimTypes.AccessPages, page));
                 }
             }
+            // Drop retired permissions (the raw-SQL Data Query console was removed in 2026-12).
+            foreach (var claim in existing.Where(c => c.Type == MercuriusClaimTypes.AccessPages && !ModuleRegistry.DatabaseModules.Contains(c.Value)))
+            {
+                await _roleManager.RemoveClaimAsync(role, claim);
+            }
         }
 
         /// <summary>

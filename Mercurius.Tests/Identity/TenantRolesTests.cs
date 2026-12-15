@@ -93,7 +93,7 @@ namespace Mercurius.Tests.Identity
 
                 var pages = (await RoleManager.GetClaimsAsync(admin)).Select(c => c.Value).ToList();
                 Assert.Contains(ModuleRegistry.Pages.PRODUCTS_INDEX, pages);
-                Assert.DoesNotContain(ModuleRegistry.Pages.ADMIN_DATA_QUERY, pages);
+                Assert.DoesNotContain(ModuleRegistry.Pages.CONFIG_DATABASE_BACKUPS, pages);
             }
         }
 

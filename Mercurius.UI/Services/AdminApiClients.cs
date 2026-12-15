@@ -79,21 +79,6 @@ namespace Mercurius.Client.Services
         private readonly HttpClient _http;
         public AdminToolsApiClient(HttpClient http) => _http = http;
 
-        public async Task<(DataQueryResultDto? Result, string? Error)> ExecuteQueryAsync(string apiKey, string sql)
-        {
-            var request = new HttpRequestMessage(HttpMethod.Post, "api/admin/data-query")
-            {
-                Content = JsonContent.Create(new DataQueryRequest { ApiKey = apiKey, Sql = sql })
-            };
-            // This endpoint answers 401 for a wrong admin key, not just for a dead session, so a bad
-            // key must show its error in place instead of bouncing the user to the sign-in page.
-            request.Options.Set(ApiRequestOptions.Suppress401Redirect, true);
-
-            var response = await _http.SendAsync(request);
-            if (response.IsSuccessStatusCode) return (await response.Content.ReadFromJsonAsync<DataQueryResultDto>(), null);
-            return (null, await ApiErrors.ReadAsync(response, "The query failed."));
-        }
-
         public async Task<DatabaseBackupsDto> GetBackupsAsync() =>
             await _http.GetFromJsonAsync<DatabaseBackupsDto>("api/admin/backups") ?? new();
 

@@ -114,7 +114,6 @@ namespace Mercurius.Common
                 Item("Manage roles", P.ADMIN_ROLES_MANAGEMENT),
                 Item("View audit trail", P.ADMIN_AUDIT_TRAIL),
                 Group("Database",
-                    Item("Data query", P.ADMIN_DATA_QUERY),
                     Item("Database backups", P.CONFIG_DATABASE_BACKUPS),
                     Item("Server logs", P.ADMIN_SERVER_LOGS)))
         };

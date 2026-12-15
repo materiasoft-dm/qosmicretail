@@ -17,35 +17,6 @@ using Microsoft.Extensions.Configuration;
 
 namespace Mercurius.Controllers.Api
 {
-    // Raw SQL console for the Blazor client — same key check, logging and auditing as the classic
-    // /DataQuery/Execute (both go through DataQueryService). No antiforgery token here: the body
-    // must be JSON, which a cross-site form can't send without a CORS preflight this app never
-    // allows, and the per-request key is still required.
-    [ApiController]
-    [Route("api/admin/data-query")]
-    [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.ADMIN_DATA_QUERY)]
-    public class DataQueryApiController : ControllerBase
-    {
-        private readonly DataQueryService _dataQuery;
-
-        public DataQueryApiController(DataQueryService dataQuery)
-        {
-            _dataQuery = dataQuery;
-        }
-
-        [HttpPost]
-        public async Task<ActionResult<DataQueryResultDto>> Execute([FromBody] DataQueryRequest request, CancellationToken ct = default)
-        {
-            var result = await _dataQuery.ExecuteAsync(request.ApiKey, request.Sql, User, ct);
-            return result.Outcome switch
-            {
-                DataQueryOutcome.Succeeded => Ok(new DataQueryResultDto { Columns = result.Columns, Rows = result.Rows, RecordsAffected = result.RecordsAffected }),
-                DataQueryOutcome.InvalidKey => Unauthorized(new { error = result.Error }),
-                _ => BadRequest(new { error = result.Error })
-            };
-        }
-    }
-
     // The daily SQLite snapshots. Under SQL Server there are none (the hosting provider backs up).
     [ApiController]
     [Route("api/admin/backups")]

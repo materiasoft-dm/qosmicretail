@@ -84,8 +84,6 @@
                 (user, me) => me.DatabaseBackupsEnabled && user.Can(ModuleRegistry.Pages.CONFIG_DATABASE_BACKUPS)),
             new("Logs", "Server log files, for troubleshooting.", "logs", "bi-terminal-fill",
                 Page(ModuleRegistry.Pages.ADMIN_SERVER_LOGS)),
-            new("Data Query", "Run SQL directly against the database. Use with care.", "data-query", "bi-database-exclamation",
-                Page(ModuleRegistry.Pages.ADMIN_DATA_QUERY)),
             new("Tenants", "Create and manage the pharmacies on this deployment.", "platform-admin", "bi-buildings",
                 (user, _) => user.IsPlatformAdmin()),
             new("Install app", "Install Mercurius on this computer. Works offline and syncs when the connection is back.", "install", "bi-download",

@@ -45,7 +45,7 @@ namespace Mercurius.Endpoints
             (Rule(@"^/users(/.*)?$"), "/users-admin"),
             (Rule(@"^/logs/(viewlog|index)(/.*)?$"), "/logs"),
             (Rule(@"^/audittrail/?$"), "/audit-trail"),
-            (Rule(@"^/dataquery/?$"), "/data-query"),
+            (Rule(@"^/data-?query/?$"), "/settings"),
             (Rule(@"^/databasebackups/?$"), "/database-backups"),
             (Rule(@"^/platformadmin(/.*)?$"), "/platform-admin"),
             (Rule(@"^/settings/index/?$"), "/settings"),

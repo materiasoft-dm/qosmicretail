@@ -2,18 +2,12 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-## Admin Data Query API
+## No raw-SQL console
 
-The `/data-query` page, backed by `POST api/admin/data-query` (`DataQueryApiController` in
-`Mercurius/Controllers/Api/AdminToolsApiControllers.cs`, rules in `DataQueryService`), runs raw
-SQL directly against the live database — full read/write, key-gated. See
-`ADMIN_DATA_QUERY_ACCESS.md` at the repo root for the key and how to call it programmatically
-(written for the old MVC `/DataQuery` endpoint, so check its request details against the API
-controller) (it requires an authenticated admin session, not just the key). This is the
-intended way to inspect/fix live data now that SQLite has no live remote-query path — prefer
-it over ad-hoc scripts against the DB file, and note that unlike casual investigation, using
-this endpoint to actually modify data is explicit, logged, deliberate action, not something
-the "do not touch live database data" rule below is meant to block.
+The `/data-query` page and `POST api/admin/data-query` (raw SQL against the live database) were removed
+in 2026-12 at DM's request, with the `ADMIN - Data Query` permission. Old links redirect to `/settings`.
+Don't bring a raw-SQL endpoint back: fix live data through the app's own screens/APIs, or a reviewed
+migration. The `DataQuery*` audit action names stay so old audit rows still display.
 
 ## Do not touch live database data
 
@@ -563,8 +557,8 @@ IP, user agent, request path, and a request id (`TraceIdentifier`, so all rows f
 pulled up together), plus a JSON diff of what changed (secrets masked). Updates that change no
 values are skipped; `IsActive` true→false is labeled `Deactivated` (this codebase soft-deletes).
 Things with no EF write of their own are logged explicitly via `IAuditLogger`: web/Blazor/mobile
-sign-in (success, failure, lockout), sign-out, and every raw-SQL console statement
-(`DataQueryService` — raw SQL and `ExecuteUpdate`/`ExecuteDelete` bypass the interceptor).
+sign-in (success, failure, lockout) and sign-out (raw SQL and `ExecuteUpdate`/`ExecuteDelete`
+bypass the interceptor, so code using them must log explicitly).
 `AuditLog` is intentionally *not* `ITenantScoped` (failed sign-ins for unknown emails have no
 tenant); `AuditTrailApiController` filters by tenant explicitly. Viewing is gated by the
 `ADMIN - Audit Trail` permission, grantable/revocable per role in Roles management. Reads are not
@@ -613,7 +607,7 @@ Nothing persists until `IUnitOfWork.SaveChangesAsync()` is called — every `Add
 
 ### Authorization is claim-driven from a single registry
 
-`Mercurius.Common.ModuleRegistry` defines every permission as a `Pages.*` string constant, plus a `Modules` array listing all of them. The file lives in `Mercurius.Shared/Security/` (still namespace `Mercurius.Common`, and `Mercurius.Common` references `Mercurius.Shared`, so no `using` changed) so the Blazor client can build its UI from the same names. `Program.cs` turns that array into one ASP.NET Core authorization policy per entry (`options.AddPolicy(module, policy => policy.RequireClaim(...))`) and, at seed time, grants every one of them to each tenant's `Administrator` role except `ModuleRegistry.DatabaseModules` (Data Query, Database Backups, Server Logs), which reach every tenant's data and belong only to the seeded `Database Administrator` role (`ModuleRegistry.DatabaseAdministratorRole`). Only a platform admin can grant or remove that role on a user (`UsersApiController`), or add those permissions to any role or edit/delete that role (`RolesApiController`); the seed admin (`SeedAdmin:Email`) is given both `Administrator` and `Database Administrator` on every startup; `Mercurius.Client/ClientServices.cs` registers the same policies client-side. Roles are per tenant (`MercuriusRole.TenantId`, see MULTITENANCY_ARCHITECTURE.md §3.4): each tenant has its own `Administrator`/`Manager`/`User` and custom roles, and the role query filter hides other tenants' roles, so role lookups by name resolve to the current tenant's. `Database Administrator` is the one platform role (`TenantId` null). Code that resolves roles without a tenant claim on the request (sign-in, seeding, provisioning a new tenant) must wrap the lookup in `ITenantScopeOverride.UseTenant(...)`, which returns a handle that restores the previous tenant when disposed. Adding a new protected page means: add the constant, add it to `Modules` and to `PermissionTree` (its place in the Roles screen's nested list), gate the API with `[Authorize(Policy = ModuleRegistry.Pages.X)]`, gate the Blazor page the same way, and give it a guarded entry in `Mercurius.Client/Layout/NavMenu.razor`.
+`Mercurius.Common.ModuleRegistry` defines every permission as a `Pages.*` string constant, plus a `Modules` array listing all of them. The file lives in `Mercurius.Shared/Security/` (still namespace `Mercurius.Common`, and `Mercurius.Common` references `Mercurius.Shared`, so no `using` changed) so the Blazor client can build its UI from the same names. `Program.cs` turns that array into one ASP.NET Core authorization policy per entry (`options.AddPolicy(module, policy => policy.RequireClaim(...))`) and, at seed time, grants every one of them to each tenant's `Administrator` role except `ModuleRegistry.DatabaseModules` (Database Backups, Server Logs), which reach every tenant's data and belong only to the seeded `Database Administrator` role (`ModuleRegistry.DatabaseAdministratorRole`). Only a platform admin can grant or remove that role on a user (`UsersApiController`), or add those permissions to any role or edit/delete that role (`RolesApiController`); the seed admin (`SeedAdmin:Email`) is given both `Administrator` and `Database Administrator` on every startup; `Mercurius.Client/ClientServices.cs` registers the same policies client-side. Roles are per tenant (`MercuriusRole.TenantId`, see MULTITENANCY_ARCHITECTURE.md §3.4): each tenant has its own `Administrator`/`Manager`/`User` and custom roles, and the role query filter hides other tenants' roles, so role lookups by name resolve to the current tenant's. `Database Administrator` is the one platform role (`TenantId` null). Code that resolves roles without a tenant claim on the request (sign-in, seeding, provisioning a new tenant) must wrap the lookup in `ITenantScopeOverride.UseTenant(...)`, which returns a handle that restores the previous tenant when disposed. Adding a new protected page means: add the constant, add it to `Modules` and to `PermissionTree` (its place in the Roles screen's nested list), gate the API with `[Authorize(Policy = ModuleRegistry.Pages.X)]`, gate the Blazor page the same way, and give it a guarded entry in `Mercurius.Client/Layout/NavMenu.razor`.
 
 ### Blazor client (`Mercurius.Client`, served from the site root)
 
@@ -664,8 +658,7 @@ pages; add a rule there if you rename a route.
 - **Branch switcher** (top of the sidebar): `POST api/account/branch` updates
   `UserCurrentLocation` (only to a branch in the caller's tenant), then the page force-reloads so
   everything re-queries for the new branch.
-- **Shared server logic**: `DataQueryService` (key check + auditing for raw SQL),
-  `TenantProvisioningService` (creates a tenant, branch and admin in one transaction, so a rejected
+- **Shared server logic**: `TenantProvisioningService` (creates a tenant, branch and admin in one transaction, so a rejected
   password no longer leaves an orphan tenant) and `AuditLogQuery` (audit trail filters) hold those
   rules — change them there, not in the API controllers that call them.
 
@@ -700,7 +693,7 @@ Gotchas hit while building it:
 
 ### Startup seeding
 
-`Program.cs`'s `SeedDataAsync` runs on every startup (idempotent — checks before creating): a one-time split of the old shared roles into per-tenant copies (`TenantRoles.SplitLegacyRolesAsync`, a no-op once done), the platform `Database Administrator` role, each tenant's fixed roles (`Administrator`, `Manager`, `User`), every non-database `ModuleRegistry.Modules` claim on each tenant's `Administrator` (removing any database claim it still has), the database claims on `Database Administrator` (Data Query, Database Backups, Server Logs), a default `Address`/`ContactInformation`/`Location`, the admin user from `SeedAdmin:Email`/`SeedAdmin:Password` config, pharmacy reference data (`PharmacySeedData`: product categories, per-category custom fields, dosage forms), and `InvoiceStatuses` (from the `StatusCollection.InvoiceStatus` enum — `Invoice.StatusId`/`InvoiceItem.StatusId` are required FKs to this table; it was missing entirely until this was added, which meant creating any invoice on a freshly created database failed with a FOREIGN KEY constraint violation).
+`Program.cs`'s `SeedDataAsync` runs on every startup (idempotent — checks before creating): a one-time split of the old shared roles into per-tenant copies (`TenantRoles.SplitLegacyRolesAsync`, a no-op once done), the platform `Database Administrator` role, each tenant's fixed roles (`Administrator`, `Manager`, `User`), every non-database `ModuleRegistry.Modules` claim on each tenant's `Administrator` (removing any database claim it still has), the database claims on `Database Administrator` (Database Backups, Server Logs), a default `Address`/`ContactInformation`/`Location`, the admin user from `SeedAdmin:Email`/`SeedAdmin:Password` config, pharmacy reference data (`PharmacySeedData`: product categories, per-category custom fields, dosage forms), and `InvoiceStatuses` (from the `StatusCollection.InvoiceStatus` enum — `Invoice.StatusId`/`InvoiceItem.StatusId` are required FKs to this table; it was missing entirely until this was added, which meant creating any invoice on a freshly created database failed with a FOREIGN KEY constraint violation).
 
 ### Legacy artifacts — do not treat as current
 

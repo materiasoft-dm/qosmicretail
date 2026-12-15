@@ -3,10 +3,8 @@ using Microsoft.AspNetCore.Components;
 
 namespace Mercurius.Client.Services
 {
-    // A 401 doesn't always mean the session ended. POST /api/admin/data-query answers 401 for a
-    // wrong *admin key* (that key is checked on top of the permission), and a user trying a key
-    // must be able to retry — being bounced to the sign-in page mid-form loses the SQL they typed.
-    // Those calls opt out of SessionExpiredHandler's redirect with this flag.
+    // Calls that handle a 401 themselves (SyncService: "Sign in to send N changes" instead of
+    // throwing the cashier to the sign-in page) opt out of SessionExpiredHandler's redirect with this flag.
     public static class ApiRequestOptions
     {
         public static readonly HttpRequestOptionsKey<bool> Suppress401Redirect = new("Suppress401Redirect");
