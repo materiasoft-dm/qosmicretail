@@ -45,6 +45,8 @@ namespace Mercurius.Common
                     ModuleRegistry.Pages.ADJUSTMENTS_VIEW,
                     ModuleRegistry.Pages.ADJUSTMENTS_EDIT,
                     ModuleRegistry.Pages.ADJUSTMENTS_INDEX,
+                    ModuleRegistry.Pages.STOCK_COUNT,
+                    ModuleRegistry.Pages.STOCK_COUNT_APPROVE,
                     ModuleRegistry.Pages.CLIENT_DASHBOARD,
                     ModuleRegistry.Pages.CUSTOMER_ADD,
                     ModuleRegistry.Pages.CUSTOMER_DELETE,
@@ -146,6 +148,10 @@ namespace Mercurius.Common
             public const string ADJUSTMENTS_DELETE = "Adjustments Delete";
             public const string ADJUSTMENTS_VIEW = "Adjustments View Page";
             public const string ADJUSTMENTS_EDIT = "Adjustments Edit Page";
+            // Monthly stock count: enter what is on the shelf, save a draft, submit for approval.
+            public const string STOCK_COUNT = "Monthly Stock Count";
+            // Approve a submitted count (its differences become adjustments) or send it back.
+            public const string STOCK_COUNT_APPROVE = "Monthly Stock Count - Approve";
             public const string CLIENT_DASHBOARD = "Client App Dashboard";
 
             public const string CUSTOMER_LIST = "Customer List";

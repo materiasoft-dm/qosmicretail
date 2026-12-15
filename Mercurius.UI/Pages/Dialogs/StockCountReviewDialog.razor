@@ -1,0 +1,27 @@
+@* Approve or send back a submitted monthly stock count (StockCount.razor). Returns the note typed. *@
+<MudDialog>
+    <DialogContent>
+        @foreach (var line in Lines)
+        {
+            <MudText Typo="Typo.body2" Class="mb-2">@line</MudText>
+        }
+        <MudTextField @bind-Value="_note" Label="@(Approve ? "Note (optional)" : "What should be checked again?")" Variant="Variant.Outlined"
+                      Lines="3" AutoFocus="@(!Approve)" Class="mt-2" data-testid="count-review-note" />
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => MudDialog.Cancel())">Cancel</BusyButton>
+        <BusyButton Color="@(Approve ? Color.Success : Color.Warning)" Variant="Variant.Filled" OnClick="Confirm" data-testid="count-review-confirm">
+            @(Approve ? "Approve and apply" : "Send back")
+        </BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public bool Approve { get; set; }
+    [Parameter] public List<string> Lines { get; set; } = new();
+
+    private string? _note;
+
+    private void Confirm() => MudDialog.Close(DialogResult.Ok(_note ?? string.Empty));
+}

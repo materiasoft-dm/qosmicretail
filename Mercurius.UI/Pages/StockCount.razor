@@ -1,0 +1,649 @@
+@page "/stock-count"
+@attribute [Authorize]
+@using System.Globalization
+@using Mercurius.Client.Pages.Dialogs
+@inject StockCountApiClient Api
+@inject OfflineStoreService OfflineStore
+@inject SyncService Sync
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Monthly Stock Count</PageTitle>
+
+@* One count per month (StockCountApiController). Staff search for an item, count what is on the shelf
+   and enter it; every count is saved as it's entered, so they can stop and come back. When done, they
+   submit it; a user with the approve permission approves it (only then does stock change, as
+   adjustments) or sends it back with a note. Staff count blind: the system's number and the
+   difference are shown to approvers only. *@
+
+@if (!_canCount && !_canApprove)
+{
+    <AccessDenied />
+}
+else
+{
+<div class="sc-page">
+<div class="sc-head">
+    <div>
+        <MudText Typo="Typo.h4" Class="sc-title">Monthly Stock Count</MudText>
+        <MudText Typo="Typo.body2" Class="mud-text-secondary">Count what is on the shelf. Stock changes only after the count is approved.</MudText>
+    </div>
+    <MudSelect T="string" Value="_period" ValueChanged="OnPeriodChanged" Label="Month" Variant="Variant.Outlined" Margin="Margin.Dense"
+               Dense="true" Class="sc-month" AnchorOrigin="Origin.BottomRight" TransformOrigin="Origin.TopRight" data-testid="count-month">
+        @foreach (var m in MonthOptions)
+        {
+            <MudSelectItem Value="@m">@MonthLabel(m) @StatusSuffix(m)</MudSelectItem>
+        }
+    </MudSelect>
+</div>
+
+@if (_offline)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3" id="countOfflineNotice">
+        Offline: searching this device's copy of the catalog. Counts are saved on this device and sent when the connection is back.
+    </MudAlert>
+}
+else if (_data != null)
+{
+    <MudPaper Class="@($"sc-status sc-status-{_data.Status.ToLowerInvariant()}")" Elevation="1" data-testid="count-status" data-status="@_data.Status">
+        <div class="sc-status-text">
+            <div class="sc-status-title">
+                <MudIcon Icon="@StatusIcon" Size="Size.Small" /> @StatusTitle
+            </div>
+            <div class="sc-status-detail">@StatusDetail</div>
+            @if (_data.Status == StockCountStatus.Draft && _data.ReviewedAt != null && !string.IsNullOrWhiteSpace(_data.ReviewNote))
+            {
+                <div class="sc-review-note" data-testid="count-sent-back">Sent back by @(_data.ReviewedBy ?? "the approver"): “@_data.ReviewNote”</div>
+            }
+            else if (_data.Status == StockCountStatus.Approved && !string.IsNullOrWhiteSpace(_data.ReviewNote))
+            {
+                <div class="sc-review-note">“@_data.ReviewNote”</div>
+            }
+        </div>
+        <div class="sc-status-actions">
+            @if (CanEdit && _data.Counted > 0)
+            {
+                <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Send" OnClick="SubmitAsync" data-testid="count-submit">
+                    Submit for approval
+                </BusyButton>
+            }
+            @if (_data.Status == StockCountStatus.Submitted && _canApprove)
+            {
+                <BusyButton Variant="Variant.Outlined" Color="Color.Warning" StartIcon="@Icons.Material.Filled.Undo" OnClick="ReturnAsync" data-testid="count-return">
+                    Send back
+                </BusyButton>
+                <BusyButton Variant="Variant.Filled" Color="Color.Success" StartIcon="@Icons.Material.Filled.TaskAlt" OnClick="ApproveAsync" data-testid="count-approve">
+                    Approve and apply
+                </BusyButton>
+            }
+        </div>
+    </MudPaper>
+
+    <MudPaper Class="sc-summary" Elevation="1" data-testid="count-summary">
+        <div class="sc-progress-text">
+            <span><strong>@_data.Counted</strong> of @_data.ActiveProducts items counted</span>
+            <span class="mud-text-secondary">@Percent%</span>
+        </div>
+        <MudProgressLinear Value="@Percent" Color="Color.Primary" Rounded="true" Size="Size.Medium" />
+        @if (_data.ShowsDifferences && _data.Counted > 0)
+        {
+            <div class="sc-stats">
+                <span class="sc-stat">@_data.Mismatched didn't match</span>
+                @if (_data.UnitsOver > 0)
+                {
+                    <span class="sc-stat sc-more">+@Qty(_data.UnitsOver.Value) found</span>
+                }
+                @if (_data.UnitsShort > 0)
+                {
+                    <span class="sc-stat sc-less">−@Qty(_data.UnitsShort.Value) missing</span>
+                }
+            </div>
+        }
+    </MudPaper>
+}
+
+<div class="sc-toolbar">
+    <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Placeholder="Search name, SKU or barcode" Variant="Variant.Outlined"
+                  Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                  Margin="Margin.Dense" Class="sc-search" aria-label="Search items" OnKeyUp="OnSearchKeyUp" data-testid="count-search" />
+    @if (!_offline)
+    {
+        <MudChipSet T="string" SelectedValue="_filter" SelectedValueChanged="OnFilterChanged" SelectionMode="SelectionMode.SingleSelection"
+                    CheckMark="false" Class="sc-filters">
+            @foreach (var f in Filters.Where(f => f.Key != "mismatch" || _data?.ShowsDifferences == true))
+            {
+                <MudChip T="string" Value="@f.Key" Variant="Variant.Outlined" Color="Color.Primary" data-testid="@($"count-filter-{f.Key}")">@f.Label</MudChip>
+            }
+        </MudChipSet>
+    }
+</div>
+
+@if (_loading && _items.Count == 0)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_loadError != null)
+{
+    <MudAlert Severity="Severity.Info" Dense="true">@_loadError</MudAlert>
+}
+else if (_items.Count == 0)
+{
+    <MudPaper Class="pa-6 sc-empty" Elevation="0">
+        <MudText>@EmptyText</MudText>
+    </MudPaper>
+}
+else
+{
+    <div class="sc-list" data-testid="count-list">
+        @foreach (var item in _items)
+        {
+            var row = Row(item);
+            var editing = CanEdit && (row.Editing || (row.Line == null && !row.Queued));
+            <MudPaper Class="@($"sc-row {(row.Line != null ? "sc-row-done" : "")} {(row.Queued ? "sc-row-queued" : "")}")" Elevation="1" data-testid="count-row" data-product-id="@item.ProductId">
+                <div class="sc-item">
+                    <div class="sc-name">@item.Name</div>
+                    <div class="sc-meta">
+                        @foreach (var part in Meta(item))
+                        {
+                            <span>@part</span>
+                        }
+                    </div>
+                    @if (row.Queued && !row.Editing)
+                    {
+                        <div class="sc-result" data-testid="count-queued">
+                            <span class="sc-badge sc-queued-bg"><MudIcon Icon="@Icons.Material.Filled.CloudUpload" Size="Size.Small" /> Waiting to send</span>
+                            <span>@(row.QueuedQuantity is decimal q ? $"Counted {Qty(q)}" : "Count removed")</span>
+                        </div>
+                    }
+                    else if (row.Line is { } line && !row.Editing)
+                    {
+                        <div class="sc-result" data-testid="count-result">
+                            <span>Counted <strong data-testid="count-value">@Qty(line.CountedQuantity)</strong></span>
+                            @if (line.Difference is decimal diff)
+                            {
+                                @if (diff == 0)
+                                {
+                                    <span class="sc-badge sc-match"><MudIcon Icon="@Icons.Material.Filled.Check" Size="Size.Small" /> Matches</span>
+                                }
+                                else
+                                {
+                                    <span class="sc-badge @(diff > 0 ? "sc-more-bg" : "sc-less-bg")" data-testid="count-diff">@Signed(diff)</span>
+                                }
+                                <span class="sc-who">system had @Qty(line.SystemQuantity ?? 0)</span>
+                            }
+                            <span class="sc-who">@Who(line)</span>
+                        </div>
+                    }
+                </div>
+                @if (editing)
+                {
+                    <div class="sc-entry">
+                        <MudNumericField T="decimal?" @bind-Value="row.Entry" Placeholder="Count" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                         Min="0" HideSpinButtons="true" Immediate="true" Format="0.##" Class="sc-input" InputMode="@(InputMode.@decimal)"
+                                         @ref="row.Field" OnKeyUp="@(e => OnEntryKeyUp(e, item))" aria-label="@($"Count for {item.Name}")" data-testid="count-input" />
+                        <BusyButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(row.Entry == null || row.Entry < 0)"
+                                    OnClick="@(() => SaveAsync(item))" Class="sc-save" data-testid="count-save">Save</BusyButton>
+                        @if (row.Editing)
+                        {
+                            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" OnClick="@(() => row.Editing = false)" aria-label="Cancel" />
+                        }
+                    </div>
+                }
+                else if (CanEdit && (row.Line != null || row.Queued))
+                {
+                    <div class="sc-entry">
+                        <BusyButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Edit"
+                                    OnClick="@(() => StartEdit(row))" data-testid="count-edit">Change</BusyButton>
+                        @if (row.Line != null)
+                        {
+                            <MudTooltip Text="Remove this count">
+                                <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" OnClick="@(() => RemoveAsync(item))"
+                                               aria-label="@($"Remove the count for {item.Name}")" data-testid="count-remove" />
+                            </MudTooltip>
+                        }
+                    </div>
+                }
+            </MudPaper>
+        }
+    </div>
+    @if (_items.Count < _total)
+    {
+        <div class="sc-more-wrap">
+            <BusyButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LoadMoreAsync" data-testid="count-more">
+                Show more (@(_total - _items.Count) left)
+            </BusyButton>
+        </div>
+    }
+}
+</div>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    // Opens a given month ("yyyy-MM"), e.g. from a link.
+    [SupplyParameterFromQuery(Name = "month")] public string? MonthQuery { get; set; }
+
+    private const int PageSize = 30;
+
+    private static readonly (string Key, string Label)[] Filters =
+    {
+        ("uncounted", "To count"),
+        ("counted", "Counted"),
+        ("mismatch", "Didn't match"),
+        ("all", "All items"),
+    };
+
+    private sealed class RowState
+    {
+        public decimal? Entry { get; set; }
+        public StockCountLineDto? Line { get; set; }
+        public bool Editing { get; set; }
+        public bool Queued { get; set; }
+        // What is waiting in the outbox: a count, or null for "removed".
+        public decimal? QueuedQuantity { get; set; }
+        public MudNumericField<decimal?>? Field { get; set; }
+    }
+
+    private readonly string _currentPeriod = DateTime.Now.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+    private string _period = DateTime.Now.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+    private string _filter = "uncounted";
+    private string _search = string.Empty;
+    private bool _canCount;
+    private bool _canApprove;
+    private List<StockCountItemDto> _items = new();
+    private readonly Dictionary<int, RowState> _rows = new();
+    private int _total;
+    private int _page = 1;
+    private StockCountPageDto? _data;
+    private List<StockCountMonthDto> _months = new();
+    private bool _loading = true;
+    private bool _offline;
+    private string? _loadError;
+    private CancellationTokenSource? _debounce;
+    private int _loadVersion;
+
+    // Counts can be entered while the month's count is a draft (or not started). Offline the status
+    // isn't known: entering is allowed, and the server refuses it later if the count was submitted.
+    private bool CanEdit => _canCount && (_offline || _data is { Status: StockCountStatus.NotStarted or StockCountStatus.Draft });
+
+    private int Percent => _data is { ActiveProducts: > 0 } s ? (int)Math.Round(100.0 * s.Counted / s.ActiveProducts) : 0;
+
+    // This month first, then every month that has a count, newest first.
+    private IEnumerable<string> MonthOptions =>
+        new[] { _currentPeriod, _period }.Concat(_months.Select(m => m.Period)).Distinct().OrderByDescending(p => p);
+
+    private static bool IsPeriod(string? value) => value is { Length: 7 }
+        && DateTime.TryParseExact(value + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _);
+
+    private string StatusSuffix(string period) => _months.FirstOrDefault(m => m.Period == period)?.Status switch
+    {
+        StockCountStatus.Draft => "· draft",
+        StockCountStatus.Submitted => "· waiting for approval",
+        StockCountStatus.Approved => "· approved",
+        _ => ""
+    };
+
+    private string StatusIcon => _data?.Status switch
+    {
+        StockCountStatus.Submitted => Icons.Material.Filled.HourglassTop,
+        StockCountStatus.Approved => Icons.Material.Filled.TaskAlt,
+        _ => Icons.Material.Filled.EditNote
+    };
+
+    private string StatusTitle => _data?.Status switch
+    {
+        StockCountStatus.Submitted => $"{MonthLabel(_period)} count: waiting for approval",
+        StockCountStatus.Approved => $"{MonthLabel(_period)} count: approved",
+        StockCountStatus.Draft => $"{MonthLabel(_period)} count: draft",
+        _ => $"{MonthLabel(_period)} count: not started"
+    };
+
+    private string StatusDetail => _data?.Status switch
+    {
+        StockCountStatus.Submitted => $"Submitted by {_data.SubmittedBy ?? "staff"} {When(_data.SubmittedAt)}. "
+            + (_canApprove ? "Check the differences, then approve to apply them to stock, or send it back." : "No more changes until it is approved or sent back."),
+        StockCountStatus.Approved => $"Approved by {_data.ReviewedBy ?? "the approver"} {When(_data.ReviewedAt)}. The differences were applied to stock as adjustments.",
+        StockCountStatus.Draft => "Every count is saved as you enter it, so you can stop and come back. When everything is counted, submit it for approval.",
+        _ => _canCount ? "Search for an item, count it and enter the number. The draft starts with the first count." : "Nothing has been counted yet."
+    };
+
+    private string EmptyText => _offline
+        ? "Nothing on this device matches. Go online once to download the catalog."
+        : _filter switch
+        {
+            "uncounted" when string.IsNullOrWhiteSpace(_search) => "Everything has been counted.",
+            "counted" => "Nothing counted yet" + (string.IsNullOrWhiteSpace(_search) ? "." : " that matches."),
+            "mismatch" => "No differences" + (string.IsNullOrWhiteSpace(_search) ? " so far." : " that match."),
+            _ => "No items match."
+        };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        _canCount = user.Can(ModuleRegistry.Pages.STOCK_COUNT);
+        _canApprove = user.Can(ModuleRegistry.Pages.STOCK_COUNT_APPROVE);
+        if (!RendererInfo.IsInteractive || (!_canCount && !_canApprove)) return;
+        await LoadMonthsAsync();
+        // An approver lands on the month waiting for them; staff on a draft still open.
+        var open = _months.FirstOrDefault(m => m.Status == (_canApprove ? StockCountStatus.Submitted : StockCountStatus.Draft))
+                   ?? _months.FirstOrDefault(m => m.Status == StockCountStatus.Draft);
+        if (IsPeriod(MonthQuery)) _period = MonthQuery!;
+        else if (open != null) _period = open.Period;
+        _filter = DefaultFilter(_months.FirstOrDefault(m => m.Period == _period)?.Status);
+        await ReloadAsync(newMonth: true);
+    }
+
+    private string DefaultFilter(string? status) => status switch
+    {
+        StockCountStatus.Submitted when _canApprove => "mismatch",
+        StockCountStatus.Submitted or StockCountStatus.Approved => "counted",
+        _ => "uncounted"
+    };
+
+    private async Task LoadMonthsAsync()
+    {
+        try
+        {
+            if (!Sync.Status.IsOffline) _months = await Api.GetMonthsAsync();
+        }
+        catch (HttpRequestException)
+        {
+            // Offline: only this month is offered.
+        }
+    }
+
+    private RowState Row(StockCountItemDto item)
+    {
+        if (!_rows.TryGetValue(item.ProductId, out var row))
+        {
+            row = new RowState { Line = item.Count };
+            _rows[item.ProductId] = row;
+        }
+        return row;
+    }
+
+    // Rows keep what the person is doing (a count being typed, one waiting to send) across a reload,
+    // so a search that lands while they type doesn't wipe it; a new month starts clean.
+    private async Task ReloadAsync(bool newMonth = false)
+    {
+        _page = 1;
+        if (newMonth) _rows.Clear();
+        await LoadAsync(append: false);
+    }
+
+    private void SyncRows(IEnumerable<StockCountItemDto> fresh)
+    {
+        foreach (var item in fresh)
+        {
+            if (_rows.TryGetValue(item.ProductId, out var row) && !row.Editing && !row.Queued) row.Line = item.Count;
+        }
+    }
+
+    private async Task LoadMoreAsync()
+    {
+        _page++;
+        await LoadAsync(append: true);
+    }
+
+    private async Task LoadAsync(bool append)
+    {
+        var version = ++_loadVersion;
+        _loading = true;
+        _loadError = null;
+        try
+        {
+            if (Sync.Status.IsOffline) throw new HttpRequestException("offline");
+            var result = await Api.GetAsync(_period, _search, _filter, _page, PageSize);
+            if (version != _loadVersion) return;
+            _offline = false;
+            _data = result;
+            _total = result.Total;
+            SyncRows(result.Items);
+            _items = append ? _items.Concat(result.Items).ToList() : result.Items;
+        }
+        catch (HttpRequestException)
+        {
+            if (version != _loadVersion) return;
+            await LoadFromDeviceCatalogAsync(append);
+        }
+        finally
+        {
+            if (version == _loadVersion) _loading = false;
+        }
+    }
+
+    // Offline: the till's copy of the catalog (kept fresh by SyncService), searched the same way.
+    private async Task LoadFromDeviceCatalogAsync(bool append)
+    {
+        _offline = true;
+        var all = await OfflineStore.GetAllProductsAsync();
+        IEnumerable<OfflineProductDto> filtered = all;
+        if (!string.IsNullOrWhiteSpace(_search))
+        {
+            var s = _search.Trim();
+            filtered = filtered.Where(p => p.Name.Contains(s, StringComparison.OrdinalIgnoreCase)
+                || p.ProductCode.Contains(s, StringComparison.OrdinalIgnoreCase)
+                || (p.Barcode != null && p.Barcode.Contains(s, StringComparison.OrdinalIgnoreCase))
+                || (p.Category != null && p.Category.Contains(s, StringComparison.OrdinalIgnoreCase)));
+        }
+        var list = filtered.OrderBy(p => p.Name).ToList();
+        _total = list.Count;
+        var pageItems = list.Skip((_page - 1) * PageSize).Take(PageSize)
+            .Select(p => new StockCountItemDto { ProductId = p.Id, Name = p.Name, ProductCode = p.ProductCode, Barcode = p.Barcode, Category = p.Category })
+            .ToList();
+        _items = append ? _items.Concat(pageItems).ToList() : pageItems;
+    }
+
+    private async Task OnSearchChanged(string? value)
+    {
+        _search = value ?? string.Empty;
+        _debounce?.Cancel();
+        _debounce = new CancellationTokenSource();
+        var token = _debounce.Token;
+        try
+        {
+            await Task.Delay(300, token);
+            await ReloadAsync();
+        }
+        catch (TaskCanceledException)
+        {
+            // Superseded by a newer keystroke.
+        }
+    }
+
+    // A barcode scanner types the code and presses Enter: when that finds one item, go straight to its count.
+    private async Task OnSearchKeyUp(KeyboardEventArgs e)
+    {
+        if (e.Key != "Enter") return;
+        _debounce?.Cancel();
+        await ReloadAsync();
+        StateHasChanged();
+        if (_items.Count == 1 && CanEdit)
+        {
+            await Task.Yield();
+            if (Row(_items[0]).Field is { } field) await field.FocusAsync();
+        }
+    }
+
+    private async Task OnFilterChanged(string? value)
+    {
+        _filter = value ?? "uncounted";
+        await ReloadAsync();
+    }
+
+    private async Task OnPeriodChanged(string value)
+    {
+        _period = value;
+        _filter = DefaultFilter(_months.FirstOrDefault(m => m.Period == value)?.Status);
+        await ReloadAsync(newMonth: true);
+    }
+
+    private async Task OnEntryKeyUp(KeyboardEventArgs e, StockCountItemDto item)
+    {
+        if (e.Key == "Enter") await SaveAsync(item);
+    }
+
+    private void StartEdit(RowState row)
+    {
+        row.Entry = row.Line?.CountedQuantity ?? row.QueuedQuantity;
+        row.Editing = true;
+    }
+
+    private async Task SaveAsync(StockCountItemDto item)
+    {
+        var row = Row(item);
+        if (row.Entry is not decimal counted || counted < 0) return;
+        var (line, queued, error) = await Api.SaveLineAsync(_period, new SaveStockCountRequest
+        {
+            ProductId = item.ProductId,
+            Period = _period,
+            CountedQuantity = counted,
+            CountedAt = DateTime.UtcNow
+        });
+        if (error != null)
+        {
+            Snackbar.Add(error, Severity.Error);
+            return;
+        }
+        var wasCounted = row.Line != null;
+        row.Editing = false;
+        row.Entry = null;
+        row.Queued = queued;
+        row.QueuedQuantity = queued ? counted : null;
+        if (queued) return;
+        row.Line = line;
+        if (_data != null)
+        {
+            if (_data.Status == StockCountStatus.NotStarted)
+            {
+                _data.Status = StockCountStatus.Draft;
+                await LoadMonthsAsync();
+            }
+            if (!wasCounted) _data.Counted++;
+            if (_canApprove) await RefreshSummaryAsync();
+        }
+    }
+
+    private async Task RemoveAsync(StockCountItemDto item)
+    {
+        var row = Row(item);
+        var (queued, error) = await Api.RemoveLineAsync(_period, item.ProductId);
+        if (error != null)
+        {
+            Snackbar.Add(error, Severity.Error);
+            return;
+        }
+        var wasCounted = row.Line != null;
+        row.Line = null;
+        row.Queued = queued;
+        row.QueuedQuantity = null;
+        if (_data != null && wasCounted && !queued) _data.Counted = Math.Max(0, _data.Counted - 1);
+        if (_canApprove && !queued) await RefreshSummaryAsync();
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (_data == null) return;
+        var uncounted = _data.ActiveProducts - _data.Counted;
+        var confirmed = await DialogService.ShowMessageBoxAsync("Submit for approval?",
+            $"{_data.Counted} items counted" + (uncounted > 0 ? $", {uncounted} not counted (they keep their stock)" : "")
+            + ". After submitting, no more changes can be made unless the approver sends it back.",
+            yesText: "Submit", cancelText: "Keep counting");
+        if (confirmed != true) return;
+        var error = await Api.SubmitAsync(_period);
+        if (error != null) { Snackbar.Add(error, Severity.Error); return; }
+        Snackbar.Add("Submitted for approval.", Severity.Success);
+        await AfterStatusChangeAsync();
+    }
+
+    private async Task ApproveAsync()
+    {
+        if (_data == null) return;
+        var lines = new List<string>
+        {
+            $"{_data.Mismatched} of {_data.Counted} counted items didn't match"
+                + (_data.UnitsOver > 0 ? $": +{Qty(_data.UnitsOver ?? 0)} found" : "")
+                + (_data.UnitsShort > 0 ? $"{(_data.UnitsOver > 0 ? "," : ":")} −{Qty(_data.UnitsShort ?? 0)} missing" : "") + ".",
+            "Approving records each difference as a stock adjustment and changes stock now. It can't be undone from here."
+        };
+        var note = await AskAsync(true, "Approve the count?", lines);
+        if (note == null) return;
+        var error = await Api.ApproveAsync(_period, note);
+        if (error != null) { Snackbar.Add(error, Severity.Error); return; }
+        Snackbar.Add("Approved. Stock was updated.", Severity.Success);
+        await AfterStatusChangeAsync();
+    }
+
+    private async Task ReturnAsync()
+    {
+        var note = await AskAsync(false, "Send the count back?",
+            new List<string> { "Staff can change counts again and submit it once more. Stock doesn't change." });
+        if (note == null) return;
+        var error = await Api.ReturnAsync(_period, note);
+        if (error != null) { Snackbar.Add(error, Severity.Error); return; }
+        Snackbar.Add("Sent back to staff.", Severity.Info);
+        await AfterStatusChangeAsync();
+    }
+
+    private async Task<string?> AskAsync(bool approve, string title, List<string> lines)
+    {
+        var dialog = await DialogService.ShowAsync<StockCountReviewDialog>(title,
+            new DialogParameters<StockCountReviewDialog> { { d => d.Approve, approve }, { d => d.Lines, lines } },
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseOnEscapeKey = true });
+        var result = await dialog.Result;
+        return result is { Canceled: false, Data: string note } ? note : null;
+    }
+
+    private async Task AfterStatusChangeAsync()
+    {
+        await LoadMonthsAsync();
+        _filter = DefaultFilter(_months.FirstOrDefault(m => m.Period == _period)?.Status);
+        await ReloadAsync(newMonth: true);
+    }
+
+    // The progress numbers, without reloading the list (the item just counted stays where it is).
+    private async Task RefreshSummaryAsync()
+    {
+        try
+        {
+            var fresh = await Api.GetAsync(_period, null, "all", 1, 1);
+            if (_data == null) return;
+            _data.Counted = fresh.Counted;
+            _data.ActiveProducts = fresh.ActiveProducts;
+            _data.Mismatched = fresh.Mismatched;
+            _data.UnitsOver = fresh.UnitsOver;
+            _data.UnitsShort = fresh.UnitsShort;
+        }
+        catch (HttpRequestException)
+        {
+            // The numbers catch up on the next load.
+        }
+    }
+
+    private static IEnumerable<string> Meta(StockCountItemDto item)
+    {
+        if (!string.IsNullOrEmpty(item.ProductCode)) yield return item.ProductCode;
+        if (!string.IsNullOrEmpty(item.Barcode) && item.Barcode != item.ProductCode) yield return item.Barcode;
+        if (!string.IsNullOrEmpty(item.Category)) yield return item.Category;
+    }
+
+    private static string When(DateTime? utc)
+    {
+        if (utc is not DateTime u) return "";
+        var local = LocalTime.FromUtc(u);
+        return local.Date == DateTime.Now.Date ? $"today {local:HH:mm}"
+            : local.Date == DateTime.Now.Date.AddDays(-1) ? $"yesterday {local:HH:mm}"
+            : $"on {local:d MMM HH:mm}";
+    }
+
+    private static string Who(StockCountLineDto line) =>
+        string.IsNullOrWhiteSpace(line.CountedBy) ? When(line.CountedAt) : $"{line.CountedBy}, {When(line.CountedAt)}";
+
+    private static string MonthLabel(string period) =>
+        DateTime.TryParseExact(period + "-01", "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
+            ? d.ToString("MMMM yyyy", CultureInfo.InvariantCulture) : period;
+
+    private static string Qty(decimal q) => q.ToString("0.##", CultureInfo.InvariantCulture);
+
+    private static string Signed(decimal d) => (d > 0 ? "+" : "−") + Qty(Math.Abs(d));
+}

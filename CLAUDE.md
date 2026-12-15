@@ -424,6 +424,23 @@ changed a label — don't reintroduce either.
 - Write-offs (outbound adjustments, including a CSV count lower than the system's) also come out of the
   batches, oldest first (`AdjustmentService`), so the batches keep adding up to the stock.
 
+### Monthly stock count (Inventory → Monthly Stock Count, `/stock-count`, `StockCountApiController`)
+
+One `StockCountSheet` per tenant per month (`Period` "yyyy-MM"), with one `StockCount` line per product.
+**Draft** (staff with `STOCK_COUNT` enter what is on the shelf; each count saves as entered, entering it again
+replaces it, so they can stop and come back) → **Submitted** (locked) → **Approved** by a user with
+`STOCK_COUNT_APPROVE` (grant it to e.g. a "Store Owner" role in Roles), which only then turns each difference into an
+adjustment, reason "Monthly stock count" / "Monthly stock count (decrease)" (created on first use), via
+`AdjustmentService`, in one transaction. Or the approver sends it back to Draft with a note.
+
+- The line keeps the system's stock **when the count was saved** (`SystemQuantity`) and its `Difference`; approval
+  applies that difference, so sales between counting and approval don't distort it.
+- Staff count blind: system stock and differences are only returned to approvers (or once approved).
+- Uncounted items keep their stock. `?month=yyyy-MM` opens a month; approvers land on a submitted one.
+- Offline: saving/removing a line is in `OfflineWriteHandler.Allowed` (sets a value, safe to resend); search falls
+  back to the device catalog. Submit/approve/send back are online only. A queued line for a month that got
+  submitted meanwhile is refused (409) and shows in the Outbox. Tests: `StockCountTests`.
+
 ### Supplier price comparison (Reports → `/reports/supplier-prices`, `ReportsApiController`)
 
 There is no supplier price list in Mercurius, so a supplier's price for an item is derived from purchasing history:
