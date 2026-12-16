@@ -202,6 +202,122 @@ namespace Mercurius.Controllers.Api
             return Ok(dto);
         }
 
+        // One day of sales at the current branch (the "Sales overview" widget's back/forward arrows):
+        // receipts, net sales (after discounts, less refunds made that day, as Loyverse counts them),
+        // profit for users who may see cost, sales by hour and what sold. date = the viewer's local
+        // day (yyyy-MM-dd, default today); the day before is returned too, for comparison.
+        [HttpGet("day")]
+        [Authorize(Policy = ModuleRegistry.Pages.CLIENT_DASHBOARD_MonthlyTargetWidget)]
+        public async Task<ActionResult<DaySalesSummaryDto>> GetDay(DateTime? date = null, int? utcOffsetMinutes = null, CancellationToken ct = default)
+        {
+            var locationId = await Mercurius.Services.CurrentLocation.GetIdAsync(_unitOfWork, User);
+            var offset = TimeSpan.FromMinutes(Math.Clamp(
+                utcOffsetMinutes ?? (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).TotalMinutes, -14 * 60, 14 * 60));
+            var localToday = (DateTime.UtcNow + offset).Date;
+            var day = (date?.Date ?? localToday);
+            if (day > localToday) day = localToday;
+            DateTime Utc(DateTime localMidnight) => DateTime.SpecifyKind(localMidnight - offset, DateTimeKind.Utc);
+
+            var showCost = User.HasClaim(MercuriusClaimTypes.AccessPages, ModuleRegistry.Pages.PRODUCTS_INDEX_SHOW_COST);
+            var showItems = User.HasClaim(MercuriusClaimTypes.AccessPages, ModuleRegistry.Pages.CLIENT_DASHBOARD_ItemsSoldTodayWidget);
+
+            // Both days in one read: from the start of the day before to the end of the chosen day.
+            var rangeStart = Utc(day.AddDays(-1));
+            var rangeEnd = Utc(day.AddDays(1)).AddTicks(-1);
+            var dayStart = Utc(day);
+
+            var sales = _unitOfWork.Query<Invoice>()
+                .Where(i => i.StatusId != (int)StatusCollection.InvoiceStatus.Deleted
+                         && i.LocationId == locationId
+                         && i.InvoiceDate >= rangeStart && i.InvoiceDate <= rangeEnd)
+                .Select(i => new { i.Id, i.InvoiceDate })
+                .ToList();
+            var saleIds = sales.Select(s => s.Id).ToList();
+            var saleLines = saleIds.Count == 0 ? new List<DayLine>()
+                : _unitOfWork.Query<InvoiceItem>().Where(ii => saleIds.Contains(ii.InvoiceId))
+                    .Select(ii => new DayLine(ii.Id, ii.InvoiceId, ii.ProductId, ii.Quantity, ii.SalePrice, ii.CustomTotalPrice, ii.CostPrice))
+                    .ToList();
+
+            // Refunds made in the two days, of sales at this branch (whenever those sales were).
+            var refunds = (from r in _unitOfWork.Query<InvoiceItemRefund>()
+                           join header in _unitOfWork.Query<InvoiceRefund>() on r.InvoiceRefundId equals header.Id
+                           join inv in _unitOfWork.Query<Invoice>() on r.InvoiceId equals inv.Id
+                           join line in _unitOfWork.Query<InvoiceItem>() on r.InvoiceItemId equals line.Id
+                           where header.IsActive && inv.LocationId == locationId
+                              && header.DateRefunded >= rangeStart && header.DateRefunded <= rangeEnd
+                           select new { header.DateRefunded, r.Quantity, Line = new DayLine(line.Id, line.InvoiceId, line.ProductId, line.Quantity, line.SalePrice, line.CustomTotalPrice, line.CostPrice) })
+                .ToList();
+
+            var saleDate = sales.ToDictionary(s => s.Id, s => s.InvoiceDate);
+            bool OnChosenDay(DateTime utc) => utc >= dayStart;
+
+            DayFiguresDto Figures(bool chosenDay)
+            {
+                var lines = saleLines.Where(l => OnChosenDay(saleDate[l.InvoiceId]) == chosenDay).ToList();
+                var refs = refunds.Where(r => OnChosenDay(r.DateRefunded) == chosenDay).ToList();
+                var figures = new DayFiguresDto
+                {
+                    Receipts = sales.Count(s => OnChosenDay(s.InvoiceDate) == chosenDay),
+                    GrossSales = lines.Sum(l => l.Total),
+                    Refunds = refs.Sum(r => RefundValue(r.Line, r.Quantity)),
+                };
+                if (showCost)
+                {
+                    var cost = lines.Sum(l => l.CostPrice * l.Quantity) - refs.Sum(r => r.Line.CostPrice * r.Quantity);
+                    figures.Profit = figures.NetSales - cost;
+                }
+                return figures;
+            }
+
+            var dto = new DaySalesSummaryDto
+            {
+                Date = day,
+                IsToday = day == localToday,
+                Day = Figures(true),
+                PreviousDay = Figures(false),
+                ItemsIncluded = showItems
+            };
+
+            var hourly = new decimal[24];
+            foreach (var l in saleLines.Where(l => OnChosenDay(saleDate[l.InvoiceId])))
+                hourly[(saleDate[l.InvoiceId] + offset).Hour] += l.Total;
+            foreach (var r in refunds.Where(r => OnChosenDay(r.DateRefunded)))
+                hourly[(r.DateRefunded + offset).Hour] -= RefundValue(r.Line, r.Quantity);
+            dto.Hourly = hourly.ToList();
+
+            if (showItems)
+            {
+                var dayLines = saleLines.Where(l => OnChosenDay(saleDate[l.InvoiceId])).ToList();
+                var productIds = dayLines.Select(l => l.ProductId).Distinct().ToList();
+                var names = productIds.Count == 0 ? new Dictionary<int, string>()
+                    : _unitOfWork.Query<Product>().Where(p => productIds.Contains(p.Id))
+                        .Select(p => new { p.Id, p.Name }).ToList()
+                        .ToDictionary(p => p.Id, p => p.Name ?? string.Empty);
+                dto.Items = dayLines.GroupBy(l => l.ProductId)
+                    .Select(g => new DayItemDto
+                    {
+                        ProductId = g.Key,
+                        Name = names.GetValueOrDefault(g.Key, "Unknown item"),
+                        Quantity = g.Sum(l => l.Quantity),
+                        Amount = g.Sum(l => l.Total)
+                    })
+                    .OrderByDescending(i => i.Amount).ThenBy(i => i.Name)
+                    .ToList();
+            }
+
+            return Ok(dto);
+        }
+
+        // What a refunded quantity of a sale line was worth: the line's charged price per unit.
+        private static decimal RefundValue(DayLine line, decimal quantity) =>
+            line.Quantity == 0 ? 0 : Math.Round(line.Total / line.Quantity * quantity, 2);
+
+        private sealed record DayLine(int Id, int InvoiceId, int ProductId, decimal Quantity, decimal SalePrice, decimal? CustomTotalPrice, decimal CostPrice)
+        {
+            // Same rule as the rest of the dashboard: a discounted line keeps what was charged.
+            public decimal Total => CustomTotalPrice is > 0 ? CustomTotalPrice.Value : SalePrice * Quantity;
+        }
+
         // The user's own arrangement of their dashboard. Stored in UserDashboardLayout (the classic
         // dashboard's grid table): Y = order, Width = 12 (full) or 6 (half), IsActive = shown.
         [HttpGet("layout")]

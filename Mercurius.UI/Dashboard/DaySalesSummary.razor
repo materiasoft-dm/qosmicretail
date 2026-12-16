@@ -1,0 +1,213 @@
+@* One day of sales at this branch, inside the "Sales overview" widget. The arrows step back and forward
+   through the days (never past today); net sales, profit and receipts are compared with the day before,
+   with sales by hour and what sold. A day opened online once is shown from the saved copy offline. *@
+@using Mercurius.Shared.Dashboard
+@inject DashboardApiClient Api
+
+<div class="day-nav">
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" aria-label="Previous day" Title="Previous day"
+                   Class="day-prev" OnClick="@(() => GoAsync(-1))" />
+    <div class="day-title">
+        <div class="day-date" id="dayDate">@_day.ToString("dddd, MMMM d")</div>
+        <div class="day-sub">
+            @if (_day == Today)
+            {
+                <span>Today so far</span>
+            }
+            else if (_day == Today.AddDays(-1))
+            {
+                <span>Yesterday</span>
+            }
+            else
+            {
+                <span>@_day.ToString("yyyy")</span>
+            }
+            @if (_day != Today)
+            {
+                <text> · </text><a href="" class="day-today" @onclick="@(() => GoToAsync(Today))" @onclick:preventDefault>Back to today</a>
+            }
+        </div>
+    </div>
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" aria-label="Next day" Title="Next day"
+                   Class="day-next" Disabled="@(_day >= Today)" OnClick="@(() => GoAsync(1))" />
+</div>
+
+@if (_error)
+{
+    <div class="day-empty">This day's sales couldn't be loaded. It needs a connection the first time it's opened.</div>
+}
+else if (_s is null || _s.Date != _day)
+{
+    <div class="day-kpis">
+        @for (var i = 0; i < 3; i++)
+        {
+            <div class="day-kpi"><MudSkeleton Width="50%" /><MudSkeleton Width="80%" Height="36px" /></div>
+        }
+    </div>
+}
+else
+{
+    var d = _s.Day;
+    var p = _s.PreviousDay;
+    var compareTo = _s.IsToday ? "yesterday" : "day before";
+    <div class="day-kpis @(d.Profit is null ? "two" : null)">
+        <div class="day-kpi main">
+            <div class="day-kpi-label">Net sales</div>
+            <div class="day-kpi-value" id="dayNetSales">@Money.Format(d.NetSales)</div>
+            @Change(d.NetSales, p.NetSales, compareTo)
+            @if (d.Refunds > 0)
+            {
+                <div class="day-kpi-foot">after @Money.Format(d.Refunds) refunds</div>
+            }
+        </div>
+        @if (d.Profit is decimal profit)
+        {
+            <div class="day-kpi">
+                <div class="day-kpi-label">Profit</div>
+                <div class="day-kpi-value" id="dayProfit">@Money.Format(profit)</div>
+                @Change(profit, p.Profit ?? 0, compareTo)
+                @if (d.NetSales > 0)
+                {
+                    <div class="day-kpi-foot">@((profit / d.NetSales * 100).ToString("0.#"))% margin</div>
+                }
+            </div>
+        }
+        <div class="day-kpi">
+            <div class="day-kpi-label">Receipts</div>
+            <div class="day-kpi-value" id="dayReceipts">@d.Receipts.ToString("N0")</div>
+            @Change(d.Receipts, p.Receipts, compareTo)
+        </div>
+    </div>
+
+    @if (d.Receipts == 0 && d.Refunds == 0)
+    {
+        <div class="day-empty">No sales on this day.</div>
+    }
+    else
+    {
+        <div class="hour-plot" role="img" aria-label="@HourlyLabel">
+            @for (var h = 0; h < 24; h++)
+            {
+                var hour = h;
+                var amount = _s.Hourly.ElementAtOrDefault(h);
+                var tip = $"{HourName(h)} – {HourName(h + 1)}: {Money.Format(amount)}";
+                <div class="hour-col @(_hour == hour ? "selected" : null) @(h < 6 ? "tip-right" : h > 17 ? "tip-left" : null)"
+                     title="@tip" data-tip="@tip" @onclick="@(() => _hour = _hour == hour ? null : hour)">
+                    <div class="hour-bar" style="height: @Pct(amount)%"></div>
+                </div>
+            }
+        </div>
+        <div class="hour-axis">
+            <span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span>
+        </div>
+        @if (_hour is int sel)
+        {
+            <div class="hour-selected">@HourName(sel) – @HourName(sel + 1): <strong>@Money.Format(_s.Hourly.ElementAtOrDefault(sel))</strong></div>
+        }
+        @if (BusiestHour is int busiest)
+        {
+            <div class="hour-selected">Busiest hour: <strong>@HourName(busiest) – @HourName(busiest + 1)</strong>, @Money.Format(_s.Hourly[busiest])</div>
+        }
+
+        @if (_s.ItemsIncluded && _s.Items.Count > 0)
+        {
+            <div class="day-items-head">
+                <span>Items sold</span>
+                <span class="mud-text-secondary">@_s.Items.Sum(i => i.Quantity).ToString("0.##") units · @_s.Items.Count products</span>
+            </div>
+            <ul class="day-items" id="dayItems">
+                @foreach (var item in _allItems ? _s.Items : _s.Items.Take(ItemsShown))
+                {
+                    <li>
+                        <a href="@($"products/{item.ProductId}")" class="day-item-name">@item.Name</a>
+                        <span class="day-item-qty">x @item.Quantity.ToString("0.##")</span>
+                        <span class="day-item-amount">@Money.Format(item.Amount)</span>
+                    </li>
+                }
+            </ul>
+            @if (_s.Items.Count > ItemsShown)
+            {
+                <BusyButton Variant="Variant.Text" Size="Size.Small" Class="mt-1" OnClick="@(() => _allItems = !_allItems)">
+                    @(_allItems ? "Show fewer" : $"Show all {_s.Items.Count} items")
+                </BusyButton>
+            }
+        }
+    }
+}
+
+@code {
+    private const int ItemsShown = 8;
+
+    private DateTime _day = DateTime.Today;
+    private DaySalesSummaryDto? _s;
+    private bool _error;
+    private int? _hour;
+    private bool _allItems;
+    private int _request;
+
+    private static DateTime Today => DateTime.Now.Date;
+
+    protected override Task OnInitializedAsync() => GoToAsync(Today);
+
+    private Task GoAsync(int days) => GoToAsync(_day.AddDays(days));
+
+    // Clicking quickly through days fires several loads; only the last one's answer is shown.
+    private async Task GoToAsync(DateTime day)
+    {
+        if (day > Today) day = Today;
+        _day = day;
+        _hour = null;
+        _allItems = false;
+        _error = false;
+        var request = ++_request;
+        try
+        {
+            var result = await Api.GetDayAsync(day == Today ? null : day);
+            if (request != _request) return;
+            _s = result;
+            _error = result is null;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            if (request == _request) _error = true;
+        }
+    }
+
+    private RenderFragment Change(decimal now, decimal before, string compareTo) => __builder =>
+    {
+        if (before == 0)
+        {
+            return;
+        }
+        var change = (now - before) / Math.Abs(before) * 100;
+        <div class="day-kpi-foot @(change >= 0 ? "up" : "down")">
+            <i class="bi @(change >= 0 ? "bi-arrow-up-right" : "bi-arrow-down-right")"></i>
+            @Math.Abs(change).ToString("0.#")% vs @compareTo
+        </div>
+    };
+
+    private static string HourName(int hour) => (hour % 24) switch
+    {
+        0 => "12 AM",
+        12 => "12 PM",
+        var h when h < 12 => $"{h} AM",
+        var h => $"{h - 12} PM"
+    };
+
+    private int? BusiestHour
+    {
+        get
+        {
+            if (_s is null || _s.Hourly.Count == 0 || _s.Hourly.Max() <= 0) return null;
+            return _s.Hourly.IndexOf(_s.Hourly.Max());
+        }
+    }
+
+    private decimal Scale => (_s?.Hourly.Count > 0 ? _s.Hourly.Max() : 0) * 1.1m;
+
+    private string Pct(decimal amount) =>
+        (Scale <= 0 ? 0 : Math.Clamp(amount / Scale * 100, 0, 100)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+
+    private string HourlyLabel => _s is null ? "" :
+        $"Sales by hour on {_s.Date:dddd, MMMM d}" + (BusiestHour is int b ? $"; busiest {HourName(b)} to {HourName(b + 1)}." : ".");
+}

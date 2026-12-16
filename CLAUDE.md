@@ -473,6 +473,16 @@ once; search, category, supplier choice, low-stock and "2+ suppliers" filters, s
   Shared bits: `DateRangePresets`, `Layout/ReportDateRange`, `Layout/ReportTile`, `ReportCsv`, `.rep-*` in app.css.
 - Offline: read-only GETs, served from the worker's saved copy once opened online. Tests: `ItemHistoryAndSalesReportTests`.
 
+### Dashboard day view (Sales overview widget, `DaySalesSummary.razor`, `GET api/dashboard/day`)
+
+The Sales overview widget opens on today and steps back/forward a day at a time (never past today): net sales,
+profit (only with `PRODUCTS_INDEX_SHOW_COST`) and receipts, each against the day before, sales by hour, and the
+items sold (only with the "Items sold today" widget permission), then this month / last month. Counted like
+Loyverse so DM can compare: net sales = what the day's sales charged after discounts minus refunds *made* that day;
+profit = net sales minus cost (refunded cost added back). Checked against the real shop (16 Dec: 107 receipts,
+₱11,272.20, profit ₱2,924.62, same items and hourly bars as Loyverse). DM didn't want average sale. Offline: a day
+opened online once is served from the saved copy. Test: `DashboardTests.Dashboard_SalesOverview_StepsBackThroughDays`.
+
 ### Concurrent updates (`IVersioned`, `ConcurrencyRetry`)
 
 `Product`, `MedicineBatch` and `Invoice` carry an int `Version` concurrency token that

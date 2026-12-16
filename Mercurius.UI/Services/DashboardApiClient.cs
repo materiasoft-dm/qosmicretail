@@ -15,6 +15,14 @@ namespace Mercurius.Client.Services
             return await _http.GetFromJsonAsync<DashboardDto>($"api/dashboard?utcOffsetMinutes={offset}");
         }
 
+        // One local day of sales (the Sales overview's day arrows); null date = today.
+        public async Task<DaySalesSummaryDto?> GetDayAsync(DateTime? date)
+        {
+            var offset = (int)DateTimeOffset.Now.Offset.TotalMinutes;
+            var day = date is DateTime d ? $"&date={d:yyyy-MM-dd}" : "";
+            return await _http.GetFromJsonAsync<DaySalesSummaryDto>($"api/dashboard/day?utcOffsetMinutes={offset}{day}");
+        }
+
         public async Task<List<DashboardWidgetLayoutDto>> GetLayoutAsync() =>
             await _http.GetFromJsonAsync<List<DashboardWidgetLayoutDto>>("api/dashboard/layout") ?? new();
 

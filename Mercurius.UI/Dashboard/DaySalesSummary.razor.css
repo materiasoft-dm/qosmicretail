@@ -1,0 +1,261 @@
+.day-nav {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: -4px 0 14px;
+}
+
+.day-title {
+    flex: 1 1 auto;
+    text-align: center;
+    min-width: 0;
+}
+
+.day-date {
+    font-size: 1.15rem;
+    font-weight: 700;
+    color: var(--mud-palette-text-primary);
+}
+
+.day-sub {
+    font-size: .8rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.day-today {
+    color: var(--mud-palette-primary);
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.day-kpis {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.day-kpi {
+    padding: 16px 18px;
+    border-radius: 12px;
+    background: #fff;
+    border: 1px solid #e7e5e4;
+    box-shadow: 0 1px 2px rgba(12, 10, 9, .05);
+    min-width: 0;
+}
+
+    .day-kpi.main {
+        background: linear-gradient(135deg, #10b981 0%, #047857 100%);
+        border-color: transparent;
+        box-shadow: 0 10px 24px rgba(5, 150, 105, .28);
+        color: #fff;
+    }
+
+.day-kpi-label {
+    font-size: .74rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: .06em;
+    color: var(--mud-palette-text-secondary);
+}
+
+.day-kpi-value {
+    margin-top: 6px;
+    font-size: 1.6rem;
+    font-weight: 700;
+    letter-spacing: -.01em;
+    color: var(--mud-palette-text-primary);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+}
+
+.day-kpi-foot {
+    margin-top: 4px;
+    font-size: .78rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+    .day-kpi-foot.up {
+        color: var(--mud-palette-success);
+        font-weight: 600;
+    }
+
+    .day-kpi-foot.down {
+        color: var(--mud-palette-error);
+        font-weight: 600;
+    }
+
+.day-kpi.main .day-kpi-label,
+.day-kpi.main .day-kpi-foot {
+    color: rgba(255, 255, 255, .88);
+}
+
+.day-kpi.main .day-kpi-value {
+    color: #fff;
+}
+
+.day-empty {
+    margin-top: 14px;
+    color: var(--mud-palette-text-secondary);
+}
+
+/* Sales by hour. */
+.hour-plot {
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    gap: 2px;
+    height: 140px;
+    margin-top: 20px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+}
+
+.hour-col {
+    position: relative;
+    flex: 1 1 0;
+    display: flex;
+    align-items: flex-end;
+    cursor: pointer;
+    border-radius: 4px 4px 0 0;
+}
+
+    .hour-col:hover,
+    .hour-col.selected {
+        background: color-mix(in srgb, var(--mud-palette-text-primary) 6%, transparent);
+    }
+
+.hour-bar {
+    width: 100%;
+    background: var(--mud-palette-success);
+    border-radius: 3px 3px 0 0;
+}
+
+.hour-col:hover::after {
+    content: attr(data-tip);
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    padding: 4px 8px;
+    border-radius: 6px;
+    font-size: .75rem;
+    background: var(--mud-palette-surface);
+    color: var(--mud-palette-text-primary);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, .18);
+    z-index: 2;
+    pointer-events: none;
+}
+
+.hour-col.tip-right:hover::after { left: 0; transform: none; }
+.hour-col.tip-left:hover::after { left: auto; right: 0; transform: none; }
+
+.hour-axis {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 4px;
+    font-size: .72rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+.hour-selected {
+    margin-top: 6px;
+    font-size: .85rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+    .hour-selected strong {
+        color: var(--mud-palette-text-primary);
+    }
+
+/* What sold. */
+.day-items-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 4px 12px;
+    margin-top: 20px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--mud-palette-lines-default);
+    font-weight: 600;
+    font-size: .9rem;
+}
+
+    .day-items-head .mud-text-secondary {
+        font-weight: 400;
+        font-size: .8rem;
+    }
+
+.day-items {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+    .day-items li {
+        display: flex;
+        align-items: baseline;
+        gap: 10px;
+        padding: 8px 0;
+        border-bottom: 1px solid var(--mud-palette-lines-default);
+    }
+
+.day-item-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--mud-palette-text-primary);
+    text-decoration: none;
+}
+
+    .day-item-name:hover {
+        text-decoration: underline;
+    }
+
+.day-item-qty {
+    color: var(--mud-palette-text-secondary);
+    font-size: .85rem;
+    white-space: nowrap;
+}
+
+.day-item-amount {
+    min-width: 88px;
+    text-align: right;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+/* Phones: net sales across the top, profit and receipts side by side under it. */
+@media (max-width: 575.98px) {
+    .day-kpis {
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+    }
+
+        .day-kpis > .day-kpi.main {
+            grid-column: 1 / -1;
+        }
+
+    .day-kpi {
+        padding: 12px 14px;
+    }
+
+    .day-kpi-value {
+        font-size: 1.25rem;
+    }
+
+    .day-kpi.main .day-kpi-value {
+        font-size: 1.6rem;
+    }
+
+    .hour-plot {
+        height: 110px;
+        gap: 1px;
+    }
+}
+
+.day-kpis.two {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}

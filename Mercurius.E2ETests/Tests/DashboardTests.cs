@@ -117,4 +117,55 @@ public class DashboardTests : BlazorTestBase
         }
         await AssertNoBlazorErrorAsync();
     }
+
+    [Fact]
+    public async Task Dashboard_SalesOverview_StepsBackThroughDays()
+    {
+        await LoginAsAdminAsync();
+        await GotoAppAsync("");
+
+        async Task<System.Text.Json.JsonElement> PostAsync(string url, object body) =>
+            await Page.EvaluateAsync<System.Text.Json.JsonElement>(
+                @"async ([url, body]) => {
+                    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+                    const text = await r.text();
+                    if (!r.ok) throw new Error(url + ' ' + r.status + ' ' + text);
+                    return text ? JSON.parse(text) : null;
+                }", new object[] { url, body });
+
+        var stamp = Guid.NewGuid().ToString("N")[..6];
+        var name = $"Day item {stamp}";
+        var productId = (await PostAsync("/api/products", new { name, productCode = $"DY-{stamp}", currentCostPrice = 10m, markUpPercentage = 50m, lowStockCount = 0m }))
+            .GetProperty("id").GetInt32();
+        // A sale two days ago (midday, so it can't slip into another day in the browser's time zone).
+        var twoDaysAgoNoon = DateTime.Now.Date.AddDays(-2).AddHours(12).ToUniversalTime();
+        await PostAsync("/api/sales/offline-sync", new
+        {
+            syncId = Guid.NewGuid(),
+            createdAtUtc = twoDaysAgoNoon,
+            paymentMethod = "Cash",
+            amountReceived = 777m,
+            items = new[] { new { productId, quantity = 7, unitPrice = 111m } }
+        });
+
+        await GotoAppAsync("");
+        var overview = Page.Locator("[data-widget='MonthlyTargetWidget']");
+        await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.ToString("dddd, MMMM d"), new LocatorAssertionsToHaveTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(overview.Locator(".day-next")).ToBeDisabledAsync();
+        await Assertions.Expect(overview.Locator("#dayItems")).Not.ToContainTextAsync(name);
+
+        await overview.Locator(".day-prev").ClickAsync();
+        await overview.Locator(".day-prev").ClickAsync();
+        await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.AddDays(-2).ToString("dddd, MMMM d"));
+        var line = overview.Locator("#dayItems li", new() { HasText = name });
+        await Assertions.Expect(line).ToContainTextAsync("x 7", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(line).ToContainTextAsync("₱777.00");
+        await Assertions.Expect(overview.Locator("#dayProfit")).ToBeVisibleAsync();
+        await Assertions.Expect(overview.Locator(".hour-col")).ToHaveCountAsync(24);
+
+        await overview.GetByText("Back to today").ClickAsync();
+        await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.ToString("dddd, MMMM d"));
+        await Assertions.Expect(overview.Locator(".day-next")).ToBeDisabledAsync();
+        await AssertNoBlazorErrorAsync();
+    }
 }
