@@ -9,9 +9,8 @@ namespace Mercurius.E2ETests.Infrastructure;
 /// Launches a real instance of the Mercurius web app (already-built output, not a rebuild) on a
 /// free port, pointed at a throwaway SQLite database unique to this test run — never the
 /// developer's own mercurius.sqlite, and never the live site. ASPNETCORE_ENVIRONMENT is forced to
-/// Development so appsettings.Development.json's seed admin credentials (admin@mercurius.com /
-/// Admin@123) are actually loaded — the base appsettings.json ships those blank on purpose (see
-/// CLAUDE.md's "do not touch live database data" / secrets-splitting notes).
+/// Development and this child process receives its test-only seed admin credentials through its
+/// environment, leaving local Development settings free of default passwords.
 /// </summary>
 public class TestServerFixture : IAsyncLifetime
 {
@@ -57,7 +56,14 @@ public class TestServerFixture : IAsyncLifetime
             CreateNoWindow = true,
         };
         psi.Environment["MERCURIUS_DB"] = _dbName;
+        // Development may opt the interactive local app into SQL Server; E2E runs must remain
+        // isolated in a fresh SQLite file regardless of the developer's normal provider.
+        psi.Environment["DatabaseProvider"] = "Sqlite";
+        psi.Environment.Remove("ConnectionStrings__SqlServer");
+        psi.Environment.Remove("ConnectionStrings__DefaultConnection");
         psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
+        psi.Environment["SeedAdmin__Email"] = AdminEmail;
+        psi.Environment["SeedAdmin__Password"] = AdminPassword;
         psi.Environment["Loyverse__BaseUrl"] = FakeLoyverse.BaseUrl;
         psi.Environment["Loyverse__PauseMilliseconds"] = "0";
         psi.Environment["ProductImages__Path"] = _imagesDir;

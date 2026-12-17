@@ -208,23 +208,45 @@ namespace Mercurius.Controllers.Api
         // day (yyyy-MM-dd, default today); the day before is returned too, for comparison.
         [HttpGet("day")]
         [Authorize(Policy = ModuleRegistry.Pages.CLIENT_DASHBOARD_MonthlyTargetWidget)]
-        public async Task<ActionResult<DaySalesSummaryDto>> GetDay(DateTime? date = null, int? utcOffsetMinutes = null, CancellationToken ct = default)
+        public async Task<ActionResult<DaySalesSummaryDto>> GetDay(DateTime? date = null, string period = "day", int? utcOffsetMinutes = null, CancellationToken ct = default)
         {
             var locationId = await Mercurius.Services.CurrentLocation.GetIdAsync(_unitOfWork, User);
             var offset = TimeSpan.FromMinutes(Math.Clamp(
                 utcOffsetMinutes ?? (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).TotalMinutes, -14 * 60, 14 * 60));
             var localToday = (DateTime.UtcNow + offset).Date;
-            var day = (date?.Date ?? localToday);
+            period = period?.ToLowerInvariant() is "week" or "month" or "year" ? period.ToLowerInvariant() : "day";
+            var day = date?.Date ?? localToday;
             if (day > localToday) day = localToday;
+            var periodStart = period switch
+            {
+                "week" => day.AddDays(-(((int)day.DayOfWeek + 6) % 7)),
+                "month" => new DateTime(day.Year, day.Month, 1),
+                "year" => new DateTime(day.Year, 1, 1),
+                _ => day
+            };
+            var periodEnd = period switch
+            {
+                "week" => periodStart.AddDays(7),
+                "month" => periodStart.AddMonths(1),
+                "year" => periodStart.AddYears(1),
+                _ => periodStart.AddDays(1)
+            };
+            var previousStart = period switch
+            {
+                "week" => periodStart.AddDays(-7),
+                "month" => periodStart.AddMonths(-1),
+                "year" => periodStart.AddYears(-1),
+                _ => periodStart.AddDays(-1)
+            };
+            var currentEnd = periodEnd > localToday.AddDays(1) ? localToday.AddDays(1) : periodEnd;
             DateTime Utc(DateTime localMidnight) => DateTime.SpecifyKind(localMidnight - offset, DateTimeKind.Utc);
 
             var showCost = User.HasClaim(MercuriusClaimTypes.AccessPages, ModuleRegistry.Pages.PRODUCTS_INDEX_SHOW_COST);
             var showItems = User.HasClaim(MercuriusClaimTypes.AccessPages, ModuleRegistry.Pages.CLIENT_DASHBOARD_ItemsSoldTodayWidget);
 
-            // Both days in one read: from the start of the day before to the end of the chosen day.
-            var rangeStart = Utc(day.AddDays(-1));
-            var rangeEnd = Utc(day.AddDays(1)).AddTicks(-1);
-            var dayStart = Utc(day);
+            var rangeStart = Utc(previousStart);
+            var rangeEnd = Utc(currentEnd).AddTicks(-1);
+            var chosenStart = Utc(periodStart);
 
             var sales = _unitOfWork.Query<Invoice>()
                 .Where(i => i.StatusId != (int)StatusCollection.InvoiceStatus.Deleted
@@ -249,15 +271,15 @@ namespace Mercurius.Controllers.Api
                 .ToList();
 
             var saleDate = sales.ToDictionary(s => s.Id, s => s.InvoiceDate);
-            bool OnChosenDay(DateTime utc) => utc >= dayStart;
+            bool OnChosenPeriod(DateTime utc) => utc >= chosenStart;
 
             DayFiguresDto Figures(bool chosenDay)
             {
-                var lines = saleLines.Where(l => OnChosenDay(saleDate[l.InvoiceId]) == chosenDay).ToList();
-                var refs = refunds.Where(r => OnChosenDay(r.DateRefunded) == chosenDay).ToList();
+                var lines = saleLines.Where(l => OnChosenPeriod(saleDate[l.InvoiceId]) == chosenDay).ToList();
+                var refs = refunds.Where(r => OnChosenPeriod(r.DateRefunded) == chosenDay).ToList();
                 var figures = new DayFiguresDto
                 {
-                    Receipts = sales.Count(s => OnChosenDay(s.InvoiceDate) == chosenDay),
+                    Receipts = sales.Count(s => OnChosenPeriod(s.InvoiceDate) == chosenDay),
                     GrossSales = lines.Sum(l => l.Total),
                     Refunds = refs.Sum(r => RefundValue(r.Line, r.Quantity)),
                 };
@@ -272,22 +294,42 @@ namespace Mercurius.Controllers.Api
             var dto = new DaySalesSummaryDto
             {
                 Date = day,
-                IsToday = day == localToday,
+                PeriodStart = periodStart,
+                PeriodEnd = currentEnd.AddDays(-1),
+                IsToday = day == localToday && period == "day",
+                Period = period,
                 Day = Figures(true),
                 PreviousDay = Figures(false),
                 ItemsIncluded = showItems
             };
 
-            var hourly = new decimal[24];
-            foreach (var l in saleLines.Where(l => OnChosenDay(saleDate[l.InvoiceId])))
-                hourly[(saleDate[l.InvoiceId] + offset).Hour] += l.Total;
-            foreach (var r in refunds.Where(r => OnChosenDay(r.DateRefunded)))
-                hourly[(r.DateRefunded + offset).Hour] -= RefundValue(r.Line, r.Quantity);
-            dto.Hourly = hourly.ToList();
+            var bucketCount = period switch { "day" => 24, "year" => 12, "month" => DateTime.DaysInMonth(day.Year, day.Month), _ => 7 };
+            var buckets = new decimal[bucketCount];
+            int Bucket(DateTime utc)
+            {
+                var local = utc + offset;
+                return period switch
+                {
+                    "day" => local.Hour,
+                    "year" => local.Month - 1,
+                    "month" => local.Day - 1,
+                    _ => ((int)local.DayOfWeek + 6) % 7
+                };
+            }
+            foreach (var l in saleLines.Where(l => OnChosenPeriod(saleDate[l.InvoiceId]))) buckets[Bucket(saleDate[l.InvoiceId])] += l.Total;
+            foreach (var r in refunds.Where(r => OnChosenPeriod(r.DateRefunded))) buckets[Bucket(r.DateRefunded)] -= RefundValue(r.Line, r.Quantity);
+            dto.Hourly = buckets.ToList();
+            dto.BucketLabels = period switch
+            {
+                "day" => Enumerable.Range(0, 24).Select(h => h.ToString()).ToList(),
+                "year" => Enumerable.Range(1, 12).Select(m => new DateTime(day.Year, m, 1).ToString("MMM")).ToList(),
+                "month" => Enumerable.Range(1, bucketCount).Select(d => d.ToString()).ToList(),
+                _ => Enumerable.Range(0, 7).Select(d => periodStart.AddDays(d).ToString("ddd")).ToList()
+            };
 
             if (showItems)
             {
-                var dayLines = saleLines.Where(l => OnChosenDay(saleDate[l.InvoiceId])).ToList();
+                var dayLines = saleLines.Where(l => OnChosenPeriod(saleDate[l.InvoiceId])).ToList();
                 var productIds = dayLines.Select(l => l.ProductId).Distinct().ToList();
                 var names = productIds.Count == 0 ? new Dictionary<int, string>()
                     : _unitOfWork.Query<Product>().Where(p => productIds.Contains(p.Id))

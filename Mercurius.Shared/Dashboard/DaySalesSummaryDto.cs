@@ -1,18 +1,21 @@
 namespace Mercurius.Shared.Dashboard
 {
-    // One calendar day of sales at the current branch (the viewer's own day), for the dashboard's
-    // "Sales overview": the day picked with the back/forward arrows, compared with the day before.
+    // Sales for the selected calendar period at the current branch, compared with the previous period.
     public class DaySalesSummaryDto
     {
         // The viewer's local calendar day.
         public DateTime Date { get; set; }
+        public DateTime PeriodStart { get; set; }
+        public DateTime PeriodEnd { get; set; }
         public bool IsToday { get; set; }
+        public string Period { get; set; } = "day";
 
         public DayFiguresDto Day { get; set; } = new();
         public DayFiguresDto PreviousDay { get; set; } = new();
 
-        // Net sales by the hour the sale was rung up (24 entries, local hours 0-23).
+        // Sales by hour (day), day (week/month), or month (year).
         public List<decimal> Hourly { get; set; } = new();
+        public List<string> BucketLabels { get; set; } = new();
 
         // What sold that day, biggest earner first. Empty (and ItemsIncluded false) unless the user
         // may see the "Items sold today" widget.

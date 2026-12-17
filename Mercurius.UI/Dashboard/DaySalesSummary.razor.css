@@ -11,6 +11,11 @@
     min-width: 0;
 }
 
+.day-period-select {
+    width: 120px;
+    flex: 0 0 120px;
+}
+
 .day-date {
     font-size: 1.15rem;
     font-weight: 700;
@@ -229,6 +234,19 @@
 
 /* Phones: net sales across the top, profit and receipts side by side under it. */
 @media (max-width: 575.98px) {
+    .day-nav {
+        gap: 4px;
+    }
+
+    .day-period-select {
+        width: 88px;
+        flex-basis: 88px;
+    }
+
+    .day-date {
+        font-size: .95rem;
+    }
+
     .day-kpis {
         grid-template-columns: 1fr 1fr;
         gap: 10px;

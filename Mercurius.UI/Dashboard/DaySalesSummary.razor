@@ -1,34 +1,40 @@
-@* One day of sales at this branch, inside the "Sales overview" widget. The arrows step back and forward
-   through the days (never past today); net sales, profit and receipts are compared with the day before,
-   with sales by hour and what sold. A day opened online once is shown from the saved copy offline. *@
+@* Sales for a selectable period at this branch, compared with the previous period. *@
 @using Mercurius.Shared.Dashboard
 @inject DashboardApiClient Api
 
 <div class="day-nav">
-    <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" aria-label="Previous day" Title="Previous day"
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" aria-label="@($"Previous {PeriodName}")"
                    Class="day-prev" OnClick="@(() => GoAsync(-1))" />
     <div class="day-title">
-        <div class="day-date" id="dayDate">@_day.ToString("dddd, MMMM d")</div>
+        <div class="day-date" id="dayDate">@RangeTitle</div>
         <div class="day-sub">
-            @if (_day == Today)
+            @if (_day == Today && _period == "day")
             {
                 <span>Today so far</span>
             }
-            else if (_day == Today.AddDays(-1))
+            else if (_period == "day" && _day == Today.AddDays(-1))
             {
                 <span>Yesterday</span>
             }
             else
             {
-                <span>@_day.ToString("yyyy")</span>
+                <span>@PeriodName</span>
             }
-            @if (_day != Today)
+            @if (_day != Today || _period != "day")
             {
-                <text> · </text><a href="" class="day-today" @onclick="@(() => GoToAsync(Today))" @onclick:preventDefault>Back to today</a>
+                <text> · </text><a href="" class="day-today" @onclick="@(() => GoToAsync(Today))" @onclick:preventDefault>Current @PeriodName</a>
             }
         </div>
     </div>
-    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" aria-label="Next day" Title="Next day"
+    <div class="day-period-select">
+        <MudSelect T="string" Value="_period" ValueChanged="PeriodChanged" Dense="true" Variant="Variant.Outlined" aria-label="Sales period">
+            <MudSelectItem Value="@("day")">Day</MudSelectItem>
+            <MudSelectItem Value="@("week")">Week</MudSelectItem>
+            <MudSelectItem Value="@("month")">Month</MudSelectItem>
+            <MudSelectItem Value="@("year")">Year</MudSelectItem>
+        </MudSelect>
+    </div>
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" aria-label="@($"Next {PeriodName}")"
                    Class="day-next" Disabled="@(_day >= Today)" OnClick="@(() => GoAsync(1))" />
 </div>
 
@@ -49,7 +55,7 @@ else
 {
     var d = _s.Day;
     var p = _s.PreviousDay;
-    var compareTo = _s.IsToday ? "yesterday" : "day before";
+    var compareTo = _s.IsToday ? "yesterday" : $"previous {_period}";
     <div class="day-kpis @(d.Profit is null ? "two" : null)">
         <div class="day-kpi main">
             <div class="day-kpi-label">Net sales</div>
@@ -85,28 +91,28 @@ else
     }
     else
     {
+        <div class="day-chart-title">@ChartTitle</div>
         <div class="hour-plot" role="img" aria-label="@HourlyLabel">
-            @for (var h = 0; h < 24; h++)
+            @for (var h = 0; h < _s.Hourly.Count; h++)
             {
                 var hour = h;
                 var amount = _s.Hourly.ElementAtOrDefault(h);
-                var tip = $"{HourName(h)} – {HourName(h + 1)}: {Money.Format(amount)}";
-                <div class="hour-col @(_hour == hour ? "selected" : null) @(h < 6 ? "tip-right" : h > 17 ? "tip-left" : null)"
+                var bucketLabel = BucketLabel(h);
+                var tip = $"{bucketLabel}: {Money.Format(amount)}";
+                <div class="hour-col @(_hour == hour ? "selected" : null) @(h < 2 ? "tip-right" : h > _s.Hourly.Count - 3 ? "tip-left" : null)"
                      title="@tip" data-tip="@tip" @onclick="@(() => _hour = _hour == hour ? null : hour)">
                     <div class="hour-bar" style="height: @Pct(amount)%"></div>
                 </div>
             }
         </div>
-        <div class="hour-axis">
-            <span>12 AM</span><span>6 AM</span><span>12 PM</span><span>6 PM</span><span>12 AM</span>
-        </div>
+        <div class="hour-axis"><span>@AxisLabel(0)</span><span>@AxisLabel(1)</span><span>@AxisLabel(2)</span><span>@AxisLabel(3)</span><span>@AxisLabel(4)</span></div>
         @if (_hour is int sel)
         {
-            <div class="hour-selected">@HourName(sel) – @HourName(sel + 1): <strong>@Money.Format(_s.Hourly.ElementAtOrDefault(sel))</strong></div>
+            <div class="hour-selected">@BucketLabel(sel): <strong>@Money.Format(_s.Hourly.ElementAtOrDefault(sel))</strong></div>
         }
         @if (BusiestHour is int busiest)
         {
-            <div class="hour-selected">Busiest hour: <strong>@HourName(busiest) – @HourName(busiest + 1)</strong>, @Money.Format(_s.Hourly[busiest])</div>
+            <div class="hour-selected">Busiest @PeriodUnit: <strong>@BucketLabel(busiest)</strong>, @Money.Format(_s.Hourly[busiest])</div>
         }
 
         @if (_s.ItemsIncluded && _s.Items.Count > 0)
@@ -149,7 +155,32 @@ else
 
     protected override Task OnInitializedAsync() => GoToAsync(Today);
 
-    private Task GoAsync(int days) => GoToAsync(_day.AddDays(days));
+    private string _period = "day";
+    private string PeriodName => _period;
+    private string PeriodUnit => _period == "day" ? "hour" : _period == "year" ? "month" : "day";
+    private string ChartTitle => _period switch
+    {
+        "day" => "Sales by hour",
+        "year" => "Sales by month",
+        _ => "Sales by day"
+    };
+    private string RangeTitle => _period switch
+    {
+        "week" => $"{WeekStart(_day):MMM d} – {WeekStart(_day).AddDays(6):MMM d, yyyy}",
+        "month" => _day.ToString("MMMM yyyy"),
+        "year" => _day.ToString("yyyy"),
+        _ => _day.ToString("dddd, MMMM d, yyyy")
+    };
+
+    private static DateTime WeekStart(DateTime day) => day.Date.AddDays(-(((int)day.DayOfWeek + 6) % 7));
+    private Task PeriodChanged(string value) { _period = value; return GoToAsync(_day); }
+    private Task GoAsync(int direction) => GoToAsync(_period switch
+    {
+        "week" => WeekStart(_day).AddDays(7 * direction),
+        "month" => new DateTime(_day.Year, _day.Month, 1).AddMonths(direction),
+        "year" => new DateTime(_day.Year, 1, 1).AddYears(direction),
+        _ => _day.AddDays(direction)
+    });
 
     // Clicking quickly through days fires several loads; only the last one's answer is shown.
     private async Task GoToAsync(DateTime day)
@@ -159,10 +190,11 @@ else
         _hour = null;
         _allItems = false;
         _error = false;
+        _s = null;
         var request = ++_request;
         try
         {
-            var result = await Api.GetDayAsync(day == Today ? null : day);
+            var result = await Api.GetDayAsync(day == Today ? null : day, _period);
             if (request != _request) return;
             _s = result;
             _error = result is null;
@@ -186,13 +218,20 @@ else
         </div>
     };
 
-    private static string HourName(int hour) => (hour % 24) switch
+    private string BucketLabel(int index) => _period switch
     {
-        0 => "12 AM",
-        12 => "12 PM",
-        var h when h < 12 => $"{h} AM",
-        var h => $"{h - 12} PM"
+        "day" => (index % 24) switch
+    {
+            0 => "12 AM", 12 => "12 PM", var h when h < 12 => $"{h} AM", var h => $"{h - 12} PM"
+        },
+        "year" => new DateTime(_day.Year, index + 1, 1).ToString("MMMM"),
+        "month" => $"{new DateTime(_day.Year, _day.Month, index + 1):MMM d}",
+        _ => WeekStart(_day).AddDays(index).ToString("ddd, MMM d")
     };
+
+    private string AxisLabel(int axis) => _period == "day"
+        ? new[] { "12 AM", "6 AM", "12 PM", "6 PM", "12 AM" }[axis]
+        : BucketLabel(Math.Min(Math.Max(0, (_s?.Hourly.Count ?? 1) - 1), (int)Math.Round((_s?.Hourly.Count ?? 1) * axis / 4d)));
 
     private int? BusiestHour
     {
@@ -209,5 +248,5 @@ else
         (Scale <= 0 ? 0 : Math.Clamp(amount / Scale * 100, 0, 100)).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
 
     private string HourlyLabel => _s is null ? "" :
-        $"Sales by hour on {_s.Date:dddd, MMMM d}" + (BusiestHour is int b ? $"; busiest {HourName(b)} to {HourName(b + 1)}." : ".");
+        $"Sales by {PeriodUnit} during {RangeTitle}" + (BusiestHour is int b ? $"; busiest {PeriodUnit} {BucketLabel(b)}." : ".");
 }
