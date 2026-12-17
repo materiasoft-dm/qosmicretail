@@ -1,6 +1,7 @@
 @page "/shipments"
 @attribute [Authorize(Policy = ModuleRegistry.Pages.SHIPMENT_LIST)]
 @inject ShipmentsApiClient Api
+@inject IAppHost Host
 @inject ISnackbar Snackbar
 
 <PageTitle>Shipments</PageTitle>
@@ -60,6 +61,41 @@
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
                 Each line is added to stock and starts a batch at the cost and sale price below. Leave a quantity at 0 for anything that didn't come.
             </MudText>
+
+            <div class="mb-3">
+                @if (Host.IsNativeApp)
+                {
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PhotoCamera"
+                               OnClick="CaptureReceiptAsync" Disabled="@(_busy || _scanBusy)" Class="mb-2">
+                        Take receipt photo
+                    </MudButton>
+                    <br />
+                }
+                <InputFile @key="_receiptInputKey" OnChange="ScanReceiptAsync" accept="image/jpeg,image/png,image/webp" capture="environment"
+                           aria-label="Take or choose a delivery receipt photo" disabled="@(_busy || _scanBusy)" />
+                <MudText Typo="Typo.caption" Class="d-block mud-text-secondary mt-1">
+                    On a phone, use the camera or choose a receipt photo. The image is sent to Google Cloud Vision for text recognition and isn't stored by Mercurius. Review every suggested quantity before saving.
+                </MudText>
+            </div>
+            @if (_scanBusy)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+                <MudText Typo="Typo.body2" Class="mb-2">Reading the receipt…</MudText>
+            }
+            @if (_scanError != null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-2">@_scanError</MudAlert>
+            }
+            @if (_scanMessage != null)
+            {
+                <MudAlert Severity="Severity.Info" Class="mb-2">@_scanMessage</MudAlert>
+            }
+            @if (_unmatchedReceiptLines.Count > 0)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mb-3">
+                    These receipt lines need manual matching: @string.Join(" · ", _unmatchedReceiptLines)
+                </MudAlert>
+            }
 
             @foreach (var line in _lines)
             {
@@ -166,6 +202,7 @@
     private readonly List<ReceiveLine> _lines = new();
     private bool _showCreate;
     private bool _busy;
+    private bool _scanBusy;
     private int _purchaseOrderId;
     private int _supplierId;
     private int _statusId = ReceivedStatusId;
@@ -173,6 +210,9 @@
     private DateTime? _arrivalDate = DateTime.Today;
     private string _trackingNumber = string.Empty, _notes = string.Empty;
     private string? _error;
+    private string? _scanError, _scanMessage;
+    private List<string> _unmatchedReceiptLines = new();
+    private int _receiptInputKey;
 
     private bool Receiving => _statusId == ReceivedStatusId;
 
@@ -208,6 +248,10 @@
         _arrivalDate = DateTime.Today;
         _trackingNumber = _notes = string.Empty;
         _lines.Clear();
+        _scanError = _scanMessage = null;
+        _unmatchedReceiptLines.Clear();
+        _scanBusy = false;
+        _receiptInputKey++;
         _suppliers = await Api.GetSuppliersAsync();
         _purchaseOrders = await Api.GetPurchaseOrdersAsync();
         _statuses = await Api.GetStatusesAsync();
@@ -220,6 +264,8 @@
 
     private async Task OnPurchaseOrderChanged()
     {
+        _scanError = _scanMessage = null;
+        _unmatchedReceiptLines.Clear();
         var po = _purchaseOrders.FirstOrDefault(p => p.Id == _purchaseOrderId);
         if (po != null) _supplierId = po.SupplierId;
 
@@ -257,6 +303,103 @@
             UnitCost = product.UnitCost,
             UnitSalePrice = product.UnitSalePrice
         });
+    }
+
+    private async Task ScanReceiptAsync(InputFileChangeEventArgs args)
+    {
+        await ProcessReceiptAsync(args.File);
+    }
+
+    private async Task CaptureReceiptAsync()
+    {
+        _scanError = _scanMessage = null;
+        _unmatchedReceiptLines.Clear();
+        _scanBusy = true;
+        try
+        {
+            var photo = await Host.CaptureReceiptPhotoAsync();
+            if (photo != null)
+                await ProcessReceiptAsync(photo);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException or InvalidOperationException)
+        {
+            _scanError = "The camera couldn't capture the receipt. Check camera access, or choose an existing photo instead.";
+        }
+        finally
+        {
+            _scanBusy = false;
+        }
+    }
+
+    private async Task ProcessReceiptAsync(IBrowserFile receipt)
+    {
+        _scanError = _scanMessage = null;
+        _unmatchedReceiptLines.Clear();
+        _scanBusy = true;
+        try
+        {
+            var (result, error) = await Api.ScanReceiptAsync(receipt, _purchaseOrderId > 0 ? _purchaseOrderId : null);
+            await ApplyReceiptScanAsync(result, error);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            _scanError = "The receipt couldn't be scanned. Check the connection and try again.";
+        }
+        finally
+        {
+            _scanBusy = false;
+            _receiptInputKey++;
+        }
+    }
+
+    private async Task ProcessReceiptAsync(CapturedPhoto receipt)
+    {
+        try
+        {
+            var (result, error) = await Api.ScanReceiptAsync(receipt, _purchaseOrderId > 0 ? _purchaseOrderId : null);
+            await ApplyReceiptScanAsync(result, error);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            _scanError = "The receipt couldn't be scanned. Check the connection and try again.";
+        }
+    }
+
+    private Task ApplyReceiptScanAsync(ReceiptScanResponseDto? result, string? error)
+    {
+            if (result == null)
+            {
+                _scanError = error ?? "The receipt couldn't be scanned.";
+                return Task.CompletedTask;
+            }
+
+            var applied = 0;
+            foreach (var group in result.Suggestions.Where(s => s.Quantity.HasValue).GroupBy(s => s.ProductId))
+            {
+                var suggestion = group.First();
+                var line = _lines.FirstOrDefault(l => l.ProductId == suggestion.ProductId);
+                if (line == null)
+                {
+                    line = new ReceiveLine
+                    {
+                        ProductId = suggestion.ProductId,
+                        Name = suggestion.ProductName,
+                        ProductCode = suggestion.ProductCode,
+                        UnitCost = suggestion.UnitCost,
+                        UnitSalePrice = suggestion.UnitSalePrice
+                    };
+                    _lines.Add(line);
+                }
+
+                line.Quantity = group.Sum(s => s.Quantity ?? 0m);
+                applied++;
+            }
+
+            _unmatchedReceiptLines = result.UnmatchedLines;
+            _scanMessage = applied > 0
+                ? $"Suggested quantities for {applied} product{(applied == 1 ? "" : "s")}. Check the names and quantities against the paper receipt before saving."
+                : "No product quantities could be matched automatically. Add or adjust the items manually before saving.";
+            return Task.CompletedTask;
     }
 
     private async Task Submit()

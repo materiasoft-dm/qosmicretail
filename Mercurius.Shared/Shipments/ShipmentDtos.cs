@@ -70,6 +70,25 @@ namespace Mercurius.Shared.Shipments
         public decimal UnitSalePrice { get; set; }
     }
 
+    // OCR suggestions are drafts for the receiving form only. They never change stock by themselves.
+    public class ReceiptScanResponseDto
+    {
+        public List<ReceiptScanItemDto> Suggestions { get; set; } = new();
+        public List<string> UnmatchedLines { get; set; } = new();
+    }
+
+    public class ReceiptScanItemDto
+    {
+        public string ReceiptText { get; set; } = string.Empty;
+        public int ProductId { get; set; }
+        public string ProductName { get; set; } = string.Empty;
+        public string ProductCode { get; set; } = string.Empty;
+        public decimal? Quantity { get; set; }
+        public decimal UnitCost { get; set; }
+        public decimal UnitSalePrice { get; set; }
+        public decimal MatchConfidence { get; set; }
+    }
+
     public class ShipmentStatusDto
     {
         public int Id { get; set; }

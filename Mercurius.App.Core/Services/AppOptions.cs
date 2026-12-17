@@ -1,3 +1,5 @@
+using Mercurius.Client.Services;
+
 namespace Mercurius.App.Core.Services
 {
     /// <summary>Set by the app shell (Mercurius.App) for the device it runs on.</summary>
@@ -20,6 +22,9 @@ namespace Mercurius.App.Core.Services
         /// Called to close the app once the installer has started.
         /// </summary>
         public Action? QuitForUpdate { get; set; }
+
+        /// <summary>Set by the MAUI shell to capture a photo using the native device camera.</summary>
+        public Func<Task<CapturedPhoto?>>? CaptureReceiptPhotoAsync { get; set; }
 
         /// <summary>How long a read waits for the server before the saved copy is shown instead.</summary>
         public TimeSpan ReadTimeout { get; set; } = TimeSpan.FromSeconds(10);

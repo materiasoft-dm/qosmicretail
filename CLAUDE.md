@@ -430,6 +430,12 @@ changed a label — don't reintroduce either.
   (`StockReceiving.ReceivablePurchaseOrderStatuses`). The "mark received" buttons are gone from the
   screens; `POST api/purchase-orders/{id}/mark-received` remains only as a label override.
 - `ShipmentArrival.SyncId` is picked when the form opens, so a double-click or retry is one shipment.
+- Receipt scanning is `POST api/shipments/receipt-scan`: staff choose/capture a JPEG, PNG, or WebP photo
+  (7 MB max, to leave room for base64 encoding under Vision's request limit); the server sends it to Google Cloud Vision document text detection and matches OCR rows to
+  the current purchase-order products, or the active catalog without an order. It returns editable quantity
+  suggestions only; `POST api/shipments` remains the sole stock-changing path. The API key is server-side
+  configuration `GoogleCloudVision:ApiKey` (environment variable `GoogleCloudVision__ApiKey`); images are
+  processed in memory and are not stored by Mercurius.
 - A batch with no expiry is stored with `MedicineBatch.NoExpiry` (9999-12-31) and shown as "No expiry".
 - Write-offs (outbound adjustments, including a CSV count lower than the system's) also come out of the
   batches, oldest first (`AdjustmentService`), so the batches keep adding up to the stock.

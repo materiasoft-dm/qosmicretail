@@ -23,6 +23,9 @@ namespace Mercurius.App.Core.Services
 
         public bool IsNativeApp => true;
 
+        public Task<CapturedPhoto?> CaptureReceiptPhotoAsync() =>
+            _options.CaptureReceiptPhotoAsync?.Invoke() ?? Task.FromResult<CapturedPhoto?>(null);
+
         public string ServerUrl(string path) => new Uri(_options.ServerBaseUrl, path.TrimStart('/')).ToString();
 
         public async Task<string?> ImageSourceAsync(string? serverPath)

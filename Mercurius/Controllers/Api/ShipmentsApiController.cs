@@ -23,14 +23,83 @@ namespace Mercurius.Controllers.Api
     {
         private const int PendingStatusId = 1;
         private const int ReceivedStatusId = 2;
+        // Keep the base64 JSON request below Vision's 10 MB request-object limit.
+        private const int MaxReceiptImageBytes = 7 * 1024 * 1024;
         private readonly IUnitOfWork _unitOfWork;
         private readonly Mercurius.Services.StockReceiving _stockReceiving;
+        private readonly Mercurius.Services.GoogleVisionReceiptOcr _receiptOcr;
 
-        public ShipmentsApiController(IUnitOfWork unitOfWork, Mercurius.Services.StockReceiving stockReceiving)
+        public ShipmentsApiController(IUnitOfWork unitOfWork, Mercurius.Services.StockReceiving stockReceiving,
+            Mercurius.Services.GoogleVisionReceiptOcr receiptOcr)
         {
             _unitOfWork = unitOfWork;
             _stockReceiving = stockReceiving;
+            _receiptOcr = receiptOcr;
         }
+
+        [HttpPost("receipt-scan")]
+        [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.SHIPMENT_CREATE)]
+        [RequestSizeLimit(MaxReceiptImageBytes + 64 * 1024)]
+        public async Task<ActionResult<ReceiptScanResponseDto>> ScanReceipt([FromForm] IFormFile? receipt,
+            [FromForm] int? purchaseOrderId, CancellationToken ct = default)
+        {
+            if (receipt == null || receipt.Length == 0)
+                return BadRequest(new { error = "Choose a receipt photo first." });
+            if (receipt.Length > MaxReceiptImageBytes)
+                return BadRequest(new { error = "The receipt image must be 7 MB or smaller." });
+
+            byte[] image;
+            await using (var stream = receipt.OpenReadStream())
+            using (var buffer = new MemoryStream())
+            {
+                await stream.CopyToAsync(buffer, ct);
+                image = buffer.ToArray();
+            }
+            if (!IsSupportedReceiptImage(image))
+                return BadRequest(new { error = "Use a JPEG, PNG, or WebP receipt photo." });
+
+            IQueryable<Product> productQuery = _unitOfWork.Query<Product>().Where(p => p.IsActive);
+            if (purchaseOrderId is > 0)
+            {
+                var order = await _unitOfWork.Repository<PurchaseOrder>().GetByIdAsync(purchaseOrderId.Value, ct);
+                if (order == null) return NotFound(new { error = "That purchase order wasn't found." });
+                if (!Mercurius.Services.StockReceiving.ReceivablePurchaseOrderStatuses.Contains(order.Status))
+                    return BadRequest(new { error = "That purchase order can't be received against." });
+
+                var productIds = _unitOfWork.Query<PurchaseOrderItem>()
+                    .Where(line => line.PurchaseOrderId == order.Id)
+                    .Select(line => line.ProductId).Distinct().ToList();
+                productQuery = productQuery.Where(product => productIds.Contains(product.Id));
+            }
+
+            var products = productQuery.ToList();
+            try
+            {
+                var text = await _receiptOcr.ReadTextAsync(image, ct);
+                return Ok(Mercurius.Services.ReceiptLineMatcher.Match(text, products));
+            }
+            catch (Mercurius.Services.ReceiptOcrNotConfiguredException)
+            {
+                return StatusCode(StatusCodes.Status503ServiceUnavailable,
+                    new { error = "Receipt scanning isn't configured on this server yet." });
+            }
+            catch (Mercurius.Services.ReceiptOcrException ex)
+            {
+                return UnprocessableEntity(new { error = ex.Message });
+            }
+            catch (HttpRequestException)
+            {
+                return StatusCode(StatusCodes.Status502BadGateway,
+                    new { error = "Google Cloud Vision couldn't be reached. Check the connection and try again." });
+            }
+        }
+
+        private static bool IsSupportedReceiptImage(byte[] image) =>
+            image.Length >= 12 &&
+            (image[0] == 0xff && image[1] == 0xd8 && image[2] == 0xff
+             || image[0] == 0x89 && image[1] == 0x50 && image[2] == 0x4e && image[3] == 0x47
+             || image[0] == 0x52 && image[1] == 0x49 && image[2] == 0x46 && image[3] == 0x46
+                && image[8] == 0x57 && image[9] == 0x45 && image[10] == 0x42 && image[11] == 0x50);
 
         [HttpGet]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.SHIPMENT_LIST)]

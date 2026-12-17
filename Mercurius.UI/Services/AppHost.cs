@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Components;
 
 namespace Mercurius.Client.Services
 {
+    public sealed record CapturedPhoto(byte[] Content, string FileName, string ContentType);
+
     /// <summary>
     /// What differs between the two places the UI runs: the web app (Blazor WebAssembly in a browser,
     /// signed in with the server's cookie, served from the same site as the API) and the installable
@@ -13,6 +15,9 @@ namespace Mercurius.Client.Services
     {
         /// <summary>True in the installable app.</summary>
         bool IsNativeApp { get; }
+
+        /// <summary>Opens the device camera in the installed app; web clients use a file input instead.</summary>
+        Task<CapturedPhoto?> CaptureReceiptPhotoAsync();
 
         /// <summary>
         /// An address the browser itself loads from the server (an image, a download): unchanged on
@@ -49,6 +54,8 @@ namespace Mercurius.Client.Services
         public WebAppHost(NavigationManager navigation) => _navigation = navigation;
 
         public bool IsNativeApp => false;
+
+        public Task<CapturedPhoto?> CaptureReceiptPhotoAsync() => Task.FromResult<CapturedPhoto?>(null);
 
         public string ServerUrl(string path) => path;
 

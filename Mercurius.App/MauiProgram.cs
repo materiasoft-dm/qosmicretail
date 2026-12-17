@@ -1,6 +1,7 @@
 using Mercurius.App.Core;
 using Mercurius.App.Core.Services;
 using Microsoft.Maui.LifecycleEvents;
+using Microsoft.Maui.Media;
 
 namespace Mercurius.App;
 
@@ -35,7 +36,25 @@ public static class MauiProgram
             // "1.0.5" (Windows reports four parts: 1.0.5.5).
             Version = string.Join('.', AppInfo.Current.VersionString.Split('.').Take(3)),
             // Windows updates itself from the Install page (AppUpdater); Android/iOS install by hand.
-            QuitForUpdate = platform == DevicePlatform.WinUI ? () => Application.Current?.Quit() : null
+            QuitForUpdate = platform == DevicePlatform.WinUI ? () => Application.Current?.Quit() : null,
+            CaptureReceiptPhotoAsync = async () =>
+            {
+                if (!MediaPicker.Default.IsCaptureSupported) return null;
+                var file = await MediaPicker.Default.CapturePhotoAsync(new MediaPickerOptions
+                {
+                    Title = "Delivery receipt",
+                    MaximumWidth = 1600,
+                    MaximumHeight = 2200,
+                    CompressionQuality = 85,
+                    RotateImage = true
+                });
+                if (file == null) return null;
+                await using var source = await file.OpenReadAsync();
+                await using var buffer = new MemoryStream();
+                await source.CopyToAsync(buffer);
+                return new Mercurius.Client.Services.CapturedPhoto(
+                    buffer.ToArray(), file.FileName, file.ContentType ?? "image/jpeg");
+            }
         });
 
 #if WINDOWS

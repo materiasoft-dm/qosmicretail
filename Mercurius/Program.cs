@@ -355,6 +355,11 @@ builder.Services.AddHostedService<ProductImportBackgroundService>();
 
 // Loyverse sync (Settings, Loyverse sync): reads a Loyverse shop and brings it in, in the background.
 builder.Services.AddHttpClient<Mercurius.Services.Loyverse.LoyverseClient>();
+builder.Services.AddHttpClient<Mercurius.Services.GoogleVisionReceiptOcr>(client =>
+{
+    client.BaseAddress = new Uri("https://vision.googleapis.com/");
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
 builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncTracker>();
 builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncQueue>();
 builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncService>();

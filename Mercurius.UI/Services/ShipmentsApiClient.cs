@@ -1,4 +1,6 @@
 using System.Net.Http.Json;
+using System.Net.Http.Headers;
+using Microsoft.AspNetCore.Components.Forms;
 using Mercurius.Shared.Common;
 using Mercurius.Shared.Shipments;
 
@@ -26,6 +28,41 @@ namespace Mercurius.Client.Services
 
         public async Task<List<ReceivableProductDto>> SearchProductsAsync(string? search, CancellationToken ct = default) =>
             await _http.GetFromJsonAsync<List<ReceivableProductDto>>($"api/shipments/products?search={Uri.EscapeDataString(search ?? string.Empty)}", ct) ?? new();
+
+        public async Task<(ReceiptScanResponseDto? Result, string? Error)> ScanReceiptAsync(
+            IBrowserFile receipt, int? purchaseOrderId, CancellationToken ct = default)
+        {
+            using var form = new MultipartFormDataContent();
+            var stream = receipt.OpenReadStream(7 * 1024 * 1024, ct);
+            var fileContent = new StreamContent(stream);
+            if (!string.IsNullOrWhiteSpace(receipt.ContentType))
+                fileContent.Headers.ContentType = MediaTypeHeaderValue.Parse(receipt.ContentType);
+            form.Add(fileContent, "receipt", Path.GetFileName(receipt.Name));
+            return await SendReceiptScanAsync(form, purchaseOrderId, ct);
+        }
+
+        public async Task<(ReceiptScanResponseDto? Result, string? Error)> ScanReceiptAsync(
+            CapturedPhoto receipt, int? purchaseOrderId, CancellationToken ct = default)
+        {
+            using var form = new MultipartFormDataContent();
+            var fileContent = new ByteArrayContent(receipt.Content);
+            if (!string.IsNullOrWhiteSpace(receipt.ContentType))
+                fileContent.Headers.ContentType = MediaTypeHeaderValue.Parse(receipt.ContentType);
+            form.Add(fileContent, "receipt", Path.GetFileName(receipt.FileName));
+            return await SendReceiptScanAsync(form, purchaseOrderId, ct);
+        }
+
+        private async Task<(ReceiptScanResponseDto? Result, string? Error)> SendReceiptScanAsync(
+            MultipartFormDataContent form, int? purchaseOrderId, CancellationToken ct)
+        {
+            if (purchaseOrderId is > 0)
+                form.Add(new StringContent(purchaseOrderId.Value.ToString()), "purchaseOrderId");
+
+            using var response = await _http.PostAsync("api/shipments/receipt-scan", form, ct);
+            if (!response.IsSuccessStatusCode)
+                return (null, await ApiErrors.ReadAsync(response, "The receipt couldn't be scanned."));
+            return (await response.Content.ReadFromJsonAsync<ReceiptScanResponseDto>(cancellationToken: ct) ?? new(), null);
+        }
 
         public async Task<(bool Success, string? Error)> CreateAsync(CreateShipmentRequest request)
         {
