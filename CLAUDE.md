@@ -191,8 +191,10 @@ SQLite file, which no browser can clear. Same look as the web because it runs th
   checks `api/downloads` (App.Version) at start/sign-in and hourly; `Layout/AppUpdateNotice` shows "Update to
   1.0.N"; installing downloads `/Downloads/App/Windows` with the bearer token, checks it's an exe, runs it with
   `/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS` and quits; `Mercurius.iss` reopens the app after a
-  silent install. The Windows job's "Update test" step installs and updates over the running app on the runner.
-  Only versions published with `[publish]` are offered. DevHost: `--Version=1.0.1 --SelfUpdate=true` shows the chip.
+  silent install. Staff confirm by clicking the update chip and accepting its prompt. The Windows job's "Update test"
+  step installs and updates over the running app on the runner. Every successful Windows app build publishes its
+  installer and version to the update server, making it available to installed apps. DevHost:
+  `--Version=1.0.1 --SelfUpdate=true` shows the chip.
 - **Counter-terminal mode (Windows)** (`Platforms/Windows/WindowsAppWindow.cs`, `IAppWindow`): full screen over
   the taskbar and "open when Windows starts" (HKCU Run value `Mercurius`), both on by default from the first run;
   switches and "Close Mercurius" in the account menu. Alt+F4 also closes.

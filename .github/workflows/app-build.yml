@@ -12,19 +12,14 @@
 #                               (Mercurius.App/Platforms/Android/Signing, or the secrets that replace it).
 # and the same files as run artifacts.
 #
-# Publishing to the live site's Install page (Downloads/app on the server, over FTP, no site restart):
-# only when asked, by "[publish]" in the pushed commit's message or the "publish" box on Run workflow,
-# and only when the Windows build passed (the APK too when Android was built). Files: Mercurius-Setup.exe, Mercurius.apk,
-# app-version.json. The site deploy never deletes extra files, so they survive deploys.
+# Every successful Windows build also publishes to the live site's Install page (Downloads/app on
+# the server, over FTP, no site restart), where signed-in Windows apps can offer the update for staff
+# confirmation. Files: Mercurius-Setup.exe, Mercuri.apk, app-version.json. The site deploy never
+# deletes extra files, so they survive deploys.
 name: Build Mercurius app
 
 on:
   workflow_dispatch:
-    inputs:
-      publish:
-        description: Put this build on the live site's Install page
-        type: boolean
-        default: false
   push:
     branches: [master]
     paths: [.github/app-build-request.txt]
@@ -260,7 +255,7 @@ jobs:
           echo "::notice title=Release::Published $TAG: $(ls dist | tr '\n' ' ')"
 
       - name: Put it on the live site's Install page
-        if: ${{ needs.windows.result == 'success' && (inputs.publish || contains(github.event.head_commit.message, '[publish]')) }}
+        if: ${{ needs.windows.result == 'success' }}
         env:
           LFTP_PASSWORD: ${{ secrets.MYASP_DEPLOY_PWD || secrets.WEBDEPLOY_PASSWORD }}
           FTP_HOST: win8089.site4now.net
