@@ -119,13 +119,70 @@ public class ReceiptScanTests : BlazorTestBase
 
         // Choosing a default model is saved for the business (then put back for the other tests).
         await GotoAppAsync("receipt-reader");
-        await Page.GetByText("Gemma 3 12B").ClickAsync();
+        await Page.GetByText("Kimi K3.1 Pro").ClickAsync();
         await Page.Locator("[data-testid='reader-save-model']").ClickAsync();
-        await Assertions.Expect(Page.GetByText("Receipts will be read by Gemma 3 12B")).ToBeVisibleAsync();
+        await Assertions.Expect(Page.GetByText("Receipts will be read by Kimi K3.1 Pro")).ToBeVisibleAsync();
         var saved = await Page.EvaluateAsync<string>("async () => (await (await fetch('/api/admin/receipt-reader')).json()).model");
-        Assert.Equal("nvidia:google/gemma-3-12b-it", saved);
+        Assert.Equal("nvidia:moonshotai/kimi-k3.1-pro", saved);
         await Page.EvaluateAsync(@"async () => { await fetch('/api/admin/receipt-reader/model', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'claude:claude-haiku-5-5' }) });
             await fetch('/api/admin/receipt-reader/key/nvidia', { method: 'DELETE' }); }");
+        await AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
+    public async Task ReceiptReader_GeminiChosenAsDefault_ReadsWithGemini()
+    {
+        await LoginAsAdminAsync();
+        await GotoAppAsync("");
+        var stamp = Guid.NewGuid().ToString("N")[..6];
+        var name = $"Gem item {stamp}";
+        await Page.EvaluateAsync(@"async (body) => {
+            const r = await fetch('/api/products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            if (!r.ok) throw new Error('product ' + r.status + ' ' + await r.text());
+        }", new { name, productCode = $"GI-{stamp}", currentCostPrice = 10m, markUpPercentage = 50m, lowStockCount = 0m });
+
+        // Settings → Receipt reader: pick Gemini (warned until a key is added), save its key, use it for the business.
+        await GotoAppAsync("receipt-reader");
+        await Page.GetByText("Gemini 3.8 Flash").ClickAsync();
+        await Assertions.Expect(Page.GetByText("Add a Google Gemini API key below")).ToBeVisibleAsync();
+        await Page.Locator("[data-testid='reader-key-gemini'] input, input[data-testid='reader-key-gemini']").First.FillAsync("AIza-e2e-gemini-key-123456");
+        await Page.Locator("[data-testid='reader-save-key-gemini']").ClickAsync();
+        await Assertions.Expect(Page.GetByText("Key saved", new PageGetByTextOptions { Exact = true })).ToBeVisibleAsync();
+        await Page.GetByText("Gemini 3.8 Flash").ClickAsync();
+        await Page.Locator("[data-testid='reader-save-model']").ClickAsync();
+        await Assertions.Expect(Page.GetByText("Receipts will be read by Gemini 3.8 Flash")).ToBeVisibleAsync();
+
+        var fake = Fixture.Server.FakeAnthropic;
+        fake.Reply = request =>
+        {
+            var id = Regex.Match(request, $@"(\d+) \| {Regex.Escape(name)} \|").Groups[1].Value;
+            return JsonSerializer.Serialize(new
+            {
+                lines = new object[] { new { receipt_text = $"{name} x4", product_id = id, quantity = 4, unit_cost = 9.5, batch_number = "G1", expiry_date = "2028-01-31" } }
+            });
+        };
+
+        try
+        {
+            await GotoAppAsync("shipments");
+            await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Receive Shipment" }).ClickAsync();
+            await Page.GetByLabel("Take or choose a delivery receipt photo").SetInputFilesAsync(new FilePayload
+            {
+                Name = "receipt.png", MimeType = "image/png", Buffer = TinyPng
+            });
+
+            await Assertions.Expect(Page.GetByText("Read by Gemini 3.8 Flash")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+            await Assertions.Expect(Page.GetByLabel("Quantity received").Last).ToHaveValueAsync("4");
+            Assert.Equal("/v1beta/openai/chat/completions", fake.LastPath);
+            Assert.Equal("AIza-e2e-gemini-key-123456", fake.LastApiKey);
+            Assert.Contains("image_url", fake.LastRequest);
+            Assert.Contains("gemini-3.8-flash", fake.LastRequest);
+        }
+        finally
+        {
+            await Page.EvaluateAsync(@"async () => { await fetch('/api/admin/receipt-reader/model', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'claude:claude-haiku-5-5' }) });
+                await fetch('/api/admin/receipt-reader/key/gemini', { method: 'DELETE' }); }");
+        }
         await AssertNoBlazorErrorAsync();
     }
 }

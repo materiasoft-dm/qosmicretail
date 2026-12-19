@@ -362,7 +362,7 @@ builder.Services.AddHttpClient<Mercurius.Services.GoogleVisionReceiptOcr>(client
 });
 // Receipt photos are read by Claude when Anthropic:ApiKey is set, else by Google Vision (above).
 builder.Services.AddSingleton<Mercurius.Services.ClaudeReceiptReader>();
-builder.Services.AddHttpClient<Mercurius.Services.NvidiaReceiptReader>(client => client.Timeout = TimeSpan.FromSeconds(120));
+builder.Services.AddHttpClient<Mercurius.Services.ChatReceiptReader>(client => client.Timeout = TimeSpan.FromSeconds(120));
 builder.Services.AddScoped<Mercurius.Services.ReceiptReaderSettings>();
 builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncTracker>();
 builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncQueue>();

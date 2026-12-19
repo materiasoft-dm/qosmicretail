@@ -7,7 +7,7 @@ namespace Mercurius.Controllers.Api
 {
     /// <summary>
     /// Settings → Receipt reader: which AI model reads delivery receipt photos, and this business's own
-    /// Claude / NVIDIA API keys (stored encrypted, never sent back). Online only, under /api/admin so the
+    /// Claude / NVIDIA / Gemini API keys (stored encrypted, never sent back). Online only, under /api/admin so the
     /// offline worker never saves it.
     /// </summary>
     [ApiController]
@@ -56,6 +56,7 @@ namespace Mercurius.Controllers.Api
         {
             "anthropic" => ReceiptReaderSettings.AnthropicRow,
             "nvidia" => ReceiptReaderSettings.NvidiaRow,
+            "gemini" => ReceiptReaderSettings.GeminiRow,
             _ => null,
         };
     }

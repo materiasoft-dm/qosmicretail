@@ -80,6 +80,9 @@ else
         @KeyRow("anthropic", "Claude (Anthropic)", "Create one at console.anthropic.com under API keys. Needs prepaid credit.",
             _settings.HasAnthropicKey, _settings.AnthropicKeyFromServer)
         <MudDivider Class="my-3" />
+        @KeyRow("gemini", "Google Gemini", "Free: create one at aistudio.google.com (Get API key). Starts with AIza.",
+            _settings.HasGeminiKey, _settings.GeminiKeyFromServer)
+        <MudDivider Class="my-3" />
         @KeyRow("nvidia", "NVIDIA", "Create one at build.nvidia.com (sign in, open any model, Get API Key). Starts with nvapi-.",
             _settings.HasNvidiaKey, _settings.NvidiaKeyFromServer)
         <MudDivider Class="my-3" />
@@ -117,6 +120,7 @@ else
     {
         null => null,
         _ when ChosenValue.StartsWith(ReceiptReaderModels.ClaudePrefix) && !_settings.HasAnthropicKey => "Add a Claude (Anthropic) API key below, or this model can't be used.",
+        _ when ChosenValue.StartsWith(ReceiptReaderModels.GeminiPrefix) && !_settings.HasGeminiKey => "Add a Google Gemini API key below, or this model can't be used.",
         _ when ChosenValue.StartsWith(ReceiptReaderModels.NvidiaPrefix) && !_settings.HasNvidiaKey => "Add an NVIDIA API key below, or this model can't be used.",
         _ when ChosenValue == ReceiptReaderModels.GoogleVision && !_settings.GoogleVisionConfigured => "Google Cloud Vision isn't set up on this server.",
         _ => null,

@@ -70,6 +70,8 @@ public class TestServerFixture : IAsyncLifetime
         psi.Environment["Anthropic__BaseUrl"] = FakeAnthropic.BaseUrl;
         psi.Environment["Nvidia__BaseUrl"] = FakeAnthropic.BaseUrl + "/v1";
         psi.Environment["Nvidia__ApiKey"] = "";
+        psi.Environment["Gemini__BaseUrl"] = FakeAnthropic.BaseUrl + "/v1beta/openai";
+        psi.Environment["Gemini__ApiKey"] = "";
         psi.Environment["Loyverse__PauseMilliseconds"] = "0";
         psi.Environment["ProductImages__Path"] = _imagesDir;
 

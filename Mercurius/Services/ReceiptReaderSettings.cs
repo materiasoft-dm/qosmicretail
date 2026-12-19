@@ -8,16 +8,17 @@ namespace Mercurius.Services
 {
     /// <summary>
     /// Which AI model reads this business's receipt photos, and the API keys for it. Stored per business in
-    /// IntegrationSettings: row "ReceiptReader" (Model = the choice), rows "Anthropic" and "Nvidia" (the key,
+    /// IntegrationSettings: row "ReceiptReader" (Model = the choice), rows "Anthropic", "Nvidia" and "Gemini" (the key,
     /// encrypted with the data-protection keys, never sent back to the browser). A business without its own
-    /// key uses the server's (Anthropic:ApiKey, Nvidia:ApiKey). With nothing chosen: Claude Haiku 5.5 if a
-    /// Claude key exists, else NVIDIA's default if an NVIDIA key does, else Google Cloud Vision.
+    /// key uses the server's (Anthropic:ApiKey, Nvidia:ApiKey, Gemini:ApiKey). With nothing chosen: Claude Haiku 5.5 if a
+    /// Claude key exists, else Gemini Flash if a Gemini key does, else NVIDIA's default if an NVIDIA key does, else Google Cloud Vision.
     /// </summary>
     public sealed class ReceiptReaderSettings
     {
         public const string ReaderRow = "ReceiptReader";
         public const string AnthropicRow = "Anthropic";
         public const string NvidiaRow = "Nvidia";
+        public const string GeminiRow = "Gemini";
         private const string KeyPurpose = "Mercurius.ReceiptReader.ApiKey";
 
         private readonly IUnitOfWork _unitOfWork;
@@ -31,7 +32,7 @@ namespace Mercurius.Services
         }
 
         public bool GoogleVisionConfigured => _vision.IsConfigured;
-        private string? ServerKey(string row) => NullIfBlank(_configuration[row == AnthropicRow ? "Anthropic:ApiKey" : "Nvidia:ApiKey"]);
+        private string? ServerKey(string row) => NullIfBlank(_configuration[row + ":ApiKey"]);
 
         public async Task<IntegrationSetting?> FindAsync(string row, CancellationToken ct) =>
             (await _unitOfWork.Repository<IntegrationSetting>().FindAsync(s => s.Provider == row, ct)).FirstOrDefault();
@@ -45,6 +46,7 @@ namespace Mercurius.Services
             var saved = (await FindAsync(ReaderRow, ct))?.Model;
             if (ReceiptReaderModels.IsValid(saved)) return saved!;
             if (await KeyAsync(AnthropicRow, ct) != null) return ReceiptReaderModels.DefaultClaude;
+            if (await KeyAsync(GeminiRow, ct) != null) return ReceiptReaderModels.DefaultGemini;
             if (await KeyAsync(NvidiaRow, ct) != null) return ReceiptReaderModels.DefaultNvidia;
             return ReceiptReaderModels.GoogleVision;
         }
@@ -53,6 +55,7 @@ namespace Mercurius.Services
         {
             var anthropic = Unprotect((await FindAsync(AnthropicRow, ct))?.ProtectedToken);
             var nvidia = Unprotect((await FindAsync(NvidiaRow, ct))?.ProtectedToken);
+            var gemini = Unprotect((await FindAsync(GeminiRow, ct))?.ProtectedToken);
             var saved = (await FindAsync(ReaderRow, ct))?.Model;
             return new ReceiptReaderSettingsDto
             {
@@ -62,6 +65,8 @@ namespace Mercurius.Services
                 AnthropicKeyFromServer = anthropic == null && ServerKey(AnthropicRow) != null,
                 HasNvidiaKey = nvidia != null || ServerKey(NvidiaRow) != null,
                 NvidiaKeyFromServer = nvidia == null && ServerKey(NvidiaRow) != null,
+                HasGeminiKey = gemini != null || ServerKey(GeminiRow) != null,
+                GeminiKeyFromServer = gemini == null && ServerKey(GeminiRow) != null,
                 GoogleVisionConfigured = _vision.IsConfigured,
             };
         }

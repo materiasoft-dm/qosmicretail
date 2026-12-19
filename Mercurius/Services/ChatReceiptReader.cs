@@ -7,28 +7,38 @@ using Mercurius.Shared.Shipments;
 namespace Mercurius.Services
 {
     /// <summary>
-    /// Reads a delivery receipt photo with a vision model hosted on NVIDIA NIM (build.nvidia.com), through
-    /// its OpenAI-style chat completions API. Same instructions and answer as <see cref="ClaudeReceiptReader"/>,
-    /// but NIM models can't be held to a JSON schema, so the shape is asked for in the prompt and the answer
-    /// is parsed leniently. Config: Nvidia:BaseUrl (default https://integrate.api.nvidia.com/v1); the key comes
-    /// from <see cref="ReceiptReaderSettings"/>. The image is sent to NVIDIA and not stored by Mercurius.
+    /// Reads a delivery receipt photo with a vision model behind an OpenAI-style chat completions API: NVIDIA NIM
+    /// (build.nvidia.com) or Google Gemini (its OpenAI-compatible endpoint, which has a free tier). Same instructions
+    /// and answer as <see cref="ClaudeReceiptReader"/>, but the JSON shape is asked for in the prompt (NIM models can't
+    /// be held to a schema) and the answer is parsed leniently. Config: Nvidia:BaseUrl (default
+    /// https://integrate.api.nvidia.com/v1), Gemini:BaseUrl (default https://generativelanguage.googleapis.com/v1beta/openai);
+    /// the key comes from <see cref="ReceiptReaderSettings"/>. The image is sent to that company and not stored by Mercurius.
     /// </summary>
-    public sealed class NvidiaReceiptReader
+    public sealed class ChatReceiptReader
     {
-        public const string DefaultBaseUrl = "https://integrate.api.nvidia.com/v1";
-        private readonly HttpClient _http;
-        private readonly string _baseUrl;
-        private readonly ILogger<NvidiaReceiptReader> _logger;
+        public sealed record ChatProvider(string Name, string ConfigKey, string DefaultBaseUrl, string KeyHint, string ModelHint);
 
-        public NvidiaReceiptReader(HttpClient http, IConfiguration configuration, ILogger<NvidiaReceiptReader> logger)
+        public static readonly ChatProvider Nvidia = new("NVIDIA", "Nvidia:BaseUrl", "https://integrate.api.nvidia.com/v1",
+            "NVIDIA refused the API key. Check it in Settings → Receipt reader.", "build.nvidia.com");
+        public static readonly ChatProvider Gemini = new("Gemini", "Gemini:BaseUrl", "https://generativelanguage.googleapis.com/v1beta/openai",
+            "Google refused the Gemini API key. Check it in Settings → Receipt reader.", "ai.google.dev/gemini-api/docs/models");
+
+        private readonly HttpClient _http;
+        private readonly IConfiguration _configuration;
+        private readonly ILogger<ChatReceiptReader> _logger;
+
+        public ChatReceiptReader(HttpClient http, IConfiguration configuration, ILogger<ChatReceiptReader> logger)
         {
             _http = http;
-            _baseUrl = (string.IsNullOrWhiteSpace(configuration["Nvidia:BaseUrl"]) ? DefaultBaseUrl : configuration["Nvidia:BaseUrl"]!).TrimEnd('/');
+            _configuration = configuration;
             _logger = logger;
         }
 
+        private string BaseUrl(ChatProvider provider) =>
+            (string.IsNullOrWhiteSpace(_configuration[provider.ConfigKey]) ? provider.DefaultBaseUrl : _configuration[provider.ConfigKey]!).TrimEnd('/');
+
         public async Task<ReceiptScanResponseDto> ReadAsync(byte[] image, IReadOnlyCollection<Product> products,
-            string apiKey, string model, CancellationToken ct)
+            string apiKey, string model, ChatProvider provider, CancellationToken ct)
         {
             var catalog = ReceiptPrompt.Catalog(products);
             var byId = catalog.ToDictionary(p => p.Id);
@@ -55,7 +65,7 @@ namespace Mercurius.Services
                 },
             };
 
-            using var request = new HttpRequestMessage(HttpMethod.Post, _baseUrl + "/chat/completions")
+            using var request = new HttpRequestMessage(HttpMethod.Post, BaseUrl(provider) + "/chat/completions")
             {
                 Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json"),
             };
@@ -66,15 +76,18 @@ namespace Mercurius.Services
             var json = await response.Content.ReadAsStringAsync(ct);
             if (!response.IsSuccessStatusCode)
             {
-                _logger.LogWarning("NVIDIA NIM {Model} answered {Status}: {Body}", model, (int)response.StatusCode, Shorten(json, 500));
+                _logger.LogWarning("{Provider} {Model} answered {Status}: {Body}", provider.Name, model, (int)response.StatusCode, Shorten(json, 500));
+                var detail = ErrorDetail(json);
                 throw new ReceiptOcrException((int)response.StatusCode switch
                 {
-                    401 or 403 => "NVIDIA refused the API key. Check it in Settings → Receipt reader.",
-                    404 => $"NVIDIA doesn't offer \"{model}\" to this API key. Check the name on build.nvidia.com, or pick another model.",
-                    413 => "The photo is too big for this NVIDIA model. Try a smaller photo or another model.",
-                    429 => "NVIDIA's free limit was reached. Wait a minute and try again.",
-                    502 or 503 or 504 => $"NVIDIA's service for {model} is down or busy right now ({ErrorDetail(json)}). Try again later, or pick another model.",
-                    _ => $"NVIDIA couldn't read the receipt with {model}: {ErrorDetail(json)}",
+                    401 or 403 => provider.KeyHint,
+                    // Gemini answers 400 "API key not valid" for a bad key.
+                    400 when detail.Contains("API key", StringComparison.OrdinalIgnoreCase) => provider.KeyHint,
+                    404 => $"{provider.Name} doesn't offer \"{model}\" to this API key. Check the name on {provider.ModelHint}, or pick another model.",
+                    413 => $"The photo is too big for this {provider.Name} model. Try a smaller photo or another model.",
+                    429 => $"{provider.Name}'s free limit was reached. Wait a minute (or until tomorrow) and try again.",
+                    502 or 503 or 504 => $"{provider.Name}'s service for {model} is down or busy right now ({detail}). Try again later, or pick another model.",
+                    _ => $"{provider.Name} couldn't read the receipt with {model}: {detail}",
                 });
             }
 
@@ -88,7 +101,7 @@ namespace Mercurius.Services
             }
             catch (Exception ex) when (ex is JsonException or KeyNotFoundException or IndexOutOfRangeException or InvalidOperationException)
             {
-                throw new ReceiptOcrException("NVIDIA's answer wasn't in the expected format. Try again, or pick another model.");
+                throw new ReceiptOcrException($"{provider.Name}'s answer wasn't in the expected format. Try again, or pick another model.");
             }
 
             return ReceiptPrompt.ToSuggestions(ReceiptPrompt.Parse(text), byId);
@@ -100,6 +113,9 @@ namespace Mercurius.Services
             {
                 using var doc = JsonDocument.Parse(json);
                 var root = doc.RootElement;
+                // Gemini can wrap its error in a one-item array.
+                if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0) root = root[0];
+                if (root.ValueKind != JsonValueKind.Object) return Shorten(json, 200);
                 if (root.TryGetProperty("detail", out var detail) && detail.ValueKind == JsonValueKind.String) return Shorten(detail.GetString()!, 200);
                 if (root.TryGetProperty("error", out var error))
                 {

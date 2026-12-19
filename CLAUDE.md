@@ -436,21 +436,21 @@ changed a label — don't reintroduce either.
   unit cost, batch and expiry (`ReceiptPrompt` in `ClaudeReceiptReader.cs` holds the shared prompt/parsing):
   - **Settings → Receipt reader** (`/receipt-reader`, `ReceiptReaderApiController` at `api/admin/receipt-reader`,
     permission `CONFIG_RECEIPT_READER`, online only). Choice stored per business in `IntegrationSettings` row
-    `ReceiptReader` (`Model` column: `claude:<id>`, `nvidia:<id>` or `google-vision`; list in
+    `ReceiptReader` (`Model` column: `claude:<id>`, `gemini:<id>`, `nvidia:<id>` or `google-vision`; list in
     `Mercurius.Shared/Shipments/ReceiptReaderModels.cs`, any other NVIDIA model can be typed). The business's own
-    Claude / NVIDIA keys are rows `Anthropic` / `Nvidia` (encrypted, never returned); without one the server's
-    `Anthropic:ApiKey` / `Nvidia:ApiKey` is used. Nothing chosen: Claude Haiku 5.5 if a Claude key exists, else NVIDIA's
-    default if an NVIDIA key does, else Google Vision (`ReceiptReaderSettings`).
+    Claude / Gemini / NVIDIA keys are rows `Anthropic` / `Gemini` / `Nvidia` (encrypted, never returned); without one the
+    server's `<Row>:ApiKey` is used. Nothing chosen: Claude Haiku 5.5 if a Claude key exists, else Gemini Flash, else
+    NVIDIA's default, else Google Vision (`ReceiptReaderSettings`).
   - Users with `CONFIG_RECEIPT_READER` get a "Read with" picker on Receive Shipment to try another model for one photo
     (form field `model`, ignored for others). The answer's `ReadBy` names the model, shown after the suggestions.
-  - **Claude** (`ClaudeReceiptReader`, Anthropic C# SDK, JSON schema enforced, 5 MB max). **NVIDIA NIM**
-    (`NvidiaReceiptReader`, OpenAI-style `POST {Nvidia:BaseUrl}/chat/completions`, default
-    `https://integrate.api.nvidia.com/v1`, image as a base64 data URL; NIM can't enforce a schema, so the JSON shape is in
+  - **Claude** (`ClaudeReceiptReader`, Anthropic C# SDK, JSON schema enforced, 5 MB max). **Gemini** and **NVIDIA NIM**
+    (`ChatReceiptReader`, OpenAI-style `POST {Gemini|Nvidia:BaseUrl}/chat/completions`, defaults
+    `https://generativelanguage.googleapis.com/v1beta/openai` (Gemini, free tier ~20 photos/day) and `https://integrate.api.nvidia.com/v1`, image as a base64 data URL; NIM can't enforce a schema, so the JSON shape is in
     the prompt and the answer is parsed leniently: fences, `<think>`, numbers as strings). If the chosen model fails and
     **Google Cloud Vision** is configured (`GoogleCloudVision:ApiKey`, 7 MB max), Vision OCR + `ReceiptLineMatcher` is used.
   - Suggestions only; `POST api/shipments` remains the sole stock-changing path. Images are processed in memory and not
     stored by Mercurius. E2E: `ReceiptScanTests` with `FakeAnthropicServer` (also answers NIM's chat completions;
-    `Anthropic:BaseUrl`, `Nvidia:BaseUrl`). Cost on Haiku 5.5 is about ₱0.30 a receipt, mostly the product list.
+    `Anthropic:BaseUrl`, `Nvidia:BaseUrl`, `Gemini:BaseUrl`). Cost on Haiku 5.5 is about ₱0.30 a receipt, mostly the product list.
 - A batch with no expiry is stored with `MedicineBatch.NoExpiry` (9999-12-31) and shown as "No expiry".
 - Write-offs (outbound adjustments, including a CSV count lower than the system's) also come out of the
   batches, oldest first (`AdjustmentService`), so the batches keep adding up to the stock.

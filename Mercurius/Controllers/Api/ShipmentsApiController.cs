@@ -29,21 +29,21 @@ namespace Mercurius.Controllers.Api
         private readonly Mercurius.Services.StockReceiving _stockReceiving;
         private readonly Mercurius.Services.GoogleVisionReceiptOcr _receiptOcr;
         private readonly Mercurius.Services.ClaudeReceiptReader _claudeReader;
-        private readonly Mercurius.Services.NvidiaReceiptReader _nvidiaReader;
+        private readonly Mercurius.Services.ChatReceiptReader _chatReader;
         private readonly Mercurius.Services.ReceiptReaderSettings _readerSettings;
         private readonly IAuthorizationService _authorization;
         private readonly ILogger<ShipmentsApiController> _logger;
 
         public ShipmentsApiController(IUnitOfWork unitOfWork, Mercurius.Services.StockReceiving stockReceiving,
             Mercurius.Services.GoogleVisionReceiptOcr receiptOcr, Mercurius.Services.ClaudeReceiptReader claudeReader,
-            Mercurius.Services.NvidiaReceiptReader nvidiaReader, Mercurius.Services.ReceiptReaderSettings readerSettings,
+            Mercurius.Services.ChatReceiptReader chatReader, Mercurius.Services.ReceiptReaderSettings readerSettings,
             IAuthorizationService authorization, ILogger<ShipmentsApiController> logger)
         {
             _unitOfWork = unitOfWork;
             _stockReceiving = stockReceiving;
             _receiptOcr = receiptOcr;
             _claudeReader = claudeReader;
-            _nvidiaReader = nvidiaReader;
+            _chatReader = chatReader;
             _readerSettings = readerSettings;
             _authorization = authorization;
             _logger = logger;
@@ -98,11 +98,12 @@ namespace Mercurius.Controllers.Api
             if (choice != ReceiptReaderModels.GoogleVision)
             {
                 var isClaude = choice.StartsWith(ReceiptReaderModels.ClaudePrefix);
-                var key = await _readerSettings.KeyAsync(isClaude
-                    ? Mercurius.Services.ReceiptReaderSettings.AnthropicRow : Mercurius.Services.ReceiptReaderSettings.NvidiaRow, ct);
+                var isGemini = choice.StartsWith(ReceiptReaderModels.GeminiPrefix);
+                var key = await _readerSettings.KeyAsync(isClaude ? Mercurius.Services.ReceiptReaderSettings.AnthropicRow
+                    : isGemini ? Mercurius.Services.ReceiptReaderSettings.GeminiRow : Mercurius.Services.ReceiptReaderSettings.NvidiaRow, ct);
                 var name = ReceiptReaderModels.DisplayName(choice);
                 if (key == null)
-                    failure = $"No {(isClaude ? "Claude (Anthropic)" : "NVIDIA")} API key is set. Add one in Settings → Receipt reader.";
+                    failure = $"No {(isClaude ? "Claude (Anthropic)" : isGemini ? "Gemini" : "NVIDIA")} API key is set. Add one in Settings → Receipt reader.";
                 else if (isClaude && image.Length > Mercurius.Services.ClaudeReceiptReader.MaxImageBytes)
                     failure = "The photo is over Claude's 5 MB limit.";
                 else
@@ -112,7 +113,7 @@ namespace Mercurius.Controllers.Api
                         var id = ReceiptReaderModels.ModelId(choice);
                         var result = isClaude
                             ? await _claudeReader.ReadAsync(image, products, key, id, ct)
-                            : await _nvidiaReader.ReadAsync(image, products, key, id, ct);
+                            : await _chatReader.ReadAsync(image, products, key, id, isGemini ? Mercurius.Services.ChatReceiptReader.Gemini : Mercurius.Services.ChatReceiptReader.Nvidia, ct);
                         result.ReadBy = name;
                         return Ok(result);
                     }
