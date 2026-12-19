@@ -29,7 +29,7 @@ namespace Mercurius.Services
         }
 
         public async Task<ReceiptScanResponseDto> ReadAsync(byte[] image, IReadOnlyCollection<Product> products,
-            string apiKey, string model, CancellationToken ct)
+            string apiKey, string model, CancellationToken ct, string? examples = null)
         {
             var catalog = ReceiptPrompt.Catalog(products);
             var byId = catalog.ToDictionary(p => p.Id);
@@ -50,7 +50,7 @@ namespace Mercurius.Services
                     {
                         Content = new List<ContentBlockParam>
                         {
-                            new TextBlockParam { Text = ReceiptPrompt.CatalogText(catalog) },
+                            new TextBlockParam { Text = ReceiptPrompt.CatalogText(catalog) + ReceiptPrompt.ExamplesBlock(examples) },
                             new ImageBlockParam { Source = new Base64ImageSource { Data = Convert.ToBase64String(image), MediaType = MediaTypeOf(image) } },
                             new TextBlockParam { Text = "Read this receipt and return its item lines." },
                         },
@@ -138,26 +138,39 @@ namespace Mercurius.Services
                         MatchConfidence = 0.9m
                     });
                 }
-                else if (receiptText.Length > 0 && result.UnmatchedLines.Count < 30)
+                else if (receiptText.Length > 0 && result.Unmatched.Count < 30)
                 {
-                    result.UnmatchedLines.Add(receiptText);
+                    result.Unmatched.Add(new ReceiptScanItemDto
+                    {
+                        ReceiptText = receiptText,
+                        Quantity = line.Quantity is decimal q && q > 0 && q <= 1_000_000m ? q : null,
+                        UnitCost = line.UnitCost is decimal cost && cost >= 0 ? cost : 0m,
+                        BatchNumber = string.IsNullOrWhiteSpace(line.BatchNumber) ? null : line.BatchNumber.Trim(),
+                        ExpiryDate = DateTime.TryParse(line.ExpiryDate, System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.None, out var expiry) ? expiry.Date : null,
+                    });
                 }
             }
+            result.UnmatchedLines = result.Unmatched.Select(l => l.ReceiptText).ToList();
             return result;
         }
 
         public const string Instructions =
             "You read photos of supplier delivery receipts, invoices and delivery notes for a pharmacy in the Philippines. " +
             "Return one entry per item line on the receipt, in the order printed. Ignore totals, taxes, discounts, payment and header lines. " +
-            "For each line give the text as printed, the quantity delivered (in the pharmacy's selling units when the receipt says so, e.g. 2 boxes of 100 tablets = 200 if the product is sold per tablet; otherwise the number printed), " +
+            "For each line give the item's description as printed in receipt_text (name, strength, form and pack as written, without the quantity, prices, batch or expiry), the quantity delivered (in the pharmacy's selling units when the receipt says so, e.g. 2 boxes of 100 tablets = 200 if the product is sold per tablet; otherwise the number printed), " +
             "the unit cost per that unit if printed, and the batch/lot number and expiry date if printed (expiry as YYYY-MM-DD; use the last day of the month when only month and year are given). " +
             "Match each line to a product from the list by its id only when you are confident it is the same item, including strength and pack size; otherwise set product_id to null. " +
+            "Suppliers often word items differently from the pharmacy's list: abbreviations (HCl = hydrochloride, Na = sodium, tab = tablet, cap = capsule, susp = suspension, syr = syrup, inj = injection, amp = ampule), brand vs generic names, and different word order all count as the same item when strength and form agree. " +
             "Never invent lines or numbers that aren't on the receipt. Use null for anything you can't read.";
 
         /// <summary>Spelled out for models that can't be held to a JSON schema.</summary>
         public const string JsonShape =
             "Answer with JSON only, no other text, in exactly this shape: " +
             "{\"lines\":[{\"receipt_text\":\"...\",\"product_id\":123 or null,\"quantity\":10 or null,\"unit_cost\":12.5 or null,\"batch_number\":\"...\" or null,\"expiry_date\":\"YYYY-MM-DD\" or null}]}";
+
+        /// <summary>Saved wordings for this supplier (<see cref="ReceiptNameMemory.ExamplesText"/>), after the product list.</summary>
+        public static string ExamplesBlock(string? examples) => string.IsNullOrWhiteSpace(examples) ? "" : "\n" + examples;
 
         public static string CatalogText(List<Product> catalog)
         {

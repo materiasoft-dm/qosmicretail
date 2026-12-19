@@ -364,6 +364,7 @@ builder.Services.AddHttpClient<Mercurius.Services.GoogleVisionReceiptOcr>(client
 builder.Services.AddSingleton<Mercurius.Services.ClaudeReceiptReader>();
 builder.Services.AddHttpClient<Mercurius.Services.ChatReceiptReader>(client => client.Timeout = TimeSpan.FromSeconds(120));
 builder.Services.AddScoped<Mercurius.Services.ReceiptReaderSettings>();
+builder.Services.AddScoped<Mercurius.Services.ReceiptNameMemory>();
 builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncTracker>();
 builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncQueue>();
 builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncService>();

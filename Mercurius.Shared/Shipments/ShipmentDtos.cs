@@ -46,6 +46,15 @@ namespace Mercurius.Shared.Shipments
         // What arrived. Required when the status is Received, and only allowed then: a shipment that
         // is pending, delayed or damaged hasn't put anything on the shelf.
         public List<ShipmentItemRequest> Items { get; set; } = new();
+        // Lines that came from a receipt photo: the wording as printed and the product it was saved as. Saved per
+        // supplier (Settings → Receipt names) so the next receipt from them matches that wording first.
+        public List<ReceiptMatchRequest> ReceiptMatches { get; set; } = new();
+    }
+
+    public class ReceiptMatchRequest
+    {
+        public string ReceiptText { get; set; } = string.Empty;
+        public int ProductId { get; set; }
     }
 
     // A purchase order line, for filling in what was actually delivered.
@@ -74,7 +83,10 @@ namespace Mercurius.Shared.Shipments
     public class ReceiptScanResponseDto
     {
         public List<ReceiptScanItemDto> Suggestions { get; set; } = new();
+        // Just the wording of Unmatched, for older screens.
         public List<string> UnmatchedLines { get; set; } = new();
+        // Item lines no product could be matched to (ProductId 0), with what was read from them, for matching by hand.
+        public List<ReceiptScanItemDto> Unmatched { get; set; } = new();
         /// <summary>Which model read the photo, e.g. "Claude Haiku 5.5", so models can be compared.</summary>
         public string? ReadBy { get; set; }
     }
@@ -92,6 +104,29 @@ namespace Mercurius.Shared.Shipments
         public string? BatchNumber { get; set; }
         public DateTime? ExpiryDate { get; set; }
         public decimal MatchConfidence { get; set; }
+        // Matched from a wording saved for this supplier (Settings → Receipt names), not guessed.
+        public bool FromSavedName { get; set; }
+    }
+
+    // Settings → Receipt names.
+    public class ReceiptNameDto
+    {
+        public int Id { get; set; }
+        public string ReceiptText { get; set; } = string.Empty;
+        public int? SupplierId { get; set; }
+        public string SupplierName { get; set; } = string.Empty;
+        public int ProductId { get; set; }
+        public string ProductName { get; set; } = string.Empty;
+        public string ProductCode { get; set; } = string.Empty;
+        public int TimesConfirmed { get; set; }
+        public DateTime LastConfirmedUtc { get; set; }
+    }
+
+    public class SaveReceiptNameRequest
+    {
+        public string ReceiptText { get; set; } = string.Empty;
+        public int? SupplierId { get; set; }
+        public int ProductId { get; set; }
     }
 
     public class ShipmentStatusDto

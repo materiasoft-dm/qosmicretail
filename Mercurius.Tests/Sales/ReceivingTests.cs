@@ -54,8 +54,9 @@ namespace Mercurius.Tests.Sales
         private ShipmentsApiController Controller()
         {
             var controller = new ShipmentsApiController(_unitOfWork, new StockReceiving(new BatchPricingService()),
-                receiptOcr: null!, claudeReader: null!, nvidiaReader: null!, readerSettings: null!, authorization: null!, // receipt scanning isn't tested here
-                Microsoft.Extensions.Logging.Abstractions.NullLogger<ShipmentsApiController>.Instance);
+                receiptOcr: null!, claudeReader: null!, chatReader: null!, readerSettings: null!, // receipt scanning isn't tested here
+                receiptNames: new ReceiptNameMemory(_unitOfWork), authorization: null!,
+                logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<ShipmentsApiController>.Instance);
             var identity = new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()) }, "Test");
             controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) } };
             return controller;
@@ -101,6 +102,38 @@ namespace Mercurius.Tests.Sales
             }
             await _unitOfWork.SaveChangesAsync();
             return order;
+        }
+
+        [Fact]
+        public async Task ReceivedShipmentFromAReceipt_TeachesTheSuppliersWording_AndACorrectionMovesIt()
+        {
+            var product = await AddProductAsync(stock: 0, name: "Cetirizine Hydrochloride 10mg Tablet");
+            var other = await AddProductAsync(stock: 0, name: "Cetirizine 10mg Syrup");
+            var supplier = new Supplier { Name = "Zuellig", IsActive = true };
+            await _unitOfWork.Repository<Supplier>().AddAsync(supplier);
+            await _unitOfWork.SaveChangesAsync();
+
+            var first = Shipment(Received, Line(other, 10));
+            first.SupplierId = supplier.Id;
+            first.ReceiptMatches = new() { new ReceiptMatchRequest { ReceiptText = "  Cetirizine  HCl 10mg tab ", ProductId = other.Id },
+                                           new ReceiptMatchRequest { ReceiptText = "Not on the shipment", ProductId = product.Id } };
+            Assert.IsType<OkObjectResult>(await Controller().Create(first));
+
+            var second = Shipment(Received, Line(product, 10));
+            second.SupplierId = supplier.Id;
+            second.ReceiptMatches = new() { new ReceiptMatchRequest { ReceiptText = "CETIRIZINE HCL 10MG TAB", ProductId = product.Id } };
+            Assert.IsType<OkObjectResult>(await Controller().Create(second));
+
+            _context.ChangeTracker.Clear();
+            var name = Assert.Single(_context.ReceiptNames.ToList()); // only lines that were saved on the shipment are learned
+            Assert.Equal(supplier.Id, name.SupplierId);
+            Assert.Equal(product.Id, name.ProductId);               // staff corrected it on the second delivery
+            Assert.Equal("CETIRIZINE HCL 10MG TAB", name.ReceiptText);
+            Assert.Equal("cetirizine hydrochloride 10mg tablet", name.NormalizedText);
+            Assert.Equal(1, name.TimesConfirmed);
+
+            var memory = new ReceiptNameMemory(_unitOfWork);
+            Assert.Equal(product.Id, ReceiptNameMemory.Lookup(memory.Load(supplier.Id), supplier.Id)["cetirizine hydrochloride 10mg tablet"]);
         }
 
         [Fact]

@@ -189,4 +189,36 @@ namespace Mercurius.Client.Services
 
         public async Task RemoveKeyAsync(string provider) => await _http.DeleteAsync($"api/admin/receipt-reader/key/{provider}");
     }
+
+    /// <summary>Settings → Receipt names (online only, admin).</summary>
+    public class ReceiptNamesApiClient
+    {
+        private readonly HttpClient _http;
+        public ReceiptNamesApiClient(HttpClient http) => _http = http;
+
+        public async Task<List<Mercurius.Shared.Shipments.ReceiptNameDto>> GetAsync(string? search, int supplierId) =>
+            await _http.GetFromJsonAsync<List<Mercurius.Shared.Shipments.ReceiptNameDto>>(
+                $"api/admin/receipt-names?search={Uri.EscapeDataString(search ?? "")}&supplierId={supplierId}") ?? new();
+
+        public async Task<string?> SaveAsync(int? id, Mercurius.Shared.Shipments.SaveReceiptNameRequest request)
+        {
+            var response = id is > 0
+                ? await _http.PutAsJsonAsync($"api/admin/receipt-names/{id}", request)
+                : await _http.PostAsJsonAsync("api/admin/receipt-names", request);
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The receipt name couldn't be saved.");
+        }
+
+        public async Task<List<Mercurius.Shared.Common.SupplierOptionDto>> GetSuppliersAsync() =>
+            await _http.GetFromJsonAsync<List<Mercurius.Shared.Common.SupplierOptionDto>>("api/admin/receipt-names/suppliers") ?? new();
+
+        public async Task<List<Mercurius.Shared.Shipments.ReceivableProductDto>> SearchProductsAsync(string? search, CancellationToken ct = default) =>
+            await _http.GetFromJsonAsync<List<Mercurius.Shared.Shipments.ReceivableProductDto>>(
+                $"api/admin/receipt-names/products?search={Uri.EscapeDataString(search ?? "")}", ct) ?? new();
+
+        public async Task<string?> DeleteAsync(int id)
+        {
+            var response = await _http.DeleteAsync($"api/admin/receipt-names/{id}");
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The receipt name couldn't be removed.");
+        }
+    }
 }

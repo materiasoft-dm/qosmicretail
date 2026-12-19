@@ -11,21 +11,30 @@ namespace Mercurius.Services
     /// </summary>
     public static partial class ReceiptLineMatcher
     {
-        private static readonly Regex TokenRegex = new("[\\p{L}]+|\\d+(?:[.,]\\d+)?", RegexOptions.Compiled);
         private static readonly Regex QuantityRegex = new("(?<![\\p{L}\\p{N}])\\d+(?:[.,]\\d+)?(?![\\p{L}\\p{N}])", RegexOptions.Compiled);
         private static readonly Regex DoseRegex = new("(\\d+(?:[.,]\\d+)?)\\s*(?:mg|mcg|g|ml|l|iu|%)", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-        public static ReceiptScanResponseDto Match(string text, IReadOnlyCollection<Product> products)
+        /// <param name="savedNames">Wordings saved for this supplier (normalized → product, Settings → Receipt names):
+        /// a line that contains one is that product, whatever the scores say.</param>
+        public static ReceiptScanResponseDto Match(string text, IReadOnlyCollection<Product> products,
+            IReadOnlyDictionary<string, Product>? savedNames = null)
         {
             var result = new ReceiptScanResponseDto();
             var unmatched = new List<string>();
+            // Longest first, so "paracetamol 500mg tablet" wins over "paracetamol".
+            var saved = (savedNames ?? new Dictionary<string, Product>()).Where(k => k.Key.Length >= 4)
+                .OrderByDescending(k => k.Key.Length).ToList();
 
             foreach (var raw in text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             {
                 var line = raw.Trim().Trim('|', '•', '-', '—');
                 if (line.Length < 3 || IsSummaryLine(line)) continue;
 
-                var candidates = products
+                var wording = " " + ReceiptWording.Normalize(line) + " ";
+                var known = saved.FirstOrDefault(k => wording.Contains(" " + k.Key + " ", StringComparison.Ordinal));
+                var candidates = known.Value != null
+                    ? new List<(Product Product, decimal Score)> { (known.Value, 1m) }
+                    : products
                     .Select(product => (Product: product, Score: Score(line, product)))
                     .Where(x => x.Score >= 0.65m)
                     .OrderByDescending(x => x.Score)
@@ -61,11 +70,13 @@ namespace Mercurius.Services
                     Quantity = quantity,
                     UnitCost = product.CurrentCostPrice ?? 0m,
                     UnitSalePrice = product.CurrentSalePrice ?? 0m,
-                    MatchConfidence = candidates[0].Score
+                    MatchConfidence = candidates[0].Score,
+                    FromSavedName = known.Value != null
                 });
             }
 
             result.UnmatchedLines = unmatched;
+            result.Unmatched = unmatched.Select(l => new ReceiptScanItemDto { ReceiptText = l }).ToList();
             return result;
         }
 
@@ -77,12 +88,13 @@ namespace Mercurius.Services
             if (code.Length >= 3 && normalizedLine.Contains(code, StringComparison.Ordinal)) return 1m;
             if (barcode.Length >= 5 && normalizedLine.Contains(barcode, StringComparison.Ordinal)) return 1m;
 
-            var name = Normalize(product.Name);
-            if (name.Length >= 4 && normalizedLine.Contains(name, StringComparison.Ordinal)) return 0.98m;
+            // Compared with abbreviations spelled out, so "Cetirizine HCl 10 mg tab" finds "Cetirizine Hydrochloride 10mg Tablet".
+            var name = ReceiptWording.Normalize(product.Name);
+            if (name.Length >= 4 && (" " + ReceiptWording.Normalize(line) + " ").Contains(" " + name + " ", StringComparison.Ordinal)) return 0.98m;
 
-            var nameTokens = Tokens(product.Name).Where(t => t.Length > 1).Distinct().ToArray();
+            var nameTokens = ReceiptWording.Tokens(product.Name).Where(t => t.Length > 1).Distinct().ToArray();
             if (nameTokens.Length == 0) return 0m;
-            var lineTokens = Tokens(line).ToHashSet(StringComparer.Ordinal);
+            var lineTokens = ReceiptWording.Tokens(line).ToHashSet(StringComparer.Ordinal);
             var covered = nameTokens.Count(lineTokens.Contains);
             return (decimal)covered / nameTokens.Length;
         }
@@ -105,9 +117,6 @@ namespace Mercurius.Services
                 ? quantity
                 : null;
         }
-
-        private static IEnumerable<string> Tokens(string? value) =>
-            TokenRegex.Matches(value ?? string.Empty).Select(m => Normalize(m.Value)).Where(t => t.Length > 0);
 
         private static string Normalize(string? value) =>
             string.Concat((value ?? string.Empty).Where(char.IsLetterOrDigit)).ToLowerInvariant();

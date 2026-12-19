@@ -1,0 +1,157 @@
+@page "/receipt-names"
+@attribute [Authorize(Policy = ModuleRegistry.Pages.CONFIG_RECEIPT_NAMES)]
+@using Mercurius.Client.Pages.Dialogs
+@using Mercurius.Shared.Shipments
+@inject ReceiptNamesApiClient Api
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Receipt names</PageTitle>
+
+<BackButton Fallback="settings" />
+
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+    <MudText Typo="Typo.h4">Receipt names</MudText>
+    <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="OpenCreate">
+        Add name
+    </BusyButton>
+</div>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+    How each supplier's delivery receipts name your products. Mercurius learns these when a shipment read from a receipt
+    photo is saved, matches them first on the next receipt from that supplier, and shows them to the AI as examples.
+    Abbreviations such as HCl, Na, tab and cap are treated as the full word.
+</MudText>
+
+<MudPaper Class="pa-3 mb-3 receipt-names-filters" Elevation="1">
+    <MudGrid Spacing="2">
+        <MudItem xs="12" sm="7">
+            <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Label="Search" Placeholder="Receipt wording or product"
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" DebounceInterval="300"
+                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true" />
+        </MudItem>
+        <MudItem xs="12" sm="5">
+            <MudSelect T="int" Value="_supplierId" ValueChanged="OnSupplierChanged" Label="Supplier" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="int" Value="0">All suppliers</MudSelectItem>
+                <MudSelectItem T="int" Value="-1">No supplier chosen</MudSelectItem>
+                @foreach (var s in _suppliers)
+                {
+                    <MudSelectItem T="int" Value="@s.Id">@s.Name</MudSelectItem>
+                }
+            </MudSelect>
+        </MudItem>
+    </MudGrid>
+</MudPaper>
+
+@if (_rows == null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_rows.Count == 0)
+{
+    <MudPaper Class="pa-6 text-center" Elevation="1">
+        <MudIcon Icon="@Icons.Material.Filled.Receipt" Size="Size.Large" Class="mud-text-secondary mb-2" />
+        <MudText>@(string.IsNullOrWhiteSpace(_search) && _supplierId == 0
+            ? "Nothing learned yet. Read a delivery receipt on Receive Shipment and save it: each line's wording is remembered here."
+            : "No receipt names match.")</MudText>
+    </MudPaper>
+}
+else
+{
+    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mb-1">@_rows.Count name@(_rows.Count == 1 ? "" : "s")</MudText>
+    <div class="receipt-names-list">
+        @foreach (var row in _rows)
+        {
+            <MudPaper @key="row.Id" Class="receipt-name-row pa-3 mb-2" Elevation="1">
+                <div class="d-flex align-start gap-2">
+                    <div style="flex:1; min-width:0;">
+                        <MudText Class="fw-semibold" Style="overflow-wrap:anywhere;">“@row.ReceiptText”</MudText>
+                        <div class="d-flex align-center gap-1 mt-1">
+                            <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" Color="Color.Primary" />
+                            <MudText Typo="Typo.body2" Style="overflow-wrap:anywhere;">
+                                @row.ProductName <span class="mud-text-secondary">@(string.IsNullOrWhiteSpace(row.ProductCode) ? "" : $"· {row.ProductCode}")</span>
+                            </MudText>
+                        </div>
+                        <div class="d-flex flex-wrap align-center gap-2 mt-1">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ma-0">
+                                @(string.IsNullOrWhiteSpace(row.SupplierName) ? "Any supplier" : row.SupplierName)
+                            </MudChip>
+                            <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                                @(row.TimesConfirmed == 0 ? "Added by hand" : $"Confirmed {row.TimesConfirmed}×") · @LocalTime.FormatDate(row.LastConfirmedUtc)
+                            </MudText>
+                        </div>
+                    </div>
+                    <div class="d-flex">
+                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"Edit {row.ReceiptText}")" OnClick="@(() => OpenEdit(row))" />
+                        <MudIconButton Icon="@Icons.Material.Filled.DeleteOutline" Size="Size.Small" Color="Color.Error" aria-label="@($"Remove {row.ReceiptText}")" OnClick="@(() => Remove(row))" />
+                    </div>
+                </div>
+            </MudPaper>
+        }
+    </div>
+}
+
+@code {
+    private List<ReceiptNameDto>? _rows;
+    private List<SupplierOptionDto> _suppliers = new();
+    private string _search = string.Empty;
+    private int _supplierId;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
+        _suppliers = await Api.GetSuppliersAsync();
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _rows = await Api.GetAsync(_search, _supplierId);
+
+    private async Task OnSearchChanged(string? value)
+    {
+        _search = value ?? string.Empty;
+        await LoadAsync();
+    }
+
+    private async Task OnSupplierChanged(int value)
+    {
+        _supplierId = value;
+        await LoadAsync();
+    }
+
+    private async Task OpenCreate()
+    {
+        var parameters = new DialogParameters<ReceiptNameDialog>
+        {
+            { d => d.Suppliers, _suppliers },
+            { d => d.DefaultSupplierId, _supplierId > 0 ? _supplierId : (int?)null },
+        };
+        var dialog = await DialogService.ShowAsync<ReceiptNameDialog>("Add receipt name", parameters);
+        if (await dialog.Result is { Canceled: false })
+        {
+            Snackbar.Add("Receipt name saved.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task OpenEdit(ReceiptNameDto row)
+    {
+        var parameters = new DialogParameters<ReceiptNameDialog> { { d => d.Existing, row }, { d => d.Suppliers, _suppliers } };
+        var dialog = await DialogService.ShowAsync<ReceiptNameDialog>("Edit receipt name", parameters);
+        if (await dialog.Result is { Canceled: false })
+        {
+            Snackbar.Add("Receipt name updated.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task Remove(ReceiptNameDto row)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync("Remove this receipt name?",
+            $"“{row.ReceiptText}” won't be matched to {row.ProductName} any more. Saving a shipment with it again teaches it again.",
+            yesText: "Remove", cancelText: "Cancel");
+        if (confirmed != true) return;
+        var error = await Api.DeleteAsync(row.Id);
+        if (error != null) { Snackbar.Add(error, Severity.Error); return; }
+        Snackbar.Add("Receipt name removed.", Severity.Success);
+        await LoadAsync();
+    }
+}

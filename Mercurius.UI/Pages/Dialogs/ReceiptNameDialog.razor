@@ -1,0 +1,65 @@
+@using Mercurius.Shared.Shipments
+@inject ReceiptNamesApiClient Api
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="_text" Label="Wording on the receipt" Placeholder="e.g. Cetirizine HCl 10mg tab" HelperText="As the supplier prints it, without quantity or price"
+                      Variant="Variant.Outlined" Class="mb-3" AutoFocus="@(Existing == null)" MaxLength="200" data-testid="receipt-name-text" />
+        <MudSelect T="int" @bind-Value="_supplierId" Label="Supplier" Variant="Variant.Outlined" Class="mb-3">
+            <MudSelectItem T="int" Value="0">Any supplier</MudSelectItem>
+            @foreach (var s in Suppliers)
+            {
+                <MudSelectItem T="int" Value="@s.Id">@s.Name</MudSelectItem>
+            }
+        </MudSelect>
+        <MudAutocomplete T="ReceivableProductDto" @bind-Value="_product" SearchFunc="SearchAsync"
+                         ToStringFunc="@(p => p == null ? string.Empty : $"{p.Name} ({p.ProductCode})")"
+                         Label="Means this product" Placeholder="Type a name, SKU or barcode" Variant="Variant.Outlined"
+                         DebounceInterval="300" MaxItems="30" CoerceText="false" data-testid="receipt-name-product" />
+        @if (_error != null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => MudDialog.Cancel())">Cancel</BusyButton>
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Save">Save</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public ReceiptNameDto? Existing { get; set; }
+    [Parameter] public List<SupplierOptionDto> Suppliers { get; set; } = new();
+    [Parameter] public int? DefaultSupplierId { get; set; }
+
+    private string _text = string.Empty;
+    private int _supplierId;
+    private ReceivableProductDto? _product;
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        if (Existing != null)
+        {
+            _text = Existing.ReceiptText;
+            _supplierId = Existing.SupplierId ?? 0;
+            _product = new ReceivableProductDto { Id = Existing.ProductId, Name = Existing.ProductName, ProductCode = Existing.ProductCode };
+        }
+        else _supplierId = DefaultSupplierId ?? 0;
+    }
+
+    private async Task<IEnumerable<ReceivableProductDto>> SearchAsync(string? value, CancellationToken token) =>
+        await Api.SearchProductsAsync(value, token);
+
+    private async Task Save()
+    {
+        if (string.IsNullOrWhiteSpace(_text)) { _error = "Type the wording as it's printed on the receipt."; return; }
+        if (_product == null) { _error = "Choose the product this wording means."; return; }
+        _error = await Api.SaveAsync(Existing?.Id, new SaveReceiptNameRequest
+        {
+            ReceiptText = _text, SupplierId = _supplierId > 0 ? _supplierId : null, ProductId = _product.Id
+        });
+        if (_error == null) MudDialog.Close(DialogResult.Ok(true));
+    }
+}

@@ -104,9 +104,31 @@
             }
             @if (_unmatchedReceiptLines.Count > 0)
             {
-                <MudAlert Severity="Severity.Warning" Class="mb-3">
-                    These receipt lines need manual matching: @string.Join(" · ", _unmatchedReceiptLines)
-                </MudAlert>
+                @* Lines the reader couldn't match. Picking the product here also teaches Mercurius this supplier's wording. *@
+                <MudPaper Outlined="true" Class="pa-3 mb-3 receipt-unmatched">
+                    <MudText Typo="Typo.subtitle2">Match these receipt lines (@_unmatchedReceiptLines.Count)</MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+                        Pick the product each line is. When you save, Mercurius remembers the wording@(_supplierId > 0 ? " for this supplier" : "") and matches it by itself next time.
+                    </MudText>
+                    @foreach (var item in _unmatchedReceiptLines.ToList())
+                    {
+                        <div @key="item" class="receipt-unmatched-line d-flex flex-wrap align-center gap-2 py-2">
+                            <div class="d-flex align-start" style="flex: 1 1 220px; min-width: 0;">
+                                <div style="flex: 1; min-width: 0;">
+                                    <MudText Class="fw-semibold" Style="overflow-wrap:anywhere;">“@item.ReceiptText”</MudText>
+                                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@UnmatchedDetails(item)</MudText>
+                                </div>
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Title="Not a product line"
+                                               aria-label="@($"Ignore {item.ReceiptText}")" OnClick="@(() => _unmatchedReceiptLines.Remove(item))" />
+                            </div>
+                            <MudAutocomplete T="ReceivableProductDto" Value="null" ValueChanged="@(p => MatchReceiptLine(item, p))" SearchFunc="SearchProductsAsync"
+                                             ToStringFunc="@(p => p == null ? string.Empty : $"{p.Name} ({p.ProductCode})")"
+                                             Label="Which product is it?" Placeholder="Type a name, SKU or barcode" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                             DebounceInterval="300" MaxItems="30" ResetValueOnEmptyText="true" CoerceText="false"
+                                             Style="flex: 2 1 260px;" Class="receipt-match-product" />
+                        </div>
+                    }
+                </MudPaper>
             }
 
             @foreach (var line in _lines)
@@ -117,6 +139,20 @@
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
                             @line.ProductCode@(line.Ordered > 0 ? $" · ordered {line.Ordered:0.##}, already received {line.AlreadyReceived:0.##}" : "")
                         </MudText>
+                        @if (line.FromReceipt.Count > 0)
+                        {
+                            <div class="receipt-line-source d-flex flex-wrap align-center gap-1">
+                                <MudText Typo="Typo.caption" Style="overflow-wrap:anywhere;">
+                                    On receipt: @string.Join(" · ", line.FromReceipt.Select(r => $"“{r.ReceiptText}”"))
+                                </MudText>
+                                @if (line.FromReceipt.Any(r => r.FromSavedName))
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text" Class="ma-0">Saved name</MudChip>
+                                }
+                                <BusyButton Variant="Variant.Text" Size="Size.Small" Color="Color.Warning" Class="pa-0" Style="min-width:0;text-transform:none;"
+                                            OnClick="@(() => NotThisItem(line))">Wrong item?</BusyButton>
+                            </div>
+                        }
                     </MudItem>
                     <MudItem xs="4" md="1">
                         <MudNumericField T="decimal" @bind-Value="line.Quantity" Label="Quantity received" Min="0" Format="0.##" Variant="Variant.Outlined" HideSpinButtons="true" />
@@ -204,6 +240,8 @@
         public decimal UnitSalePrice { get; set; }
         public string? BatchNumber { get; set; }
         public DateTime? Expiry { get; set; }
+        // The receipt lines this line was filled from; saved with the shipment as this supplier's wording for the product.
+        public List<ReceiptScanItemDto> FromReceipt { get; } = new();
     }
 
     private bool _canCreate, _canSeeCost;
@@ -223,7 +261,7 @@
     private string _trackingNumber = string.Empty, _notes = string.Empty;
     private string? _error;
     private string? _scanError, _scanMessage;
-    private List<string> _unmatchedReceiptLines = new();
+    private List<ReceiptScanItemDto> _unmatchedReceiptLines = new();
     private int _receiptInputKey;
     private bool _canPickReader;
     private string _readerModel = string.Empty;
@@ -353,7 +391,7 @@
         _scanBusy = true;
         try
         {
-            var (result, error) = await Api.ScanReceiptAsync(receipt, _purchaseOrderId > 0 ? _purchaseOrderId : null, _readerModel);
+            var (result, error) = await Api.ScanReceiptAsync(receipt, _purchaseOrderId > 0 ? _purchaseOrderId : null, _readerModel, _supplierId > 0 ? _supplierId : null);
             await ApplyReceiptScanAsync(result, error);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
@@ -371,7 +409,7 @@
     {
         try
         {
-            var (result, error) = await Api.ScanReceiptAsync(receipt, _purchaseOrderId > 0 ? _purchaseOrderId : null, _readerModel);
+            var (result, error) = await Api.ScanReceiptAsync(receipt, _purchaseOrderId > 0 ? _purchaseOrderId : null, _readerModel, _supplierId > 0 ? _supplierId : null);
             await ApplyReceiptScanAsync(result, error);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
@@ -415,15 +453,85 @@
                     line.Expiry = expiry;
 
                 line.Quantity = group.Sum(s => s.Quantity ?? 0m);
+                line.FromReceipt.Clear();
+                line.FromReceipt.AddRange(group);
                 applied++;
             }
 
-            _unmatchedReceiptLines = result.UnmatchedLines;
+            // Older servers only send the wording.
+            _unmatchedReceiptLines = result.Unmatched.Count > 0 || result.UnmatchedLines.Count == 0
+                ? result.Unmatched.ToList()
+                : result.UnmatchedLines.Select(text => new ReceiptScanItemDto { ReceiptText = text }).ToList();
             _scanMessage = applied > 0
                 ? $"Suggested quantities for {applied} product{(applied == 1 ? "" : "s")}. Check the names and quantities against the paper receipt before saving."
                 : "No product quantities could be matched automatically. Add or adjust the items manually before saving.";
+            var saved = result.Suggestions.Count(s => s.FromSavedName);
+            if (saved > 0) _scanMessage += $" {saved} matched from saved receipt names.";
             if (!string.IsNullOrWhiteSpace(result.ReadBy)) _scanMessage += $" Read by {result.ReadBy}.";
+            if (_supplierId == 0) _scanMessage += " Choose the supplier so Mercurius learns how they name your products.";
             return Task.CompletedTask;
+    }
+
+    private string UnmatchedDetails(ReceiptScanItemDto item)
+    {
+        var parts = new List<string>();
+        if (item.Quantity is decimal q) parts.Add($"Qty {q:0.##}");
+        if (_canSeeCost && item.UnitCost > 0) parts.Add($"Unit cost {item.UnitCost:N2}");
+        if (!string.IsNullOrWhiteSpace(item.BatchNumber)) parts.Add($"Batch {item.BatchNumber}");
+        if (item.ExpiryDate is DateTime e) parts.Add($"Expiry {e:yyyy-MM-dd}");
+        return parts.Count == 0 ? "Nothing else could be read from this line" : string.Join(" · ", parts);
+    }
+
+    // Staff say which product an unmatched receipt line is: it joins that product's line (or starts one).
+    private void MatchReceiptLine(ReceiptScanItemDto item, ReceivableProductDto? product)
+    {
+        if (product == null) return;
+        _unmatchedReceiptLines.Remove(item);
+        var quantity = item.Quantity ?? 1m;
+        var line = _lines.FirstOrDefault(l => l.ProductId == product.Id);
+        if (line == null)
+        {
+            line = new ReceiveLine
+            {
+                ProductId = product.Id,
+                Name = product.Name,
+                ProductCode = product.ProductCode,
+                UnitCost = item.UnitCost > 0 ? item.UnitCost : product.UnitCost,
+                UnitSalePrice = product.UnitSalePrice,
+                Quantity = quantity
+            };
+            _lines.Add(line);
+        }
+        else
+        {
+            // A purchase order line starts at what's still expected; the receipt says what came.
+            line.Quantity = line.FromReceipt.Count == 0 ? quantity : line.Quantity + quantity;
+            if (item.UnitCost > 0) line.UnitCost = item.UnitCost;
+        }
+        if (!string.IsNullOrWhiteSpace(item.BatchNumber) && string.IsNullOrWhiteSpace(line.BatchNumber)) line.BatchNumber = item.BatchNumber;
+        if (item.ExpiryDate is DateTime expiry && line.Expiry is null) line.Expiry = expiry;
+        line.FromReceipt.Add(new ReceiptScanItemDto
+        {
+            ReceiptText = item.ReceiptText, ProductId = product.Id, Quantity = quantity, UnitCost = item.UnitCost,
+            BatchNumber = item.BatchNumber, ExpiryDate = item.ExpiryDate
+        });
+    }
+
+    // The reader picked the wrong product: its receipt lines go back to be matched by hand.
+    private void NotThisItem(ReceiveLine line)
+    {
+        var fromReceipt = line.FromReceipt.ToList();
+        line.FromReceipt.Clear();
+        if (line.Ordered > 0)
+            line.Quantity = Math.Max(0m, line.Ordered - line.AlreadyReceived); // a purchase order line stays, back to what's expected
+        else
+            _lines.Remove(line);
+        foreach (var item in fromReceipt)
+            _unmatchedReceiptLines.Add(new ReceiptScanItemDto
+            {
+                ReceiptText = item.ReceiptText, Quantity = item.Quantity, UnitCost = item.UnitCost,
+                BatchNumber = item.BatchNumber, ExpiryDate = item.ExpiryDate
+            });
     }
 
     private async Task Submit()
@@ -460,7 +568,8 @@
                     BatchNumber = l.BatchNumber,
                     // The picked day is a calendar date, sent as that day in UTC (the same as the batch form).
                     ExpiryDate = l.Expiry.HasValue ? DateTime.SpecifyKind(l.Expiry.Value.Date, DateTimeKind.Utc) : null
-                }).ToList()
+                }).ToList(),
+                ReceiptMatches = arrived.SelectMany(l => l.FromReceipt.Select(r => new ReceiptMatchRequest { ReceiptText = r.ReceiptText, ProductId = l.ProductId })).ToList()
             });
             if (!created)
             {

@@ -82,6 +82,8 @@
                 Page(ModuleRegistry.Pages.CONFIG_LOYVERSE_SYNC)),
             new("Receipt reader", "Which AI model reads delivery receipt photos, and its API keys.", "receipt-reader", "bi-receipt",
                 Page(ModuleRegistry.Pages.CONFIG_RECEIPT_READER)),
+            new("Receipt names", "How each supplier's receipts name your products, learned from received shipments.", "receipt-names", "bi-tags",
+                Page(ModuleRegistry.Pages.CONFIG_RECEIPT_NAMES)),
             new("Database Backups", "Daily snapshots of the database, kept for up to 10 days.", "database-backups", "bi-database-down",
                 (user, me) => me.DatabaseBackupsEnabled && user.Can(ModuleRegistry.Pages.CONFIG_DATABASE_BACKUPS)),
             new("Logs", "Server log files, for troubleshooting.", "logs", "bi-terminal-fill",

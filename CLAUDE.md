@@ -451,6 +451,16 @@ changed a label — don't reintroduce either.
   - Suggestions only; `POST api/shipments` remains the sole stock-changing path. Images are processed in memory and not
     stored by Mercurius. E2E: `ReceiptScanTests` with `FakeAnthropicServer` (also answers NIM's chat completions;
     `Anthropic:BaseUrl`, `Nvidia:BaseUrl`, `Gemini:BaseUrl`). Cost on Haiku 5.5 is about ₱0.30 a receipt, mostly the product list.
+- **Receipt names** (`ReceiptName`, `ReceiptNameMemory`, `ReceiptWording`; Settings → Receipt names, `/receipt-names`,
+  `ReceiptNamesApiController` at `api/admin/receipt-names`, permission `CONFIG_RECEIPT_NAMES`, online only): how each
+  supplier's receipts word our products. Receive Shipment keeps which receipt lines filled each row (`FromReceipt`; staff
+  match unmatched lines with a product picker, "Wrong item?" sends a line back) and sends them as
+  `CreateShipmentRequest.ReceiptMatches`; saving a Received shipment upserts wording → product per (tenant, supplier),
+  a different product replacing the old one. The scan form sends `supplierId`; saved wordings are matched first after
+  `ReceiptWording.Normalize` (lower case, HCl→hydrochloride, tab→tablet, "10 MG"→"10mg" ...), overriding the AI
+  (`FromSavedName`), and up to 300 of the supplier's go to the AI as examples. With no supplier, a wording is used only
+  when every supplier agrees. `receipt_text` is asked for as the description only (no qty/price) so it stays stable.
+  Tests: `ReceiptNameTests`, `ReceivingTests`, E2E `ReceiptScanTests.ReceiptName_*`. Migration `AddReceiptNames`.
 - A batch with no expiry is stored with `MedicineBatch.NoExpiry` (9999-12-31) and shown as "No expiry".
 - Write-offs (outbound adjustments, including a CSV count lower than the system's) also come out of the
   batches, oldest first (`AdjustmentService`), so the batches keep adding up to the stock.

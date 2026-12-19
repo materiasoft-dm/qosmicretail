@@ -54,7 +54,8 @@ public class ReceiptScanTests : BlazorTestBase
         });
 
         await Assertions.Expect(Page.GetByText("Suggested quantities for 1 product")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
-        await Assertions.Expect(Page.GetByText("These receipt lines need manual matching")).ToContainTextAsync("Mystery item 5");
+        await Assertions.Expect(Page.Locator(".receipt-unmatched")).ToContainTextAsync("Mystery item 5");
+        await Assertions.Expect(Page.Locator(".receipt-unmatched")).ToContainTextAsync("Qty 5");
         await Assertions.Expect(Page.GetByLabel("Quantity received").Last).ToHaveValueAsync("24");
         await Assertions.Expect(Page.GetByLabel("Batch number").Last).ToHaveValueAsync("LOT-7");
         await Assertions.Expect(Page.GetByLabel("Expiry date").Last).ToHaveValueAsync("2028-03-31");
@@ -183,6 +184,78 @@ public class ReceiptScanTests : BlazorTestBase
             await Page.EvaluateAsync(@"async () => { await fetch('/api/admin/receipt-reader/model', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'claude:claude-haiku-5-5' }) });
                 await fetch('/api/admin/receipt-reader/key/gemini', { method: 'DELETE' }); }");
         }
+        await AssertNoBlazorErrorAsync();
+    }
+
+    /// <summary>
+    /// A supplier's wording the AI can't match is matched by hand once; saving the shipment remembers it for that
+    /// supplier, so the next receipt matches it by itself (and the AI is shown it as an example). Settings →
+    /// Receipt names lists it.
+    /// </summary>
+    [Fact]
+    public async Task ReceiptName_MatchedByHandOnce_IsMatchedByItselfNextTime()
+    {
+        await LoginAsAdminAsync();
+        var supplier = await CreateTestSupplierAsync("E2E Receipt Supplier");
+        await GotoAppAsync("");
+        var stamp = Guid.NewGuid().ToString("N")[..6];
+        var name = $"Cetirizine Hydrochloride 10mg Tablet {stamp}";
+        var wording = $"CETRZ HCL 10MG TAB {stamp}";
+        await Page.EvaluateAsync(@"async (body) => {
+            const r = await fetch('/api/products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            if (!r.ok) throw new Error('product ' + r.status + ' ' + await r.text());
+        }", new { name, productCode = $"RN-{stamp}", currentCostPrice = 4m, markUpPercentage = 50m, lowStockCount = 0m });
+
+        var fake = Fixture.Server.FakeAnthropic;
+        fake.Reply = _ => JsonSerializer.Serialize(new
+        {
+            lines = new object[] { new { receipt_text = wording, product_id = (int?)null, quantity = 100, unit_cost = 4.25, batch_number = (string?)null, expiry_date = (string?)null } }
+        });
+
+        // First delivery: the line can't be matched, so staff pick the product.
+        await GotoAppAsync("shipments");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Receive Shipment" }).ClickAsync();
+        await SelectOptionAsync("Supplier", supplier);
+        await Page.GetByLabel("Take or choose a delivery receipt photo").SetInputFilesAsync(new FilePayload { Name = "receipt.png", MimeType = "image/png", Buffer = TinyPng });
+        await Assertions.Expect(Page.GetByText("Match these receipt lines (1)")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await PickAutocompleteAsync(Page.Locator(".receipt-match-product input").First, stamp, name);
+        await Assertions.Expect(Page.Locator(".receipt-unmatched")).ToHaveCountAsync(0);
+        await Assertions.Expect(Page.Locator(".receipt-line-source")).ToContainTextAsync(wording);
+        await Assertions.Expect(Page.GetByLabel("Quantity received").Last).ToHaveValueAsync("100");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save", Exact = true }).ClickAsync();
+        await Assertions.Expect(Page.GetByText("Shipment received: 100 units added to stock.")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+
+        // Next delivery from the same supplier: the AI still can't match it, the saved name does.
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Receive Shipment" }).ClickAsync();
+        await SelectOptionAsync("Supplier", supplier);
+        await Page.GetByLabel("Take or choose a delivery receipt photo").SetInputFilesAsync(new FilePayload { Name = "receipt.png", MimeType = "image/png", Buffer = TinyPng });
+        await Assertions.Expect(Page.GetByText("1 matched from saved receipt names")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(Page.Locator(".receipt-line-source")).ToContainTextAsync("Saved name");
+        await Assertions.Expect(Page.Locator(".receipt-unmatched")).ToHaveCountAsync(0);
+        Assert.Contains("Earlier receipts from this supplier", fake.LastRequest);
+        Assert.Contains(wording, fake.LastRequest);
+
+        // "Wrong item?" sends the line back to be matched by hand.
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Wrong item?" }).ClickAsync();
+        await Assertions.Expect(Page.GetByText("Match these receipt lines (1)")).ToBeVisibleAsync();
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Cancel", Exact = true }).ClickAsync();
+
+        // Settings → Receipt names lists it, for that supplier.
+        await GotoAppAsync("receipt-names");
+        var row = Page.Locator(".receipt-name-row").Filter(new LocatorFilterOptions { HasTextString = wording });
+        await Assertions.Expect(row).ToContainTextAsync(name, new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(row).ToContainTextAsync(supplier);
+        await Assertions.Expect(row).ToContainTextAsync("Confirmed 1×");
+
+        // Searching by the abbreviation's full word finds it too.
+        await Page.GetByLabel("Search").FillAsync($"cetrz hydrochloride 10 mg tablet {stamp}");
+        await Assertions.Expect(Page.Locator(".receipt-name-row")).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+
+        // Removing it means the reader no longer uses it.
+        await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = $"Remove {wording}" }).ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Remove", Exact = true }).ClickAsync();
+        await Assertions.Expect(Page.GetByText("Receipt name removed.")).ToBeVisibleAsync();
+        await Assertions.Expect(Page.Locator(".receipt-name-row")).ToHaveCountAsync(0);
         await AssertNoBlazorErrorAsync();
     }
 }

@@ -30,7 +30,7 @@ namespace Mercurius.Client.Services
             await _http.GetFromJsonAsync<List<ReceivableProductDto>>($"api/shipments/products?search={Uri.EscapeDataString(search ?? string.Empty)}", ct) ?? new();
 
         public async Task<(ReceiptScanResponseDto? Result, string? Error)> ScanReceiptAsync(
-            IBrowserFile receipt, int? purchaseOrderId, string? model = null, CancellationToken ct = default)
+            IBrowserFile receipt, int? purchaseOrderId, string? model = null, int? supplierId = null, CancellationToken ct = default)
         {
             using var form = new MultipartFormDataContent();
             // Shrink big phone photos in the browser first (faster upload, and under the 5 MB the
@@ -42,23 +42,26 @@ namespace Mercurius.Client.Services
             if (!string.IsNullOrWhiteSpace(receipt.ContentType))
                 fileContent.Headers.ContentType = MediaTypeHeaderValue.Parse(receipt.ContentType);
             form.Add(fileContent, "receipt", Path.GetFileName(receipt.Name));
-            return await SendReceiptScanAsync(form, purchaseOrderId, model, ct);
+            return await SendReceiptScanAsync(form, purchaseOrderId, model, supplierId, ct);
         }
 
         public async Task<(ReceiptScanResponseDto? Result, string? Error)> ScanReceiptAsync(
-            CapturedPhoto receipt, int? purchaseOrderId, string? model = null, CancellationToken ct = default)
+            CapturedPhoto receipt, int? purchaseOrderId, string? model = null, int? supplierId = null, CancellationToken ct = default)
         {
             using var form = new MultipartFormDataContent();
             var fileContent = new ByteArrayContent(receipt.Content);
             if (!string.IsNullOrWhiteSpace(receipt.ContentType))
                 fileContent.Headers.ContentType = MediaTypeHeaderValue.Parse(receipt.ContentType);
             form.Add(fileContent, "receipt", Path.GetFileName(receipt.FileName));
-            return await SendReceiptScanAsync(form, purchaseOrderId, model, ct);
+            return await SendReceiptScanAsync(form, purchaseOrderId, model, supplierId, ct);
         }
 
         private async Task<(ReceiptScanResponseDto? Result, string? Error)> SendReceiptScanAsync(
-            MultipartFormDataContent form, int? purchaseOrderId, string? model, CancellationToken ct)
+            MultipartFormDataContent form, int? purchaseOrderId, string? model, int? supplierId, CancellationToken ct)
         {
+            // The supplier picks which saved receipt names (Settings → Receipt names) apply.
+            if (supplierId is > 0)
+                form.Add(new StringContent(supplierId.Value.ToString()), "supplierId");
             if (!string.IsNullOrWhiteSpace(model))
                 form.Add(new StringContent(model), "model");
             if (purchaseOrderId is > 0)

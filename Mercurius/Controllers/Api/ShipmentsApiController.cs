@@ -32,13 +32,16 @@ namespace Mercurius.Controllers.Api
         private readonly Mercurius.Services.ChatReceiptReader _chatReader;
         private readonly Mercurius.Services.ReceiptReaderSettings _readerSettings;
         private readonly IAuthorizationService _authorization;
+        private readonly Mercurius.Services.ReceiptNameMemory _receiptNames;
         private readonly ILogger<ShipmentsApiController> _logger;
 
         public ShipmentsApiController(IUnitOfWork unitOfWork, Mercurius.Services.StockReceiving stockReceiving,
             Mercurius.Services.GoogleVisionReceiptOcr receiptOcr, Mercurius.Services.ClaudeReceiptReader claudeReader,
             Mercurius.Services.ChatReceiptReader chatReader, Mercurius.Services.ReceiptReaderSettings readerSettings,
+            Mercurius.Services.ReceiptNameMemory receiptNames,
             IAuthorizationService authorization, ILogger<ShipmentsApiController> logger)
         {
+            _receiptNames = receiptNames;
             _unitOfWork = unitOfWork;
             _stockReceiving = stockReceiving;
             _receiptOcr = receiptOcr;
@@ -53,7 +56,7 @@ namespace Mercurius.Controllers.Api
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.SHIPMENT_CREATE)]
         [RequestSizeLimit(MaxReceiptImageBytes + 64 * 1024)]
         public async Task<ActionResult<ReceiptScanResponseDto>> ScanReceipt([FromForm] IFormFile? receipt,
-            [FromForm] int? purchaseOrderId, [FromForm] string? model = null, CancellationToken ct = default)
+            [FromForm] int? purchaseOrderId, [FromForm] string? model = null, [FromForm] int? supplierId = null, CancellationToken ct = default)
         {
             if (receipt == null || receipt.Length == 0)
                 return BadRequest(new { error = "Choose a receipt photo first." });
@@ -86,6 +89,18 @@ namespace Mercurius.Controllers.Api
 
             var products = productQuery.ToList();
 
+            // What this supplier's receipts have been taught to mean (Settings → Receipt names): matched first, and
+            // shown to the AI as examples. A saved product outside a purchase order's lines still counts: it arrived.
+            var names = _receiptNames.Load(supplierId);
+            var savedLookup = Mercurius.Services.ReceiptNameMemory.Lookup(names, supplierId);
+            var known = products.ToDictionary(p => p.Id);
+            var missing = savedLookup.Values.Where(id => !known.ContainsKey(id)).Distinct().ToList();
+            if (missing.Count > 0)
+                foreach (var extra in _unitOfWork.Query<Product>().Where(p => p.IsActive && missing.Contains(p.Id)).ToList())
+                    known[extra.Id] = extra;
+            var catalogById = products.ToDictionary(p => p.Id);
+            var examples = Mercurius.Services.ReceiptNameMemory.ExamplesText(names, catalogById, supplierId is > 0);
+
             // The business's chosen model reads and matches in one step (Settings → Receipt reader). Someone who
             // may change that setting can also try another model for one photo. Google Cloud Vision +
             // ReceiptLineMatcher is the fallback when the chosen model fails.
@@ -112,8 +127,9 @@ namespace Mercurius.Controllers.Api
                     {
                         var id = ReceiptReaderModels.ModelId(choice);
                         var result = isClaude
-                            ? await _claudeReader.ReadAsync(image, products, key, id, ct)
-                            : await _chatReader.ReadAsync(image, products, key, id, isGemini ? Mercurius.Services.ChatReceiptReader.Gemini : Mercurius.Services.ChatReceiptReader.Nvidia, ct);
+                            ? await _claudeReader.ReadAsync(image, products, key, id, ct, examples)
+                            : await _chatReader.ReadAsync(image, products, key, id, isGemini ? Mercurius.Services.ChatReceiptReader.Gemini : Mercurius.Services.ChatReceiptReader.Nvidia, ct, examples);
+                        Mercurius.Services.ReceiptNameMemory.Apply(result, savedLookup, known);
                         result.ReadBy = name;
                         return Ok(result);
                     }
@@ -134,7 +150,8 @@ namespace Mercurius.Controllers.Api
             try
             {
                 var text = await _receiptOcr.ReadTextAsync(image, ct);
-                var matched = Mercurius.Services.ReceiptLineMatcher.Match(text, products);
+                var matched = Mercurius.Services.ReceiptLineMatcher.Match(text, products,
+                    savedLookup.Where(k => known.ContainsKey(k.Value)).ToDictionary(k => k.Key, k => known[k.Value]));
                 matched.ReadBy = failure == null ? "Google Cloud Vision" : $"Google Cloud Vision ({failure})";
                 return Ok(matched);
             }
@@ -362,6 +379,15 @@ namespace Mercurius.Controllers.Api
                     {
                         await _unitOfWork.RollbackTransactionAsync(CancellationToken.None);
                         return BadRequest(new { error });
+                    }
+
+                    // Teach the receipt reader this supplier's wording for what staff confirmed.
+                    var savedIds = items.Select(i => i.ProductId).ToHashSet();
+                    var matches = (request.ReceiptMatches ?? new()).Where(m => savedIds.Contains(m.ProductId)).ToList();
+                    if (matches.Count > 0)
+                    {
+                        await _receiptNames.LearnAsync(shipment.SupplierId, matches, ct);
+                        await _unitOfWork.SaveChangesAsync(ct);
                     }
                 }
                 await _unitOfWork.CommitTransactionAsync(ct);

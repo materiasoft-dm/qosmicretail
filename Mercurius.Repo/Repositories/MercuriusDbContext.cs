@@ -61,6 +61,7 @@ namespace Mercurius.Repo.Repositories
         public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
         public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
         public DbSet<IntegrationSetting> IntegrationSettings => Set<IntegrationSetting>();
+        public DbSet<ReceiptName> ReceiptNames => Set<ReceiptName>();
         public DbSet<StockCountSheet> StockCountSheets => Set<StockCountSheet>();
         public DbSet<StockCount> StockCounts => Set<StockCount>();
 
@@ -194,6 +195,7 @@ namespace Mercurius.Repo.Repositories
             builder.Entity<IdempotencyRecord>().HasIndex(r => r.Key).IsUnique();
             builder.Entity<IdempotencyRecord>().HasIndex(r => r.CreatedUtc);
             builder.Entity<IntegrationSetting>().HasIndex(i => new { i.TenantId, i.Provider }).IsUnique();
+            builder.Entity<ReceiptName>().HasIndex(r => new { r.TenantId, r.SupplierId, r.NormalizedText });
             builder.Entity<StockCountSheet>().HasIndex(s => new { s.TenantId, s.Period }).IsUnique();
             builder.Entity<StockCount>().HasIndex(c => new { c.SheetId, c.ProductId }).IsUnique();
 

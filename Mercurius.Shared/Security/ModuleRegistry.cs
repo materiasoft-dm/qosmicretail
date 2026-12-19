@@ -81,6 +81,7 @@ namespace Mercurius.Common
                     ModuleRegistry.Pages.CONFIG_REFUND_REASONS,
                     ModuleRegistry.Pages.CONFIG_LOYVERSE_SYNC,
                     ModuleRegistry.Pages.CONFIG_RECEIPT_READER,
+                    ModuleRegistry.Pages.CONFIG_RECEIPT_NAMES,
                     ModuleRegistry.Pages.REFUND_CREATE,
                     ModuleRegistry.Pages.CONFIG_CATEGORY_FIELDS,
                     ModuleRegistry.Pages.CONFIG_DATABASE_BACKUPS,
@@ -193,6 +194,7 @@ namespace Mercurius.Common
             public const string CONFIG_REFUND_REASONS = "Configuration - Refund Reasons";
             public const string CONFIG_LOYVERSE_SYNC = "Configuration - Loyverse Sync";
             public const string CONFIG_RECEIPT_READER = "Configuration - Receipt Reader";
+            public const string CONFIG_RECEIPT_NAMES = "Configuration - Receipt Names";
             public const string REFUND_CREATE = "Refund Create";
             public const string CONFIG_CATEGORY_FIELDS = "Configuration - Category Custom Fields";
             public const string CONFIG_DATABASE_BACKUPS = "Configuration - Database Backups";
