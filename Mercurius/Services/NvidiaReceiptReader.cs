@@ -70,9 +70,10 @@ namespace Mercurius.Services
                 throw new ReceiptOcrException((int)response.StatusCode switch
                 {
                     401 or 403 => "NVIDIA refused the API key. Check it in Settings → Receipt reader.",
-                    404 => $"NVIDIA doesn't have a model called \"{model}\". Check the name on build.nvidia.com.",
+                    404 => $"NVIDIA doesn't offer \"{model}\" to this API key. Check the name on build.nvidia.com, or pick another model.",
                     413 => "The photo is too big for this NVIDIA model. Try a smaller photo or another model.",
                     429 => "NVIDIA's free limit was reached. Wait a minute and try again.",
+                    502 or 503 or 504 => $"NVIDIA's service for {model} is down or busy right now ({ErrorDetail(json)}). Try again later, or pick another model.",
                     _ => $"NVIDIA couldn't read the receipt with {model}: {ErrorDetail(json)}",
                 });
             }
