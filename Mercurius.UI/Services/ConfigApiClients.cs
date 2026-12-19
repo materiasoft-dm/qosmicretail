@@ -163,3 +163,30 @@ namespace Mercurius.Client.Services
         }
     }
 }
+
+namespace Mercurius.Client.Services
+{
+    /// <summary>Settings → Receipt reader (online only, admin).</summary>
+    public class ReceiptReaderApiClient
+    {
+        private readonly HttpClient _http;
+        public ReceiptReaderApiClient(HttpClient http) => _http = http;
+
+        public async Task<Mercurius.Shared.Shipments.ReceiptReaderSettingsDto> GetAsync() =>
+            await _http.GetFromJsonAsync<Mercurius.Shared.Shipments.ReceiptReaderSettingsDto>("api/admin/receipt-reader") ?? new();
+
+        public async Task<string?> SaveModelAsync(string model)
+        {
+            var response = await _http.PutAsJsonAsync("api/admin/receipt-reader/model", new Mercurius.Shared.Shipments.SaveReceiptReaderModelRequest { Model = model });
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The model couldn't be saved.");
+        }
+
+        public async Task<string?> SaveKeyAsync(string provider, string key)
+        {
+            var response = await _http.PutAsJsonAsync($"api/admin/receipt-reader/key/{provider}", new Mercurius.Shared.Shipments.SaveReceiptReaderKeyRequest { Key = key });
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The key couldn't be saved.");
+        }
+
+        public async Task RemoveKeyAsync(string provider) => await _http.DeleteAsync($"api/admin/receipt-reader/key/{provider}");
+    }
+}

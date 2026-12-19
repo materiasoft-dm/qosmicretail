@@ -29,16 +29,23 @@ namespace Mercurius.Controllers.Api
         private readonly Mercurius.Services.StockReceiving _stockReceiving;
         private readonly Mercurius.Services.GoogleVisionReceiptOcr _receiptOcr;
         private readonly Mercurius.Services.ClaudeReceiptReader _claudeReader;
+        private readonly Mercurius.Services.NvidiaReceiptReader _nvidiaReader;
+        private readonly Mercurius.Services.ReceiptReaderSettings _readerSettings;
+        private readonly IAuthorizationService _authorization;
         private readonly ILogger<ShipmentsApiController> _logger;
 
         public ShipmentsApiController(IUnitOfWork unitOfWork, Mercurius.Services.StockReceiving stockReceiving,
             Mercurius.Services.GoogleVisionReceiptOcr receiptOcr, Mercurius.Services.ClaudeReceiptReader claudeReader,
-            ILogger<ShipmentsApiController> logger)
+            Mercurius.Services.NvidiaReceiptReader nvidiaReader, Mercurius.Services.ReceiptReaderSettings readerSettings,
+            IAuthorizationService authorization, ILogger<ShipmentsApiController> logger)
         {
             _unitOfWork = unitOfWork;
             _stockReceiving = stockReceiving;
             _receiptOcr = receiptOcr;
             _claudeReader = claudeReader;
+            _nvidiaReader = nvidiaReader;
+            _readerSettings = readerSettings;
+            _authorization = authorization;
             _logger = logger;
         }
 
@@ -46,7 +53,7 @@ namespace Mercurius.Controllers.Api
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.SHIPMENT_CREATE)]
         [RequestSizeLimit(MaxReceiptImageBytes + 64 * 1024)]
         public async Task<ActionResult<ReceiptScanResponseDto>> ScanReceipt([FromForm] IFormFile? receipt,
-            [FromForm] int? purchaseOrderId, CancellationToken ct = default)
+            [FromForm] int? purchaseOrderId, [FromForm] string? model = null, CancellationToken ct = default)
         {
             if (receipt == null || receipt.Length == 0)
                 return BadRequest(new { error = "Choose a receipt photo first." });
@@ -79,33 +86,61 @@ namespace Mercurius.Controllers.Api
 
             var products = productQuery.ToList();
 
-            // Claude reads and matches in one step; Google Vision + ReceiptLineMatcher is the fallback
-            // (no Anthropic key, a photo over Claude's 5 MB limit, or Claude unavailable).
-            if (_claudeReader.IsConfigured && image.Length <= Mercurius.Services.ClaudeReceiptReader.MaxImageBytes)
+            // The business's chosen model reads and matches in one step (Settings → Receipt reader). Someone who
+            // may change that setting can also try another model for one photo. Google Cloud Vision +
+            // ReceiptLineMatcher is the fallback when the chosen model fails.
+            var choice = await _readerSettings.ModelAsync(ct);
+            if (!string.IsNullOrWhiteSpace(model) && model != choice && ReceiptReaderModels.IsValid(model)
+                && (await _authorization.AuthorizeAsync(User, Mercurius.Common.ModuleRegistry.Pages.CONFIG_RECEIPT_READER)).Succeeded)
+                choice = model;
+
+            string? failure = null;
+            if (choice != ReceiptReaderModels.GoogleVision)
             {
-                try
+                var isClaude = choice.StartsWith(ReceiptReaderModels.ClaudePrefix);
+                var key = await _readerSettings.KeyAsync(isClaude
+                    ? Mercurius.Services.ReceiptReaderSettings.AnthropicRow : Mercurius.Services.ReceiptReaderSettings.NvidiaRow, ct);
+                var name = ReceiptReaderModels.DisplayName(choice);
+                if (key == null)
+                    failure = $"No {(isClaude ? "Claude (Anthropic)" : "NVIDIA")} API key is set. Add one in Settings → Receipt reader.";
+                else if (isClaude && image.Length > Mercurius.Services.ClaudeReceiptReader.MaxImageBytes)
+                    failure = "The photo is over Claude's 5 MB limit.";
+                else
                 {
-                    return Ok(await _claudeReader.ReadAsync(image, products, ct));
+                    try
+                    {
+                        var id = ReceiptReaderModels.ModelId(choice);
+                        var result = isClaude
+                            ? await _claudeReader.ReadAsync(image, products, key, id, ct)
+                            : await _nvidiaReader.ReadAsync(image, products, key, id, ct);
+                        result.ReadBy = name;
+                        return Ok(result);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+                    {
+                        _logger.LogWarning(ex, "{Model} couldn't read the receipt", choice);
+                        failure = ex is Mercurius.Services.ReceiptOcrException ocr ? ocr.Message
+                            : ex is OperationCanceledException ? $"{name} took too long to answer."
+                            : ex is Anthropic.Exceptions.AnthropicApiException api && (int)api.StatusCode is 401 or 403
+                                ? "Anthropic refused the API key. Check it in Settings → Receipt reader."
+                            : $"{name} couldn't be reached. Check the connection and try again.";
+                    }
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException)
-                {
-                    _logger.LogWarning(ex, "Claude couldn't read the receipt");
-                    if (!_receiptOcr.IsConfigured)
-                        return ex is Mercurius.Services.ReceiptOcrException ocr
-                            ? UnprocessableEntity(new { error = ocr.Message })
-                            : StatusCode(StatusCodes.Status502BadGateway, new { error = "The receipt reader couldn't be reached. Check the connection and try again." });
-                }
+                if (!_receiptOcr.IsConfigured)
+                    return UnprocessableEntity(new { error = failure });
             }
 
             try
             {
                 var text = await _receiptOcr.ReadTextAsync(image, ct);
-                return Ok(Mercurius.Services.ReceiptLineMatcher.Match(text, products));
+                var matched = Mercurius.Services.ReceiptLineMatcher.Match(text, products);
+                matched.ReadBy = failure == null ? "Google Cloud Vision" : $"Google Cloud Vision ({failure})";
+                return Ok(matched);
             }
             catch (Mercurius.Services.ReceiptOcrNotConfiguredException)
             {
                 return StatusCode(StatusCodes.Status503ServiceUnavailable,
-                    new { error = "Receipt scanning isn't configured on this server yet." });
+                    new { error = "Receipt scanning isn't set up yet. Choose a model and add its key in Settings → Receipt reader." });
             }
             catch (Mercurius.Services.ReceiptOcrException ex)
             {

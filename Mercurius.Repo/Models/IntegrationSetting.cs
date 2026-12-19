@@ -3,7 +3,7 @@ using System;
 namespace Mercurius.Repo.Models;
 
 /// <summary>
-/// One outside service a tenant has connected (so far only "Loyverse"): its access token, kept
+/// One outside service a tenant has connected ("Loyverse"; "Anthropic"/"Nvidia" API keys and "ReceiptReader" for the receipt reader): its access token, kept
 /// encrypted with the app's data-protection keys (never stored or shown in plain text), and how the
 /// last sync went.
 /// </summary>
@@ -23,5 +23,11 @@ public class IntegrationSetting : ITenantScoped
     /// Null until the first stock sync.
     /// </summary>
     public DateTime? StockSyncedUtc { get; set; }
+    /// <summary>
+    /// The AI model this business uses, for providers that have one (row "ReceiptReader": e.g.
+    /// "claude:claude-haiku-5-5", "nvidia:meta/llama-3.2-90b-vision-instruct", "google-vision").
+    /// </summary>
+    [System.ComponentModel.DataAnnotations.StringLength(200)]
+    public string? Model { get; set; }
     public DateTime UpdatedUtc { get; set; }
 }

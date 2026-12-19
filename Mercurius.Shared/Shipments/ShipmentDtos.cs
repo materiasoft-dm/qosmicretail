@@ -75,6 +75,8 @@ namespace Mercurius.Shared.Shipments
     {
         public List<ReceiptScanItemDto> Suggestions { get; set; } = new();
         public List<string> UnmatchedLines { get; set; } = new();
+        /// <summary>Which model read the photo, e.g. "Claude Haiku 5.5", so models can be compared.</summary>
+        public string? ReadBy { get; set; }
     }
 
     public class ReceiptScanItemDto

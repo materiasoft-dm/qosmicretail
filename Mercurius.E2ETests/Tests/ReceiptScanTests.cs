@@ -67,4 +67,65 @@ public class ReceiptScanTests : BlazorTestBase
         Assert.Contains("claude-haiku-5-5", fake.LastRequest);
         await AssertNoBlazorErrorAsync();
     }
+
+    [Fact]
+    public async Task ReceiptReader_NvidiaKeyAndModelPicker_ReadsWithChosenNvidiaModel()
+    {
+        await LoginAsAdminAsync();
+        await GotoAppAsync("");
+        var stamp = Guid.NewGuid().ToString("N")[..6];
+        var name = $"Nim item {stamp}";
+        await Page.EvaluateAsync(@"async (body) => {
+            const r = await fetch('/api/products', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            if (!r.ok) throw new Error('product ' + r.status + ' ' + await r.text());
+        }", new { name, productCode = $"NI-{stamp}", currentCostPrice = 10m, markUpPercentage = 50m, lowStockCount = 0m });
+
+        // Settings → Receipt reader: save an NVIDIA key (stored encrypted, never shown again).
+        await GotoAppAsync("receipt-reader");
+        await Assertions.Expect(Page.GetByText("Using the server's key")).ToBeVisibleAsync(); // Claude's, from config
+        await Page.Locator("[data-testid='reader-key-nvidia'] input, input[data-testid='reader-key-nvidia']").First.FillAsync("nvapi-e2e-test-key-123456");
+        await Page.Locator("[data-testid='reader-save-key-nvidia']").ClickAsync();
+        await Assertions.Expect(Page.GetByText("Key saved", new PageGetByTextOptions { Exact = true })).ToBeVisibleAsync();
+
+        // NIM models answer free text: fenced JSON with a model-ish preamble must still be read.
+        var fake = Fixture.Server.FakeAnthropic;
+        fake.Reply = request =>
+        {
+            var id = Regex.Match(request, $@"(\d+) \| {Regex.Escape(name)} \|").Groups[1].Value;
+            return "Here are the lines:\n```json\n" + JsonSerializer.Serialize(new
+            {
+                lines = new object[] { new { receipt_text = $"{name} x6", product_id = id, quantity = "6", unit_cost = 11, batch_number = (string?)null, expiry_date = (string?)null } }
+            }) + "\n```";
+        };
+
+        // Receive Shipment: an admin can pick a model for one photo.
+        await GotoAppAsync("shipments");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Receive Shipment" }).ClickAsync();
+        await Page.Locator(".receipt-reader-select").First.ClickAsync();
+        await Page.Locator(".mud-popover-open .mud-list-item").Filter(new LocatorFilterOptions { HasTextString = "Llama 3.2 90B Vision" })
+            .First.ClickAsync();
+        await Page.GetByLabel("Take or choose a delivery receipt photo").SetInputFilesAsync(new FilePayload
+        {
+            Name = "receipt.png", MimeType = "image/png", Buffer = TinyPng
+        });
+
+        await Assertions.Expect(Page.GetByText("Read by Llama 3.2 90B Vision")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(Page.GetByLabel("Quantity received").Last).ToHaveValueAsync("6");
+        Assert.Equal("/v1/chat/completions", fake.LastPath);
+        Assert.Equal("nvapi-e2e-test-key-123456", fake.LastApiKey);
+        Assert.Contains("image_url", fake.LastRequest);
+        Assert.Matches("data:image/(png|jpeg);base64,", fake.LastRequest); // the browser may shrink it to JPEG first
+        Assert.Contains("meta/llama-3.2-90b-vision-instruct", fake.LastRequest);
+
+        // Choosing a default model is saved for the business (then put back for the other tests).
+        await GotoAppAsync("receipt-reader");
+        await Page.GetByText("Llama 4 Maverick").ClickAsync();
+        await Page.Locator("[data-testid='reader-save-model']").ClickAsync();
+        await Assertions.Expect(Page.GetByText("Receipts will be read by Llama 4 Maverick")).ToBeVisibleAsync();
+        var saved = await Page.EvaluateAsync<string>("async () => (await (await fetch('/api/admin/receipt-reader')).json()).model");
+        Assert.Equal("nvidia:meta/llama-4-maverick-17b-128e-instruct", saved);
+        await Page.EvaluateAsync(@"async () => { await fetch('/api/admin/receipt-reader/model', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'claude:claude-haiku-5-5' }) });
+            await fetch('/api/admin/receipt-reader/key/nvidia', { method: 'DELETE' }); }");
+        await AssertNoBlazorErrorAsync();
+    }
 }

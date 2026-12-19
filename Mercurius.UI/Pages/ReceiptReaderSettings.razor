@@ -1,0 +1,191 @@
+@page "/receipt-reader"
+@attribute [Authorize(Policy = ModuleRegistry.Pages.CONFIG_RECEIPT_READER)]
+@using Mercurius.Shared.Shipments
+@inject ReceiptReaderApiClient Api
+@inject ISnackbar Snackbar
+
+<PageTitle>Receipt reader</PageTitle>
+
+<div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-4">
+    <MudText Typo="Typo.h4">Receipt reader</MudText>
+    <MudButton Variant="Variant.Text" Href="settings" StartIcon="@Icons.Material.Filled.ArrowBack">Settings</MudButton>
+</div>
+
+@if (_settings is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudPaper Class="pa-4 mb-4" Elevation="2" Style="max-width:900px;">
+        <MudText Typo="Typo.h6" Class="mb-1">Model</MudText>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Which AI model reads delivery receipt photos on Receive Shipment. To compare models, you can also pick one for a
+            single photo on the receiving screen; the name of the model that read it is shown with the suggestions.
+        </MudText>
+
+        <MudRadioGroup T="string" Value="_selected" ValueChanged="OnSelected" data-testid="reader-models">
+            @foreach (var group in ReceiptReaderModels.Options.GroupBy(o => o.Provider))
+            {
+                <MudText Typo="Typo.subtitle2" Class="mt-2">@group.Key</MudText>
+                @foreach (var option in group)
+                {
+                    <div>
+                        <MudRadio T="string" Value="@option.Value" Color="Color.Primary">
+                            <b>@option.Label</b> <span class="mud-text-secondary">· @option.Note</span>
+                        </MudRadio>
+                    </div>
+                }
+                @if (group.Key == "NVIDIA")
+                {
+                    <div>
+                        <MudRadio T="string" Value="@Custom" Color="Color.Primary"><b>Another NVIDIA model</b></MudRadio>
+                    </div>
+                }
+            }
+        </MudRadioGroup>
+
+        @if (_selected == Custom)
+        {
+            <MudTextField @bind-Value="_customModel" Label="NVIDIA model name" Placeholder="e.g. meta/llama-3.2-11b-vision-instruct"
+                          HelperText="Any vision model from build.nvidia.com, written as it appears in its API example (publisher/model)."
+                          Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="mt-2" Style="max-width:480px;"
+                          data-testid="reader-custom-model" />
+        }
+
+        <div class="d-flex align-center flex-wrap gap-2 mt-3">
+            <BusyButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!Changed)" OnClick="SaveModelAsync" data-testid="reader-save-model">Use this model</BusyButton>
+            @if (_settings.IsDefault)
+            {
+                <MudText Typo="Typo.caption">Nothing chosen yet; using @ReceiptReaderModels.DisplayName(_settings.Model) for now.</MudText>
+            }
+        </div>
+        @if (_modelError != null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@_modelError</MudAlert>
+        }
+        @if (NeedsKeyWarning is { } warning)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mt-3">@warning</MudAlert>
+        }
+    </MudPaper>
+
+    <MudPaper Class="pa-4 mb-4" Elevation="2" Style="max-width:900px;">
+        <MudText Typo="Typo.h6" Class="mb-1">API keys</MudText>
+        <MudText Typo="Typo.body2" Class="mb-3">
+            Keys are stored encrypted and are never shown again. Photos are sent to the model's company to be read and aren't
+            stored by Mercurius.
+        </MudText>
+
+        @KeyRow("anthropic", "Claude (Anthropic)", "Create one at console.anthropic.com under API keys. Needs prepaid credit.",
+            _settings.HasAnthropicKey, _settings.AnthropicKeyFromServer)
+        <MudDivider Class="my-3" />
+        @KeyRow("nvidia", "NVIDIA", "Create one at build.nvidia.com (sign in, open any model, Get API Key). Starts with nvapi-.",
+            _settings.HasNvidiaKey, _settings.NvidiaKeyFromServer)
+        <MudDivider Class="my-3" />
+        <MudText Typo="Typo.subtitle2">Google Cloud Vision</MudText>
+        <MudText Typo="Typo.body2">
+            @(_settings.GoogleVisionConfigured ? "Set up on the server. Used when the chosen model fails." : "Not set up on this server.")
+        </MudText>
+    </MudPaper>
+}
+
+@code {
+    private const string Custom = "nvidia-custom";
+    private ReceiptReaderSettingsDto? _settings;
+    private string _selected = ReceiptReaderModels.DefaultClaude;
+    private string _customModel = string.Empty;
+    private string? _modelError;
+    private readonly Dictionary<string, string> _keys = new();
+    private readonly Dictionary<string, string?> _keyErrors = new();
+    private readonly HashSet<string> _replacing = new();
+
+    protected override async Task OnInitializedAsync() => await LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _settings = await Api.GetAsync();
+        if (ReceiptReaderModels.Options.Any(o => o.Value == _settings.Model)) _selected = _settings.Model;
+        else { _selected = Custom; _customModel = ReceiptReaderModels.ModelId(_settings.Model); }
+    }
+
+    private string ChosenValue => _selected == Custom ? ReceiptReaderModels.NvidiaPrefix + _customModel.Trim() : _selected;
+    private bool Changed => _settings != null && (ChosenValue != _settings.Model || _settings.IsDefault)
+                            && (_selected != Custom || !string.IsNullOrWhiteSpace(_customModel));
+
+    private string? NeedsKeyWarning => _settings switch
+    {
+        null => null,
+        _ when ChosenValue.StartsWith(ReceiptReaderModels.ClaudePrefix) && !_settings.HasAnthropicKey => "Add a Claude (Anthropic) API key below, or this model can't be used.",
+        _ when ChosenValue.StartsWith(ReceiptReaderModels.NvidiaPrefix) && !_settings.HasNvidiaKey => "Add an NVIDIA API key below, or this model can't be used.",
+        _ when ChosenValue == ReceiptReaderModels.GoogleVision && !_settings.GoogleVisionConfigured => "Google Cloud Vision isn't set up on this server.",
+        _ => null,
+    };
+
+    private void OnSelected(string value) { _selected = value; _modelError = null; }
+
+    private async Task SaveModelAsync()
+    {
+        _modelError = await Api.SaveModelAsync(ChosenValue);
+        if (_modelError == null)
+        {
+            Snackbar.Add($"Receipts will be read by {ReceiptReaderModels.DisplayName(ChosenValue)}.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task SaveKeyAsync(string provider)
+    {
+        _keyErrors[provider] = await Api.SaveKeyAsync(provider, _keys.GetValueOrDefault(provider) ?? "");
+        if (_keyErrors[provider] == null)
+        {
+            _keys[provider] = string.Empty;
+            _replacing.Remove(provider);
+            Snackbar.Add("Key saved.", Severity.Success);
+            await LoadAsync();
+        }
+    }
+
+    private async Task RemoveKeyAsync(string provider)
+    {
+        await Api.RemoveKeyAsync(provider);
+        await LoadAsync();
+    }
+
+    private RenderFragment KeyRow(string provider, string title, string help, bool hasKey, bool fromServer) => __builder =>
+    {
+        <MudText Typo="Typo.subtitle2">@title</MudText>
+        <MudText Typo="Typo.caption" Class="d-block mb-2">@help</MudText>
+        @if (hasKey && !_replacing.Contains(provider))
+        {
+            <div class="d-flex align-center flex-wrap gap-2">
+                <MudChip T="string" Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.Check">
+                    @(fromServer ? "Using the server's key" : "Key saved")
+                </MudChip>
+                <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => _replacing.Add(provider))">@(fromServer ? "Use our own key" : "Replace key")</MudButton>
+                @if (!fromServer)
+                {
+                    <BusyButton Variant="Variant.Text" Color="Color.Error" Size="Size.Small" OnClick="@(() => RemoveKeyAsync(provider))">Remove</BusyButton>
+                }
+            </div>
+        }
+        else
+        {
+            <div class="d-flex align-center flex-wrap gap-2">
+                <MudTextField T="string" Value="@(_keys.GetValueOrDefault(provider) ?? "")" ValueChanged="@(v => _keys[provider] = v)"
+                              Label="API key" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense"
+                              Style="min-width:340px;" Immediate="true" data-testid="@($"reader-key-{provider}")" />
+                <BusyButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@string.IsNullOrWhiteSpace(_keys.GetValueOrDefault(provider))"
+                            OnClick="@(() => SaveKeyAsync(provider))" data-testid="@($"reader-save-key-{provider}")">Save key</BusyButton>
+                @if (hasKey)
+                {
+                    <MudButton Variant="Variant.Text" OnClick="@(() => { _replacing.Remove(provider); _keys[provider] = string.Empty; })">Cancel</MudButton>
+                }
+            </div>
+            @if (_keyErrors.GetValueOrDefault(provider) is { } error)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-2">@error</MudAlert>
+            }
+        }
+    };
+}

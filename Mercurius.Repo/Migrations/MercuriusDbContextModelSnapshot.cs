@@ -643,6 +643,10 @@ namespace Mercurius.Repo.Migrations
                     b.Property<DateTime?>("LastSyncUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Model")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ProtectedToken")
                         .HasColumnType("TEXT");
 

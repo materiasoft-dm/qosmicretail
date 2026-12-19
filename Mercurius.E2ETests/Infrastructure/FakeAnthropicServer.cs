@@ -19,6 +19,7 @@ public sealed class FakeAnthropicServer : IDisposable
     public string? LastRequest { get; private set; }
     public string? LastApiKey { get; private set; }
     public string LastHeaders { get; private set; } = "";
+    public string? LastPath { get; private set; }
 
     public FakeAnthropicServer()
     {
@@ -47,8 +48,17 @@ public sealed class FakeAnthropicServer : IDisposable
                 LastHeaders = string.Join(", ", ctx.Request.Headers.AllKeys);
                 LastApiKey = ctx.Request.Headers["x-api-key"]
                     ?? ctx.Request.Headers["Authorization"]?.Replace("Bearer ", "");
+                LastPath = ctx.Request.Url?.AbsolutePath;
                 var text = Reply(body);
-                var json = JsonSerializer.Serialize(new
+                // Also stands in for NVIDIA NIM's OpenAI-style chat completions (Nvidia:BaseUrl = BaseUrl + "/v1").
+                var json = LastPath?.EndsWith("/chat/completions") == true
+                    ? JsonSerializer.Serialize(new
+                    {
+                        id = "chatcmpl-e2e",
+                        @object = "chat.completion",
+                        choices = new object[] { new { index = 0, message = new { role = "assistant", content = text }, finish_reason = "stop" } },
+                    })
+                    : JsonSerializer.Serialize(new
                 {
                     id = "msg_e2e",
                     type = "message",

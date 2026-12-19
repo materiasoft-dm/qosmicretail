@@ -674,6 +674,10 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                     b.Property<DateTime?>("LastSyncUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Model")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<string>("ProtectedToken")
                         .HasColumnType("nvarchar(max)");
 

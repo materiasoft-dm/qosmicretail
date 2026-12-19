@@ -12,47 +12,37 @@ namespace Mercurius.Services
     /// Reads a delivery receipt photo with Claude and matches its lines to the given products in one
     /// step (the model sees the photo and the product list). Only suggestions come back: staff review
     /// them on the receiving form, and POST api/shipments stays the only path that changes stock.
-    /// Config: Anthropic:ApiKey (env Anthropic__ApiKey), Anthropic:ReceiptModel (default Claude Haiku 5.5),
-    /// Anthropic:BaseUrl (tests only). The image is sent to Anthropic and not stored by Mercurius.
+    /// The key and model come from <see cref="ReceiptReaderSettings"/> (the business's own key, else
+    /// Anthropic:ApiKey); Anthropic:BaseUrl is for tests. The image is sent to Anthropic and not stored.
     /// </summary>
     public sealed class ClaudeReceiptReader
     {
-        public const string DefaultModel = "claude-haiku-5-5";
         // Claude refuses images over 5 MB; bigger photos go to Google Vision when it's configured.
         public const int MaxImageBytes = 5 * 1024 * 1024;
-        // Keeps the prompt (and the cost) bounded for very large catalogs.
-        private const int MaxProducts = 4000;
-
-        private readonly string? _apiKey;
-        private readonly string _model;
         private readonly string? _baseUrl;
         private readonly ILogger<ClaudeReceiptReader> _logger;
 
         public ClaudeReceiptReader(IConfiguration configuration, ILogger<ClaudeReceiptReader> logger)
         {
-            _apiKey = configuration["Anthropic:ApiKey"];
-            _model = string.IsNullOrWhiteSpace(configuration["Anthropic:ReceiptModel"]) ? DefaultModel : configuration["Anthropic:ReceiptModel"]!;
             _baseUrl = configuration["Anthropic:BaseUrl"];
             _logger = logger;
         }
 
-        public bool IsConfigured => !string.IsNullOrWhiteSpace(_apiKey);
-
-        public async Task<ReceiptScanResponseDto> ReadAsync(byte[] image, IReadOnlyCollection<Product> products, CancellationToken ct)
+        public async Task<ReceiptScanResponseDto> ReadAsync(byte[] image, IReadOnlyCollection<Product> products,
+            string apiKey, string model, CancellationToken ct)
         {
-            if (!IsConfigured) throw new ReceiptOcrNotConfiguredException();
-
-            var catalog = products.Take(MaxProducts).ToList();
+            var catalog = ReceiptPrompt.Catalog(products);
             var byId = catalog.ToDictionary(p => p.Id);
 
-            var client = new AnthropicClient { ApiKey = _apiKey };
-            if (!string.IsNullOrWhiteSpace(_baseUrl)) client = new AnthropicClient { ApiKey = _apiKey, BaseUrl = _baseUrl };
+            var client = string.IsNullOrWhiteSpace(_baseUrl)
+                ? new AnthropicClient { ApiKey = apiKey }
+                : new AnthropicClient { ApiKey = apiKey, BaseUrl = _baseUrl };
 
             var response = await client.Messages.Create(new MessageCreateParams
             {
-                Model = _model,
+                Model = model,
                 MaxTokens = 16000,
-                System = SystemPrompt,
+                System = ReceiptPrompt.Instructions,
                 OutputConfig = new OutputConfig { Effort = Effort.Low, Format = new JsonOutputFormat { Schema = Schema } },
                 Messages =
                 [
@@ -60,7 +50,7 @@ namespace Mercurius.Services
                     {
                         Content = new List<ContentBlockParam>
                         {
-                            new TextBlockParam { Text = CatalogText(catalog) },
+                            new TextBlockParam { Text = ReceiptPrompt.CatalogText(catalog) },
                             new ImageBlockParam { Source = new Base64ImageSource { Data = Convert.ToBase64String(image), MediaType = MediaTypeOf(image) } },
                             new TextBlockParam { Text = "Read this receipt and return its item lines." },
                         },
@@ -75,18 +65,52 @@ namespace Mercurius.Services
             }
 
             var text = string.Concat(response.Content.Select(b => b.Value).OfType<TextBlock>().Select(t => t.Text));
-            ClaudeReceipt? parsed;
+            return ReceiptPrompt.ToSuggestions(ReceiptPrompt.Parse(text), byId);
+        }
+
+        private static MediaType MediaTypeOf(byte[] image) => ReceiptPrompt.MimeType(image) switch
+        {
+            "image/png" => MediaType.ImagePng,
+            "image/webp" => MediaType.ImageWebP,
+            _ => MediaType.ImageJpeg,
+        };
+
+        private static readonly Dictionary<string, JsonElement> Schema = ReceiptPrompt.Schema();
+    }
+
+    /// <summary>What every AI receipt reader shares: the instructions, the product list, the answer's
+    /// shape and how its lines become suggestions for the receiving form.</summary>
+    internal static class ReceiptPrompt
+    {
+        // Keeps the prompt (and the cost) bounded for very large catalogs.
+        private const int MaxProducts = 4000;
+
+        public static List<Product> Catalog(IReadOnlyCollection<Product> products) => products.Take(MaxProducts).ToList();
+
+        public static List<ClaudeReceiptLine> Parse(string text)
+        {
+            // Models without enforced JSON may wrap it in ```json fences or think aloud first.
+            var cleaned = System.Text.RegularExpressions.Regex.Replace(text ?? "", "<think>[\\s\\S]*?</think>", "");
+            var start = cleaned.IndexOf('{');
+            var end = cleaned.LastIndexOf('}');
+            if (start < 0 || end <= start) throw new ReceiptOcrException("The receipt couldn't be read. Try again or a clearer photo.");
             try
             {
-                parsed = JsonSerializer.Deserialize<ClaudeReceipt>(text);
+                return JsonSerializer.Deserialize<ClaudeReceipt>(cleaned[start..(end + 1)], JsonOptions)?.Lines ?? new();
             }
             catch (JsonException)
             {
-                throw new ReceiptOcrException("The receipt couldn't be read. Try again.");
+                throw new ReceiptOcrException("The model's answer wasn't in the expected format. Try again, or pick another model.");
             }
-
-            return ToSuggestions(parsed?.Lines ?? new(), byId);
         }
+
+        private static readonly JsonSerializerOptions JsonOptions = new()
+        {
+            PropertyNameCaseInsensitive = true,
+            NumberHandling = JsonNumberHandling.AllowReadingFromString,
+            ReadCommentHandling = JsonCommentHandling.Skip,
+            AllowTrailingCommas = true,
+        };
 
         // Turns the model's lines into the same suggestions the form already understands. Anything that
         // doesn't name a product from the list, or has no quantity, is shown as a line to match by hand.
@@ -122,7 +146,7 @@ namespace Mercurius.Services
             return result;
         }
 
-        private const string SystemPrompt =
+        public const string Instructions =
             "You read photos of supplier delivery receipts, invoices and delivery notes for a pharmacy in the Philippines. " +
             "Return one entry per item line on the receipt, in the order printed. Ignore totals, taxes, discounts, payment and header lines. " +
             "For each line give the text as printed, the quantity delivered (in the pharmacy's selling units when the receipt says so, e.g. 2 boxes of 100 tablets = 200 if the product is sold per tablet; otherwise the number printed), " +
@@ -130,7 +154,12 @@ namespace Mercurius.Services
             "Match each line to a product from the list by its id only when you are confident it is the same item, including strength and pack size; otherwise set product_id to null. " +
             "Never invent lines or numbers that aren't on the receipt. Use null for anything you can't read.";
 
-        private static string CatalogText(List<Product> catalog)
+        /// <summary>Spelled out for models that can't be held to a JSON schema.</summary>
+        public const string JsonShape =
+            "Answer with JSON only, no other text, in exactly this shape: " +
+            "{\"lines\":[{\"receipt_text\":\"...\",\"product_id\":123 or null,\"quantity\":10 or null,\"unit_cost\":12.5 or null,\"batch_number\":\"...\" or null,\"expiry_date\":\"YYYY-MM-DD\" or null}]}";
+
+        public static string CatalogText(List<Product> catalog)
         {
             var sb = new StringBuilder("Products in this pharmacy (id | name | code | barcode):\n");
             foreach (var p in catalog)
@@ -138,7 +167,7 @@ namespace Mercurius.Services
             return sb.ToString();
         }
 
-        private static readonly Dictionary<string, JsonElement> Schema = new()
+        public static Dictionary<string, JsonElement> Schema() => new()
         {
             ["type"] = JsonSerializer.SerializeToElement("object"),
             ["properties"] = JsonSerializer.SerializeToElement(new
@@ -167,10 +196,10 @@ namespace Mercurius.Services
             ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
         };
 
-        private static MediaType MediaTypeOf(byte[] image) =>
-            image.Length > 3 && image[0] == 0x89 && image[1] == 0x50 ? MediaType.ImagePng
-            : image.Length > 11 && image[8] == 0x57 && image[9] == 0x45 ? MediaType.ImageWebP
-            : MediaType.ImageJpeg;
+        public static string MimeType(byte[] image) =>
+            image.Length > 3 && image[0] == 0x89 && image[1] == 0x50 ? "image/png"
+            : image.Length > 11 && image[8] == 0x57 && image[9] == 0x45 ? "image/webp"
+            : "image/jpeg";
 
         private static string Shorten(string value) => value.Length <= 180 ? value : value[..180];
     }

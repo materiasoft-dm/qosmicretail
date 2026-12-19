@@ -63,6 +63,18 @@
             </MudText>
 
             <div class="mb-3">
+                @if (_canPickReader)
+                {
+                    <MudSelect T="string" @bind-Value="_readerModel" Label="Read with" Dense="true" Variant="Variant.Outlined"
+                               Margin="Margin.Dense" Class="mb-2 receipt-reader-select" Style="max-width:320px;"
+                               HelperText="Try another model for this photo. Change the default in Settings → Receipt reader.">
+                        <MudSelectItem T="string" Value="@string.Empty">Business default</MudSelectItem>
+                        @foreach (var option in Mercurius.Shared.Shipments.ReceiptReaderModels.Options)
+                        {
+                            <MudSelectItem T="string" Value="@option.Value">@option.Label (@option.Provider)</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
                 @if (Host.IsNativeApp)
                 {
                     <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.PhotoCamera"
@@ -74,7 +86,7 @@
                 <InputFile @key="_receiptInputKey" OnChange="ScanReceiptAsync" accept="image/jpeg,image/png,image/webp" capture="environment"
                            aria-label="Take or choose a delivery receipt photo" disabled="@(_busy || _scanBusy)" />
                 <MudText Typo="Typo.caption" Class="d-block mud-text-secondary mt-1">
-                    On a phone, use the camera or choose a receipt photo. The photo is read by an AI service (Claude, or Google Cloud Vision) and isn't stored by Mercurius. Review every suggested quantity before saving.
+                    On a phone, use the camera or choose a receipt photo. The photo is read by an AI service (Claude, NVIDIA or Google, chosen in Settings) and isn't stored by Mercurius. Review every suggested quantity before saving.
                 </MudText>
             </div>
             @if (_scanBusy)
@@ -213,6 +225,8 @@
     private string? _scanError, _scanMessage;
     private List<string> _unmatchedReceiptLines = new();
     private int _receiptInputKey;
+    private bool _canPickReader;
+    private string _readerModel = string.Empty;
 
     private bool Receiving => _statusId == ReceivedStatusId;
 
@@ -221,6 +235,7 @@
         var user = (await AuthState).User;
         _canCreate = user.Can(ModuleRegistry.Pages.SHIPMENT_CREATE);
         _canSeeCost = user.Can(ModuleRegistry.Pages.SHIPMENT_VIEW_COSTPRICE);
+        _canPickReader = user.Can(ModuleRegistry.Pages.CONFIG_RECEIPT_READER);
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
         await LoadAsync();
         if (PoId is > 0 && _canCreate) await ShowCreateAsync(PoId);
@@ -338,7 +353,7 @@
         _scanBusy = true;
         try
         {
-            var (result, error) = await Api.ScanReceiptAsync(receipt, _purchaseOrderId > 0 ? _purchaseOrderId : null);
+            var (result, error) = await Api.ScanReceiptAsync(receipt, _purchaseOrderId > 0 ? _purchaseOrderId : null, _readerModel);
             await ApplyReceiptScanAsync(result, error);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
@@ -356,7 +371,7 @@
     {
         try
         {
-            var (result, error) = await Api.ScanReceiptAsync(receipt, _purchaseOrderId > 0 ? _purchaseOrderId : null);
+            var (result, error) = await Api.ScanReceiptAsync(receipt, _purchaseOrderId > 0 ? _purchaseOrderId : null, _readerModel);
             await ApplyReceiptScanAsync(result, error);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
@@ -407,6 +422,7 @@
             _scanMessage = applied > 0
                 ? $"Suggested quantities for {applied} product{(applied == 1 ? "" : "s")}. Check the names and quantities against the paper receipt before saving."
                 : "No product quantities could be matched automatically. Add or adjust the items manually before saving.";
+            if (!string.IsNullOrWhiteSpace(result.ReadBy)) _scanMessage += $" Read by {result.ReadBy}.";
             return Task.CompletedTask;
     }
 

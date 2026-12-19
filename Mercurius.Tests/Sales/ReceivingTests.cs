@@ -53,7 +53,9 @@ namespace Mercurius.Tests.Sales
 
         private ShipmentsApiController Controller()
         {
-            var controller = new ShipmentsApiController(_unitOfWork, new StockReceiving(new BatchPricingService()));
+            var controller = new ShipmentsApiController(_unitOfWork, new StockReceiving(new BatchPricingService()),
+                receiptOcr: null!, claudeReader: null!, nvidiaReader: null!, readerSettings: null!, authorization: null!, // receipt scanning isn't tested here
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<ShipmentsApiController>.Instance);
             var identity = new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()) }, "Test");
             controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) } };
             return controller;
