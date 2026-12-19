@@ -86,6 +86,9 @@ namespace Mercurius.Shared.Shipments
         public decimal? Quantity { get; set; }
         public decimal UnitCost { get; set; }
         public decimal UnitSalePrice { get; set; }
+        // Read from the receipt when printed (Claude reader only).
+        public string? BatchNumber { get; set; }
+        public DateTime? ExpiryDate { get; set; }
         public decimal MatchConfidence { get; set; }
     }
 

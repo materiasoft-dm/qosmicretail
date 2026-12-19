@@ -33,6 +33,10 @@ namespace Mercurius.Client.Services
             IBrowserFile receipt, int? purchaseOrderId, CancellationToken ct = default)
         {
             using var form = new MultipartFormDataContent();
+            // Shrink big phone photos in the browser first (faster upload, and under the 5 MB the
+            // Claude reader accepts); 2400 px keeps small receipt print readable.
+            try { receipt = await receipt.RequestImageFileAsync("image/jpeg", 2400, 2400); }
+            catch (Exception ex) when (ex is not OperationCanceledException) { /* keep the original */ }
             var stream = receipt.OpenReadStream(7 * 1024 * 1024, ct);
             var fileContent = new StreamContent(stream);
             if (!string.IsNullOrWhiteSpace(receipt.ContentType))

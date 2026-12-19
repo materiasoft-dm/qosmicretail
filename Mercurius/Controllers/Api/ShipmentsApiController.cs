@@ -28,13 +28,18 @@ namespace Mercurius.Controllers.Api
         private readonly IUnitOfWork _unitOfWork;
         private readonly Mercurius.Services.StockReceiving _stockReceiving;
         private readonly Mercurius.Services.GoogleVisionReceiptOcr _receiptOcr;
+        private readonly Mercurius.Services.ClaudeReceiptReader _claudeReader;
+        private readonly ILogger<ShipmentsApiController> _logger;
 
         public ShipmentsApiController(IUnitOfWork unitOfWork, Mercurius.Services.StockReceiving stockReceiving,
-            Mercurius.Services.GoogleVisionReceiptOcr receiptOcr)
+            Mercurius.Services.GoogleVisionReceiptOcr receiptOcr, Mercurius.Services.ClaudeReceiptReader claudeReader,
+            ILogger<ShipmentsApiController> logger)
         {
             _unitOfWork = unitOfWork;
             _stockReceiving = stockReceiving;
             _receiptOcr = receiptOcr;
+            _claudeReader = claudeReader;
+            _logger = logger;
         }
 
         [HttpPost("receipt-scan")]
@@ -73,6 +78,25 @@ namespace Mercurius.Controllers.Api
             }
 
             var products = productQuery.ToList();
+
+            // Claude reads and matches in one step; Google Vision + ReceiptLineMatcher is the fallback
+            // (no Anthropic key, a photo over Claude's 5 MB limit, or Claude unavailable).
+            if (_claudeReader.IsConfigured && image.Length <= Mercurius.Services.ClaudeReceiptReader.MaxImageBytes)
+            {
+                try
+                {
+                    return Ok(await _claudeReader.ReadAsync(image, products, ct));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    _logger.LogWarning(ex, "Claude couldn't read the receipt");
+                    if (!_receiptOcr.IsConfigured)
+                        return ex is Mercurius.Services.ReceiptOcrException ocr
+                            ? UnprocessableEntity(new { error = ocr.Message })
+                            : StatusCode(StatusCodes.Status502BadGateway, new { error = "The receipt reader couldn't be reached. Check the connection and try again." });
+                }
+            }
+
             try
             {
                 var text = await _receiptOcr.ReadTextAsync(image, ct);

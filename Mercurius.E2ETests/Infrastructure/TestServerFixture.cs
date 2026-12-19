@@ -20,6 +20,7 @@ public class TestServerFixture : IAsyncLifetime
 
     /// <summary>Stands in for Loyverse so the sync can be tested; the app is pointed at it below.</summary>
     public FakeLoyverseServer FakeLoyverse { get; } = new();
+    public FakeAnthropicServer FakeAnthropic { get; } = new();
 
     private Process? _process;
     private string _dbName = "";
@@ -65,6 +66,8 @@ public class TestServerFixture : IAsyncLifetime
         psi.Environment["SeedAdmin__Email"] = AdminEmail;
         psi.Environment["SeedAdmin__Password"] = AdminPassword;
         psi.Environment["Loyverse__BaseUrl"] = FakeLoyverse.BaseUrl;
+        psi.Environment["Anthropic__ApiKey"] = FakeAnthropicServer.ApiKey;
+        psi.Environment["Anthropic__BaseUrl"] = FakeAnthropic.BaseUrl;
         psi.Environment["Loyverse__PauseMilliseconds"] = "0";
         psi.Environment["ProductImages__Path"] = _imagesDir;
 
@@ -149,6 +152,7 @@ public class TestServerFixture : IAsyncLifetime
     public async Task DisposeAsync()
     {
         FakeLoyverse.Dispose();
+        FakeAnthropic.Dispose();
         await StopAsync();
 
         foreach (var pattern in new[] { $"{_dbName}.sqlite", $"{_dbName}.sqlite-shm", $"{_dbName}.sqlite-wal" })

@@ -1,0 +1,192 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Anthropic;
+using Anthropic.Models.Messages;
+using Mercurius.Repo.Models;
+using Mercurius.Shared.Shipments;
+
+namespace Mercurius.Services
+{
+    /// <summary>
+    /// Reads a delivery receipt photo with Claude and matches its lines to the given products in one
+    /// step (the model sees the photo and the product list). Only suggestions come back: staff review
+    /// them on the receiving form, and POST api/shipments stays the only path that changes stock.
+    /// Config: Anthropic:ApiKey (env Anthropic__ApiKey), Anthropic:ReceiptModel (default Claude Haiku 5.5),
+    /// Anthropic:BaseUrl (tests only). The image is sent to Anthropic and not stored by Mercurius.
+    /// </summary>
+    public sealed class ClaudeReceiptReader
+    {
+        public const string DefaultModel = "claude-haiku-5-5";
+        // Claude refuses images over 5 MB; bigger photos go to Google Vision when it's configured.
+        public const int MaxImageBytes = 5 * 1024 * 1024;
+        // Keeps the prompt (and the cost) bounded for very large catalogs.
+        private const int MaxProducts = 4000;
+
+        private readonly string? _apiKey;
+        private readonly string _model;
+        private readonly string? _baseUrl;
+        private readonly ILogger<ClaudeReceiptReader> _logger;
+
+        public ClaudeReceiptReader(IConfiguration configuration, ILogger<ClaudeReceiptReader> logger)
+        {
+            _apiKey = configuration["Anthropic:ApiKey"];
+            _model = string.IsNullOrWhiteSpace(configuration["Anthropic:ReceiptModel"]) ? DefaultModel : configuration["Anthropic:ReceiptModel"]!;
+            _baseUrl = configuration["Anthropic:BaseUrl"];
+            _logger = logger;
+        }
+
+        public bool IsConfigured => !string.IsNullOrWhiteSpace(_apiKey);
+
+        public async Task<ReceiptScanResponseDto> ReadAsync(byte[] image, IReadOnlyCollection<Product> products, CancellationToken ct)
+        {
+            if (!IsConfigured) throw new ReceiptOcrNotConfiguredException();
+
+            var catalog = products.Take(MaxProducts).ToList();
+            var byId = catalog.ToDictionary(p => p.Id);
+
+            var client = new AnthropicClient { ApiKey = _apiKey };
+            if (!string.IsNullOrWhiteSpace(_baseUrl)) client = new AnthropicClient { ApiKey = _apiKey, BaseUrl = _baseUrl };
+
+            var response = await client.Messages.Create(new MessageCreateParams
+            {
+                Model = _model,
+                MaxTokens = 16000,
+                System = SystemPrompt,
+                OutputConfig = new OutputConfig { Effort = Effort.Low, Format = new JsonOutputFormat { Schema = Schema } },
+                Messages =
+                [
+                    new UserMessageParam
+                    {
+                        Content = new List<ContentBlockParam>
+                        {
+                            new TextBlockParam { Text = CatalogText(catalog) },
+                            new ImageBlockParam { Source = new Base64ImageSource { Data = Convert.ToBase64String(image), MediaType = MediaTypeOf(image) } },
+                            new TextBlockParam { Text = "Read this receipt and return its item lines." },
+                        },
+                    },
+                ],
+            }, ct);
+
+            if (response.StopReason != "end_turn")
+            {
+                _logger.LogWarning("Claude receipt read stopped with {StopReason}", response.StopReason?.ToString());
+                throw new ReceiptOcrException("The receipt couldn't be read. Try a clearer photo.");
+            }
+
+            var text = string.Concat(response.Content.Select(b => b.Value).OfType<TextBlock>().Select(t => t.Text));
+            ClaudeReceipt? parsed;
+            try
+            {
+                parsed = JsonSerializer.Deserialize<ClaudeReceipt>(text);
+            }
+            catch (JsonException)
+            {
+                throw new ReceiptOcrException("The receipt couldn't be read. Try again.");
+            }
+
+            return ToSuggestions(parsed?.Lines ?? new(), byId);
+        }
+
+        // Turns the model's lines into the same suggestions the form already understands. Anything that
+        // doesn't name a product from the list, or has no quantity, is shown as a line to match by hand.
+        internal static ReceiptScanResponseDto ToSuggestions(List<ClaudeReceiptLine> lines, IReadOnlyDictionary<int, Product> products)
+        {
+            var result = new ReceiptScanResponseDto();
+            foreach (var line in lines)
+            {
+                var receiptText = Shorten(line.ReceiptText ?? string.Empty);
+                if (line.ProductId is int id && products.TryGetValue(id, out var product)
+                    && line.Quantity is decimal quantity && quantity > 0 && quantity <= 1_000_000m)
+                {
+                    result.Suggestions.Add(new ReceiptScanItemDto
+                    {
+                        ReceiptText = receiptText,
+                        ProductId = product.Id,
+                        ProductName = product.Name ?? string.Empty,
+                        ProductCode = product.ProductCode ?? string.Empty,
+                        Quantity = quantity,
+                        UnitCost = line.UnitCost is decimal cost && cost >= 0 ? cost : product.CurrentCostPrice ?? 0m,
+                        UnitSalePrice = product.CurrentSalePrice ?? 0m,
+                        BatchNumber = string.IsNullOrWhiteSpace(line.BatchNumber) ? null : line.BatchNumber.Trim(),
+                        ExpiryDate = DateTime.TryParse(line.ExpiryDate, System.Globalization.CultureInfo.InvariantCulture,
+                            System.Globalization.DateTimeStyles.None, out var expiry) ? expiry.Date : null,
+                        MatchConfidence = 0.9m
+                    });
+                }
+                else if (receiptText.Length > 0 && result.UnmatchedLines.Count < 30)
+                {
+                    result.UnmatchedLines.Add(receiptText);
+                }
+            }
+            return result;
+        }
+
+        private const string SystemPrompt =
+            "You read photos of supplier delivery receipts, invoices and delivery notes for a pharmacy in the Philippines. " +
+            "Return one entry per item line on the receipt, in the order printed. Ignore totals, taxes, discounts, payment and header lines. " +
+            "For each line give the text as printed, the quantity delivered (in the pharmacy's selling units when the receipt says so, e.g. 2 boxes of 100 tablets = 200 if the product is sold per tablet; otherwise the number printed), " +
+            "the unit cost per that unit if printed, and the batch/lot number and expiry date if printed (expiry as YYYY-MM-DD; use the last day of the month when only month and year are given). " +
+            "Match each line to a product from the list by its id only when you are confident it is the same item, including strength and pack size; otherwise set product_id to null. " +
+            "Never invent lines or numbers that aren't on the receipt. Use null for anything you can't read.";
+
+        private static string CatalogText(List<Product> catalog)
+        {
+            var sb = new StringBuilder("Products in this pharmacy (id | name | code | barcode):\n");
+            foreach (var p in catalog)
+                sb.Append(p.Id).Append(" | ").Append(p.Name).Append(" | ").Append(p.ProductCode).Append(" | ").Append(p.Barcode).Append('\n');
+            return sb.ToString();
+        }
+
+        private static readonly Dictionary<string, JsonElement> Schema = new()
+        {
+            ["type"] = JsonSerializer.SerializeToElement("object"),
+            ["properties"] = JsonSerializer.SerializeToElement(new
+            {
+                lines = new
+                {
+                    type = "array",
+                    items = new
+                    {
+                        type = "object",
+                        properties = new
+                        {
+                            receipt_text = new { type = "string" },
+                            product_id = new { type = new[] { "integer", "null" } },
+                            quantity = new { type = new[] { "number", "null" } },
+                            unit_cost = new { type = new[] { "number", "null" } },
+                            batch_number = new { type = new[] { "string", "null" } },
+                            expiry_date = new { type = new[] { "string", "null" } },
+                        },
+                        required = new[] { "receipt_text", "product_id", "quantity", "unit_cost", "batch_number", "expiry_date" },
+                        additionalProperties = false,
+                    },
+                },
+            }),
+            ["required"] = JsonSerializer.SerializeToElement(new[] { "lines" }),
+            ["additionalProperties"] = JsonSerializer.SerializeToElement(false),
+        };
+
+        private static MediaType MediaTypeOf(byte[] image) =>
+            image.Length > 3 && image[0] == 0x89 && image[1] == 0x50 ? MediaType.ImagePng
+            : image.Length > 11 && image[8] == 0x57 && image[9] == 0x45 ? MediaType.ImageWebP
+            : MediaType.ImageJpeg;
+
+        private static string Shorten(string value) => value.Length <= 180 ? value : value[..180];
+    }
+
+    internal sealed class ClaudeReceipt
+    {
+        [JsonPropertyName("lines")] public List<ClaudeReceiptLine> Lines { get; set; } = new();
+    }
+
+    internal sealed class ClaudeReceiptLine
+    {
+        [JsonPropertyName("receipt_text")] public string? ReceiptText { get; set; }
+        [JsonPropertyName("product_id")] public int? ProductId { get; set; }
+        [JsonPropertyName("quantity")] public decimal? Quantity { get; set; }
+        [JsonPropertyName("unit_cost")] public decimal? UnitCost { get; set; }
+        [JsonPropertyName("batch_number")] public string? BatchNumber { get; set; }
+        [JsonPropertyName("expiry_date")] public string? ExpiryDate { get; set; }
+    }
+}

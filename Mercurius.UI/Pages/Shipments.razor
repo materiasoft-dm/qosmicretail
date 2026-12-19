@@ -74,7 +74,7 @@
                 <InputFile @key="_receiptInputKey" OnChange="ScanReceiptAsync" accept="image/jpeg,image/png,image/webp" capture="environment"
                            aria-label="Take or choose a delivery receipt photo" disabled="@(_busy || _scanBusy)" />
                 <MudText Typo="Typo.caption" Class="d-block mud-text-secondary mt-1">
-                    On a phone, use the camera or choose a receipt photo. The image is sent to Google Cloud Vision for text recognition and isn't stored by Mercurius. Review every suggested quantity before saving.
+                    On a phone, use the camera or choose a receipt photo. The photo is read by an AI service (Claude, or Google Cloud Vision) and isn't stored by Mercurius. Review every suggested quantity before saving.
                 </MudText>
             </div>
             @if (_scanBusy)
@@ -390,6 +390,14 @@
                     };
                     _lines.Add(line);
                 }
+                else if (suggestion.UnitCost > 0)
+                {
+                    line.UnitCost = suggestion.UnitCost;
+                }
+                if (!string.IsNullOrWhiteSpace(suggestion.BatchNumber) && string.IsNullOrWhiteSpace(line.BatchNumber))
+                    line.BatchNumber = suggestion.BatchNumber;
+                if (suggestion.ExpiryDate is DateTime expiry && line.Expiry is null)
+                    line.Expiry = expiry;
 
                 line.Quantity = group.Sum(s => s.Quantity ?? 0m);
                 applied++;

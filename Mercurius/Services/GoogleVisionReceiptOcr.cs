@@ -18,6 +18,8 @@ namespace Mercurius.Services
             _apiKey = configuration["GoogleCloudVision:ApiKey"];
         }
 
+        public bool IsConfigured => !string.IsNullOrWhiteSpace(_apiKey);
+
         public async Task<string> ReadTextAsync(byte[] image, CancellationToken cancellationToken)
         {
             if (string.IsNullOrWhiteSpace(_apiKey))

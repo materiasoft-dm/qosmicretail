@@ -430,12 +430,15 @@ changed a label — don't reintroduce either.
   (`StockReceiving.ReceivablePurchaseOrderStatuses`). The "mark received" buttons are gone from the
   screens; `POST api/purchase-orders/{id}/mark-received` remains only as a label override.
 - `ShipmentArrival.SyncId` is picked when the form opens, so a double-click or retry is one shipment.
-- Receipt scanning is `POST api/shipments/receipt-scan`: staff choose/capture a JPEG, PNG, or WebP photo
-  (7 MB max, to leave room for base64 encoding under Vision's request limit); the server sends it to Google Cloud Vision document text detection and matches OCR rows to
-  the current purchase-order products, or the active catalog without an order. It returns editable quantity
-  suggestions only; `POST api/shipments` remains the sole stock-changing path. The API key is server-side
-  configuration `GoogleCloudVision:ApiKey` (environment variable `GoogleCloudVision__ApiKey`); images are
-  processed in memory and are not stored by Mercurius.
+- Receipt scanning is `POST api/shipments/receipt-scan`: staff choose/capture a JPEG, PNG, or WebP photo (the browser
+  shrinks it to 2400 px JPEG first). **Claude first** (`Services/ClaudeReceiptReader.cs`, Anthropic C# SDK): when
+  `Anthropic:ApiKey` is set (env `Anthropic__ApiKey`; model `Anthropic:ReceiptModel`, default `claude-haiku-5-5`) and
+  the photo is ≤ 5 MB, the photo plus the product list (PO lines, else up to 4000 active products) go to Claude with a
+  JSON schema; it returns each line's matched product id, quantity, unit cost, batch and expiry. If Claude fails and
+  Google Cloud Vision is configured (`GoogleCloudVision:ApiKey`, 7 MB max), Vision OCR + `ReceiptLineMatcher` is used
+  instead. It returns editable suggestions only; `POST api/shipments` remains the sole stock-changing path. Images are
+  processed in memory and not stored by Mercurius. Online only. E2E: `ReceiptScanTests` with `FakeAnthropicServer`
+  (`Anthropic:BaseUrl`). Cost on Haiku 5.5 is about ₱0.30 a receipt, mostly the product list.
 - A batch with no expiry is stored with `MedicineBatch.NoExpiry` (9999-12-31) and shown as "No expiry".
 - Write-offs (outbound adjustments, including a CSV count lower than the system's) also come out of the
   batches, oldest first (`AdjustmentService`), so the batches keep adding up to the stock.
