@@ -26,7 +26,7 @@ namespace Mercurius.Controllers.Api
         public async Task<IActionResult> SaveModel([FromBody] SaveReceiptReaderModelRequest request, CancellationToken ct)
         {
             var model = (request.Model ?? "").Trim();
-            if (!ReceiptReaderModels.IsValid(model)) return BadRequest(new { error = "Choose a model, or type an NVIDIA model name like meta/llama-3.2-90b-vision-instruct." });
+            if (!ReceiptReaderModels.IsValid(model)) return BadRequest(new { error = "Choose a model, or type an NVIDIA model name like nvidia/nemotron-3.5-super-vl-120b-a12b." });
             await _settings.SaveModelAsync(model, ct);
             return NoContent();
         }

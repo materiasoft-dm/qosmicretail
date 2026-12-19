@@ -25,7 +25,7 @@ public class IntegrationSetting : ITenantScoped
     public DateTime? StockSyncedUtc { get; set; }
     /// <summary>
     /// The AI model this business uses, for providers that have one (row "ReceiptReader": e.g.
-    /// "claude:claude-haiku-5-5", "nvidia:meta/llama-3.2-90b-vision-instruct", "google-vision").
+    /// "claude:claude-haiku-5-5", "nvidia:nvidia/nemotron-3.5-super-vl-120b-a12b", "google-vision").
     /// </summary>
     [System.ComponentModel.DataAnnotations.StringLength(200)]
     public string? Model { get; set; }

@@ -47,7 +47,7 @@ else
 
         @if (_selected == Custom)
         {
-            <MudTextField @bind-Value="_customModel" Label="NVIDIA model name" Placeholder="e.g. meta/llama-3.2-11b-vision-instruct"
+            <MudTextField @bind-Value="_customModel" Label="NVIDIA model name" Placeholder="e.g. nvidia/nemotron-3.5-super-vl-120b-a12b"
                           HelperText="Any vision model from build.nvidia.com, written as it appears in its API example (publisher/model)."
                           Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="mt-2" Style="max-width:480px;"
                           data-testid="reader-custom-model" />

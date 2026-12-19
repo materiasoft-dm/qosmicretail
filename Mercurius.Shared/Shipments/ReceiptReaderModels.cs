@@ -11,17 +11,17 @@ namespace Mercurius.Shared.Shipments
         public const string NvidiaPrefix = "nvidia:";
         public const string GoogleVision = "google-vision";
         public const string DefaultClaude = ClaudePrefix + "claude-haiku-5-5";
-        public const string DefaultNvidia = NvidiaPrefix + "meta/llama-3.2-90b-vision-instruct";
+        public const string DefaultNvidia = NvidiaPrefix + "nvidia/nemotron-3.5-super-vl-120b-a12b";
 
         public static readonly IReadOnlyList<ReceiptReaderModelOption> Options = new List<ReceiptReaderModelOption>
         {
             new(DefaultClaude, "Claude Haiku 5.5", "Claude", "Cheapest Claude. About ₱0.30 a receipt."),
             new(ClaudePrefix + "claude-sonnet-5-5", "Claude Sonnet 5.5", "Claude", "More careful, about 20 times the cost of Haiku."),
-            new(DefaultNvidia, "Llama 3.2 90B Vision", "NVIDIA", "Meta's large vision model."),
-            new(NvidiaPrefix + "meta/llama-4-maverick-17b-128e-instruct", "Llama 4 Maverick", "NVIDIA", "Meta's newer multimodal model."),
-            new(NvidiaPrefix + "nvidia/nemotron-nano-12b-v2-vl", "Nemotron Nano 12B VL", "NVIDIA", "NVIDIA's small document reader. Fast."),
-            new(NvidiaPrefix + "mistralai/mistral-large-3-675b-instruct-2512", "Mistral Large 3", "NVIDIA", "Mistral's large multimodal model."),
-            new(NvidiaPrefix + "moonshotai/kimi-k2.5", "Kimi K2.5", "NVIDIA", "Moonshot's multimodal model."),
+            // Checked against NVIDIA's model list (integrate.api.nvidia.com/v1/models) on 2026-12-19.
+            new(DefaultNvidia, "Nemotron 3.5 Super VL", "NVIDIA", "NVIDIA's large vision-language model. Best NVIDIA pick for documents."),
+            new(NvidiaPrefix + "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", "Nemotron 3 Nano Omni", "NVIDIA", "Smaller and faster; thinks before answering."),
+            new(NvidiaPrefix + "google/gemma-3-12b-it", "Gemma 3 12B", "NVIDIA", "Google's small open multimodal model."),
+            new(NvidiaPrefix + "moonshotai/kimi-k3.1-pro", "Kimi K3.1 Pro", "NVIDIA", "Moonshot's large model."),
             new(GoogleVision, "Google Cloud Vision", "Google", "Reads the text only; lines are matched by name. No batch or expiry."),
         };
 

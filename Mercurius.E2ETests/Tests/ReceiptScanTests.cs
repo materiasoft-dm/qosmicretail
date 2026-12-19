@@ -102,28 +102,28 @@ public class ReceiptScanTests : BlazorTestBase
         await GotoAppAsync("shipments");
         await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Receive Shipment" }).ClickAsync();
         await Page.Locator(".receipt-reader-select").First.ClickAsync();
-        await Page.Locator(".mud-popover-open .mud-list-item").Filter(new LocatorFilterOptions { HasTextString = "Llama 3.2 90B Vision" })
+        await Page.Locator(".mud-popover-open .mud-list-item").Filter(new LocatorFilterOptions { HasTextString = "Nemotron 3.5 Super VL" })
             .First.ClickAsync();
         await Page.GetByLabel("Take or choose a delivery receipt photo").SetInputFilesAsync(new FilePayload
         {
             Name = "receipt.png", MimeType = "image/png", Buffer = TinyPng
         });
 
-        await Assertions.Expect(Page.GetByText("Read by Llama 3.2 90B Vision")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(Page.GetByText("Read by Nemotron 3.5 Super VL")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(Page.GetByLabel("Quantity received").Last).ToHaveValueAsync("6");
         Assert.Equal("/v1/chat/completions", fake.LastPath);
         Assert.Equal("nvapi-e2e-test-key-123456", fake.LastApiKey);
         Assert.Contains("image_url", fake.LastRequest);
         Assert.Matches("data:image/(png|jpeg);base64,", fake.LastRequest); // the browser may shrink it to JPEG first
-        Assert.Contains("meta/llama-3.2-90b-vision-instruct", fake.LastRequest);
+        Assert.Contains("nvidia/nemotron-3.5-super-vl-120b-a12b", fake.LastRequest);
 
         // Choosing a default model is saved for the business (then put back for the other tests).
         await GotoAppAsync("receipt-reader");
-        await Page.GetByText("Llama 4 Maverick").ClickAsync();
+        await Page.GetByText("Gemma 3 12B").ClickAsync();
         await Page.Locator("[data-testid='reader-save-model']").ClickAsync();
-        await Assertions.Expect(Page.GetByText("Receipts will be read by Llama 4 Maverick")).ToBeVisibleAsync();
+        await Assertions.Expect(Page.GetByText("Receipts will be read by Gemma 3 12B")).ToBeVisibleAsync();
         var saved = await Page.EvaluateAsync<string>("async () => (await (await fetch('/api/admin/receipt-reader')).json()).model");
-        Assert.Equal("nvidia:meta/llama-4-maverick-17b-128e-instruct", saved);
+        Assert.Equal("nvidia:google/gemma-3-12b-it", saved);
         await Page.EvaluateAsync(@"async () => { await fetch('/api/admin/receipt-reader/model', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ model: 'claude:claude-haiku-5-5' }) });
             await fetch('/api/admin/receipt-reader/key/nvidia', { method: 'DELETE' }); }");
         await AssertNoBlazorErrorAsync();
