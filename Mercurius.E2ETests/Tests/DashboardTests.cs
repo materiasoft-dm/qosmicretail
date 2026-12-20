@@ -168,4 +168,56 @@ public class DashboardTests : BlazorTestBase
         await Assertions.Expect(overview.Locator(".day-next")).ToBeDisabledAsync();
         await AssertNoBlazorErrorAsync();
     }
+
+    [Fact]
+    public async Task Dashboard_LoyverseSyncWidget_HideThenAddBackFromPreview()
+    {
+        await LoginAsAdminAsync();
+        await GotoAppAsync("");
+
+        var widget = Page.Locator("[data-widget='LoyverseSyncWidget']");
+        await Assertions.Expect(widget.GetByTestId("loyverse-widget-open")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(widget.GetByTestId("loyverse-widget-status")).ToContainTextAsync(new System.Text.RegularExpressions.Regex("Not connected|Never synced|Last synced"), new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+
+        // Hide it, then bring it back through "Add widget", which previews each hidden widget.
+        await Page.Locator("#customizeDashboard").ClickAsync();
+        await widget.GetByRole(AriaRole.Button, new() { Name = "Hide" }).ClickAsync();
+        await Assertions.Expect(widget).ToHaveCountAsync(0);
+        await Page.Locator("#addWidget").ClickAsync();
+
+        var dialog = Page.Locator(".mud-dialog");
+        var option = dialog.Locator("[data-widget-option='LoyverseSyncWidget']");
+        await Assertions.Expect(option).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(option.Locator(".aw-preview")).ToContainTextAsync("Open Loyverse Sync", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+
+        var shots = Environment.GetEnvironmentVariable("E2E_SHOTS");
+        if (!string.IsNullOrEmpty(shots))
+        {
+            await Page.WaitForTimeoutAsync(1500);
+            await Page.ScreenshotAsync(new() { Path = Path.Combine(shots, "add-widget-desktop.png") });
+        }
+
+        await option.GetByRole(AriaRole.Button, new() { Name = "Add Loyverse sync" }).ClickAsync();
+        await Assertions.Expect(dialog).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(widget).ToBeVisibleAsync();
+        await Page.GetByRole(AriaRole.Button, new() { Name = "Save layout" }).ClickAsync();
+
+        await GotoAppAsync("");
+        await Assertions.Expect(widget.GetByTestId("loyverse-widget-open")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+
+        if (!string.IsNullOrEmpty(shots))
+        {
+            await Page.SetViewportSizeAsync(390, 844);
+            await widget.ScrollIntoViewIfNeededAsync();
+            await widget.ScreenshotAsync(new() { Path = Path.Combine(shots, "loyverse-widget-phone.png") });
+            await Page.Locator("#customizeDashboard").ClickAsync();
+            await Page.Locator("[data-widget='ExpiryAlertsWidget']").GetByRole(AriaRole.Button, new() { Name = "Hide" }).ClickAsync();
+            await Page.Locator("#addWidget").ClickAsync();
+            await Page.WaitForTimeoutAsync(1500);
+            await Page.ScreenshotAsync(new() { Path = Path.Combine(shots, "add-widget-phone.png") });
+            await Page.Locator(".mud-dialog").GetByRole(AriaRole.Button, new() { Name = "Close" }).Last.ClickAsync();
+            await Page.GetByRole(AriaRole.Button, new() { Name = "Cancel" }).ClickAsync();
+        }
+        await AssertNoBlazorErrorAsync();
+    }
 }

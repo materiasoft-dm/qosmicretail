@@ -1,0 +1,110 @@
+@* Dashboard shortcut to Settings → Loyverse Sync: when it last ran (or that it is running now) and a button to open it.
+   Online only, like the page itself: offline it just says so and keeps the button. *@
+@using Mercurius.Shared.Loyverse
+@implements IDisposable
+@inject LoyverseApiClient Api
+
+<div class="lvw" data-testid="loyverse-widget">
+    <div class="lvw-flow @(Running ? "lvw-running" : null)" aria-hidden="true">
+        <span class="lvw-node lvw-source"><MudIcon Icon="@Icons.Material.Filled.Cloud" Size="Size.Small" /></span>
+        <span class="lvw-pipe"><span class="lvw-dot"></span><span class="lvw-dot"></span><span class="lvw-dot"></span></span>
+        <span class="lvw-node lvw-target"><MudIcon Icon="@Icons.Material.Filled.Dns" Size="Size.Small" /></span>
+    </div>
+    <div class="lvw-status" data-testid="loyverse-widget-status">
+        @if (_offline)
+        {
+            <span class="mud-text-secondary">The last sync time needs a connection.</span>
+        }
+        else if (_settings is null)
+        {
+            <MudSkeleton Width="70%" />
+        }
+        else if (Running)
+        {
+            <strong>Syncing now</strong>
+            @if (!string.IsNullOrWhiteSpace(_status?.Stage))
+            {
+                <span class="mud-text-secondary"> · @_status!.Stage</span>
+            }
+        }
+        else if (!_settings.HasToken)
+        {
+            <span class="mud-text-secondary">Not connected to Loyverse yet.</span>
+        }
+        else if (_settings.LastSyncUtc is DateTime last)
+        {
+            <span>Last synced <strong>@Ago(DateTime.SpecifyKind(last, DateTimeKind.Utc))</strong></span>
+            <div class="lvw-when">@LocalTime.FromUtc(DateTime.SpecifyKind(last, DateTimeKind.Utc)).ToString("ddd MMM d, h:mm tt")</div>
+        }
+        else
+        {
+            <span class="mud-text-secondary">Never synced.</span>
+        }
+    </div>
+    <MudButton Href="loyverse-sync" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Class="mt-3"
+               StartIcon="@Icons.Material.Filled.Sync" data-testid="loyverse-widget-open">
+        @(Running ? "Watch the sync" : "Open Loyverse Sync")
+    </MudButton>
+</div>
+
+@code {
+    private LoyverseSettingsDto? _settings;
+    private LoyverseSyncStatusDto? _status;
+    private bool _offline;
+    private CancellationTokenSource? _cts;
+
+    private bool Running => _status?.Status == "Running";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive) return;
+        _cts = new CancellationTokenSource();
+        await LoadAsync();
+        _ = PollWhileRunningAsync(_cts.Token);
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _settings = await Api.GetSettingsAsync();
+            _status = await Api.GetStatusAsync();
+            _offline = false;
+        }
+        catch (HttpRequestException)
+        {
+            _offline = true;
+        }
+    }
+
+    // While a sync runs, refresh every few seconds so the widget flips to "Last synced just now" when it ends.
+    private async Task PollWhileRunningAsync(CancellationToken token)
+    {
+        try
+        {
+            while (Running && !token.IsCancellationRequested)
+            {
+                await Task.Delay(4000, token);
+                await LoadAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    private static string Ago(DateTime utc)
+    {
+        var span = DateTime.UtcNow - utc;
+        if (span.TotalMinutes < 1) return "just now";
+        if (span.TotalMinutes < 60) return $"{(int)span.TotalMinutes} min ago";
+        if (span.TotalHours < 24) return $"{(int)span.TotalHours} {((int)span.TotalHours == 1 ? "hour" : "hours")} ago";
+        var days = (int)span.TotalDays;
+        return days == 1 ? "yesterday" : $"{days} days ago";
+    }
+
+    public void Dispose()
+    {
+        _cts?.Cancel();
+        _cts?.Dispose();
+    }
+}

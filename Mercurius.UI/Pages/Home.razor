@@ -1,6 +1,7 @@
 @page "/"
 @attribute [Authorize]
 @using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Rendering
 @inject DashboardApiClient Api
 @inject CurrentUserState CurrentUser
 @inject ISnackbar Snackbar
@@ -44,16 +45,10 @@
 {
     <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">
         Move widgets with the arrows, switch between half and full width, or hide the ones you don't need.
-        @if (HiddenWidgets.Any())
-        {
-            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
-                <span>Hidden:</span>
-                @foreach (var hidden in HiddenWidgets)
-                {
-                    <MudChip T="string" Size="Size.Small" Icon="@Icons.Material.Filled.Add" OnClick="@(() => Show(hidden))">@TitleOf(hidden.WidgetId)</MudChip>
-                }
-            </div>
-        }
+        <div class="mt-2">
+            <BusyButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add"
+                        OnClick="AddWidgetAsync" id="addWidget">Add widget@(HiddenWidgets.Any() ? $" ({HiddenWidgets.Count()})" : "")</BusyButton>
+        </div>
     </MudAlert>
 }
 
@@ -112,7 +107,65 @@ else
                         }
                     </Actions>
                     <ChildContent>
-                        @switch (widget.WidgetId)
+                        @WidgetPreview(widget.WidgetId)
+                    </ChildContent>
+                </WidgetCard>
+            </MudItem>
+        }
+    </MudGrid>
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private record WidgetInfo(string Id, string Title, string Subtitle, string Icon, string Tone, bool FullWidth);
+    private record Shortcut(string Text, string Href, string Icon, Func<ClaimsPrincipal, bool> Visible);
+
+    // Default order and size, for widgets the user hasn't placed themselves.
+    private static readonly List<WidgetInfo> Widgets = new()
+    {
+        new(DashboardWidgets.MonthlyTarget, "Sales overview", "Revenue at this branch", "bi-graph-up-arrow", "primary", true),
+        new(DashboardWidgets.DailySales, "Today's sales", "Against the daily target", "bi-bullseye", "success", false),
+        new(DashboardWidgets.PreviousMonthSales, "Last month", "Against the monthly target", "bi-calendar-check", "info", false),
+        new(DashboardWidgets.DailySalesTrend, "Daily sales trend", "Last 30 days at this branch", "bi-bar-chart", "success", true),
+        new(DashboardWidgets.Shortcuts, "Quick actions", "Jump straight to common tasks", "bi-lightning-charge", "primary", false),
+        new(DashboardWidgets.MonthlyNewCustomers, "New customers", "Signed up this month", "bi-person-plus", "info", false),
+        new(DashboardWidgets.ItemsSoldToday, "Items sold today", "Best sellers first", "bi-bag-check", "success", false),
+        new(DashboardWidgets.StockWarning, "Stock watch", "Products running lowest", "bi-box-seam", "warning", false),
+        new(DashboardWidgets.ExpiryAlerts, "Expiry alerts", "Batches expiring soon", "bi-hourglass-split", "danger", true),
+        new(DashboardWidgets.LoyverseSync, "Loyverse sync", "Copy the latest from Loyverse to the server", "bi-arrow-repeat", "info", false),
+    };
+
+    private static readonly List<Shortcut> Shortcuts = new()
+    {
+        new("New sale", "sell", "bi-cart-plus", u => u.Can(ModuleRegistry.Pages.NEWSALE_CREATE)),
+        new("Add product", "products/new", "bi-capsule", u => u.Can(ModuleRegistry.Pages.PRODUCTS_CREATE)),
+        new("Purchase order", "purchase-orders/new", "bi-clipboard-plus", u => u.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE)),
+        new("Receive shipment", "shipments", "bi-box-arrow-in-down", u => u.Can(ModuleRegistry.Pages.SHIPMENT_CREATE)),
+        new("Adjust stock", "adjustments", "bi-sliders", u => u.Can(ModuleRegistry.Pages.ADJUSTMENTS_CREATE)),
+        new("Customers", "customers", "bi-people", u => u.Can(ModuleRegistry.Pages.CUSTOMER_LIST)),
+        new("Invoices", "invoices", "bi-receipt", u => u.Can(ModuleRegistry.Pages.INVOICE_INDEX)),
+        new("Reports", "reports", "bi-bar-chart-line", u => u.CanAny(ModuleRegistry.Pages.REPORT_SALES, ModuleRegistry.Pages.REPORT_INVENTORY,
+            ModuleRegistry.Pages.REPORT_SHIPMENT, ModuleRegistry.Pages.REPORT_REFUND, ModuleRegistry.Pages.REPORT_ADJUSTMENTS, ModuleRegistry.Pages.REPORT_SUPPLIER_PRICES)),
+    };
+
+    private ClaimsPrincipal _user = new();
+    private DashboardDto? _d;
+    private List<DashboardWidgetLayoutDto> _layout = new();
+    private List<DashboardWidgetLayoutDto>? _beforeEditing;
+    private bool _editing;
+    private bool _saving;
+
+    private string? FirstName => CurrentUser.User.FullName?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+    private List<DashboardWidgetLayoutDto> ShownWidgets => _layout.Where(w => !w.Hidden).ToList();
+    private IEnumerable<DashboardWidgetLayoutDto> HiddenWidgets => _layout.Where(w => w.Hidden);
+
+    // One widget's body: used on the dashboard and as the live preview in "Add widget".
+    private void RenderWidgetBody(RenderTreeBuilder __builder, string widgetId)
+    {
+        if (_d is null) return;
+        <text>
+                        @switch (widgetId)
                         {
                             case DashboardWidgets.MonthlyTarget:
                                 <DaySalesSummary />
@@ -242,57 +295,15 @@ else
                                     }
                                 </div>
                                 break;
+
+                            case DashboardWidgets.LoyverseSync:
+                                <LoyverseSyncWidget />
+                                break;
                         }
-                    </ChildContent>
-                </WidgetCard>
-            </MudItem>
-        }
-    </MudGrid>
-}
+        </text>
+    }
 
-@code {
-    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
-
-    private record WidgetInfo(string Id, string Title, string Subtitle, string Icon, string Tone, bool FullWidth);
-    private record Shortcut(string Text, string Href, string Icon, Func<ClaimsPrincipal, bool> Visible);
-
-    // Default order and size, for widgets the user hasn't placed themselves.
-    private static readonly List<WidgetInfo> Widgets = new()
-    {
-        new(DashboardWidgets.MonthlyTarget, "Sales overview", "Revenue at this branch", "bi-graph-up-arrow", "primary", true),
-        new(DashboardWidgets.DailySales, "Today's sales", "Against the daily target", "bi-bullseye", "success", false),
-        new(DashboardWidgets.PreviousMonthSales, "Last month", "Against the monthly target", "bi-calendar-check", "info", false),
-        new(DashboardWidgets.DailySalesTrend, "Daily sales trend", "Last 30 days at this branch", "bi-bar-chart", "success", true),
-        new(DashboardWidgets.Shortcuts, "Quick actions", "Jump straight to common tasks", "bi-lightning-charge", "primary", false),
-        new(DashboardWidgets.MonthlyNewCustomers, "New customers", "Signed up this month", "bi-person-plus", "info", false),
-        new(DashboardWidgets.ItemsSoldToday, "Items sold today", "Best sellers first", "bi-bag-check", "success", false),
-        new(DashboardWidgets.StockWarning, "Stock watch", "Products running lowest", "bi-box-seam", "warning", false),
-        new(DashboardWidgets.ExpiryAlerts, "Expiry alerts", "Batches expiring soon", "bi-hourglass-split", "danger", true),
-    };
-
-    private static readonly List<Shortcut> Shortcuts = new()
-    {
-        new("New sale", "sell", "bi-cart-plus", u => u.Can(ModuleRegistry.Pages.NEWSALE_CREATE)),
-        new("Add product", "products/new", "bi-capsule", u => u.Can(ModuleRegistry.Pages.PRODUCTS_CREATE)),
-        new("Purchase order", "purchase-orders/new", "bi-clipboard-plus", u => u.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE)),
-        new("Receive shipment", "shipments", "bi-box-arrow-in-down", u => u.Can(ModuleRegistry.Pages.SHIPMENT_CREATE)),
-        new("Adjust stock", "adjustments", "bi-sliders", u => u.Can(ModuleRegistry.Pages.ADJUSTMENTS_CREATE)),
-        new("Customers", "customers", "bi-people", u => u.Can(ModuleRegistry.Pages.CUSTOMER_LIST)),
-        new("Invoices", "invoices", "bi-receipt", u => u.Can(ModuleRegistry.Pages.INVOICE_INDEX)),
-        new("Reports", "reports", "bi-bar-chart-line", u => u.CanAny(ModuleRegistry.Pages.REPORT_SALES, ModuleRegistry.Pages.REPORT_INVENTORY,
-            ModuleRegistry.Pages.REPORT_SHIPMENT, ModuleRegistry.Pages.REPORT_REFUND, ModuleRegistry.Pages.REPORT_ADJUSTMENTS, ModuleRegistry.Pages.REPORT_SUPPLIER_PRICES)),
-    };
-
-    private ClaimsPrincipal _user = new();
-    private DashboardDto? _d;
-    private List<DashboardWidgetLayoutDto> _layout = new();
-    private List<DashboardWidgetLayoutDto>? _beforeEditing;
-    private bool _editing;
-    private bool _saving;
-
-    private string? FirstName => CurrentUser.User.FullName?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-    private List<DashboardWidgetLayoutDto> ShownWidgets => _layout.Where(w => !w.Hidden).ToList();
-    private IEnumerable<DashboardWidgetLayoutDto> HiddenWidgets => _layout.Where(w => w.Hidden);
+    private RenderFragment WidgetPreview(string widgetId) => builder => RenderWidgetBody(builder, widgetId);
 
     private static WidgetInfo? Info(string id) => Widgets.FirstOrDefault(w => w.Id == id);
     private static string TitleOf(string id) => Info(id)?.Title ?? id;
@@ -362,7 +373,28 @@ else
         (_layout[a], _layout[b]) = (_layout[b], _layout[a]);
     }
 
-    private void Show(DashboardWidgetLayoutDto widget) => widget.Hidden = false;
+    // Lists the hidden widgets with a live preview of each; the chosen one goes to the end of the dashboard.
+    private async Task AddWidgetAsync()
+    {
+        var options = HiddenWidgets
+            .Select(w => new AddWidgetDialog.WidgetOption(w.WidgetId, TitleOf(w.WidgetId), SubtitleOf(w.WidgetId) ?? "", IconOf(w.WidgetId), ToneOf(w.WidgetId)))
+            .ToList();
+        var parameters = new DialogParameters<AddWidgetDialog>
+        {
+            { d => d.Options, options },
+            { d => d.Preview, WidgetPreview }
+        };
+        var dialog = await DialogService.ShowAsync<AddWidgetDialog>("Add a widget", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, CloseButton = true });
+        if (await dialog.Result is not { Canceled: false, Data: string id }) return;
+
+        var widget = _layout.FirstOrDefault(w => w.WidgetId == id);
+        if (widget == null) return;
+        widget.Hidden = false;
+        _layout.Remove(widget);
+        _layout.Add(widget);
+        Snackbar.Add($"{TitleOf(id)} added at the bottom. Save layout to keep it.", Severity.Success);
+    }
 
     private static bool IsTargetWidget(string id) => id is DashboardWidgets.DailySales or DashboardWidgets.PreviousMonthSales or DashboardWidgets.DailySalesTrend;
 

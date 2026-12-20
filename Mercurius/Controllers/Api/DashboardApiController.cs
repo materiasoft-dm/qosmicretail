@@ -37,7 +37,9 @@ namespace Mercurius.Controllers.Api
             (DashboardWidgets.MonthlyNewCustomers, ModuleRegistry.Pages.CLIENT_DASHBOARD_MonthlyNewCustomers),
             (DashboardWidgets.ItemsSoldToday, ModuleRegistry.Pages.CLIENT_DASHBOARD_ItemsSoldTodayWidget),
             (DashboardWidgets.StockWarning, ModuleRegistry.Pages.CLIENT_DASHBOARD_StockWarningWidget),
-            (DashboardWidgets.ExpiryAlerts, null)
+            (DashboardWidgets.ExpiryAlerts, null),
+            // No data of its own here: the widget reads api/admin/loyverse, which needs the same permission.
+            (DashboardWidgets.LoyverseSync, ModuleRegistry.Pages.CONFIG_LOYVERSE_SYNC)
         };
 
         private readonly IUnitOfWork _unitOfWork;

@@ -1,0 +1,36 @@
+@* Dashboard → Customize → Add widget: every widget not on the dashboard, each shown as it will look (live data). Returns the chosen widget id. *@
+<MudDialog>
+    <DialogContent>
+        @if (Options.Count == 0)
+        {
+            <MudText Class="mud-text-secondary">Every widget your role can use is already on your dashboard.</MudText>
+        }
+        <div class="aw-list" data-testid="add-widget-list">
+            @foreach (var option in Options)
+            {
+                <div class="aw-option" data-widget-option="@option.Id">
+                    <WidgetCard WidgetId="@option.Id" Title="@option.Title" Subtitle="@option.Subtitle" Icon="@option.Icon" Tone="@option.Tone">
+                        <Actions>
+                            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add"
+                                       OnClick="@(() => Dialog.Close(DialogResult.Ok(option.Id)))" aria-label="@($"Add {option.Title}")">Add</MudButton>
+                        </Actions>
+                        <ChildContent>
+                            <div class="aw-preview" aria-hidden="true" inert>@Preview(option.Id)</div>
+                        </ChildContent>
+                    </WidgetCard>
+                </div>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => Dialog.Cancel())">Close</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    public record WidgetOption(string Id, string Title, string Subtitle, string Icon, string Tone);
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public List<WidgetOption> Options { get; set; } = new();
+    [Parameter] public Func<string, RenderFragment> Preview { get; set; } = _ => _ => { };
+}

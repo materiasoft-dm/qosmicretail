@@ -1,0 +1,24 @@
+.aw-list {
+    display: grid;
+    gap: 14px;
+    padding-bottom: 4px;
+}
+
+/* A preview, not the real thing: nothing in it can be clicked, and tall widgets are cut off with a fade. */
+.aw-preview {
+    position: relative;
+    max-height: 230px;
+    overflow: hidden;
+    pointer-events: none;
+    user-select: none;
+}
+
+.aw-preview::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 48px;
+    background: linear-gradient(to bottom, transparent, var(--mud-palette-surface));
+}
