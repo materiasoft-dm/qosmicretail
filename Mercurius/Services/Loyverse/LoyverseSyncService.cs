@@ -391,7 +391,7 @@ namespace Mercurius.Services.Loyverse
         private Task<List<T>> FetchAsync<T>(int t, string token, string path, string noun, bool showDeleted, CancellationToken ct,
             Action<string>? onPlanLimit = null) =>
             _client.GetAllAsync<T>(token, path, showDeleted, ct, onPlanLimit,
-                onPage: (page, sofar) => _tracker.Detail(t, page == 1 ? $"Downloading {noun}…" : $"Downloading {noun}: page {page} · {sofar:N0} so far"),
+                onPage: (page, sofar) => _tracker.Detail(t, page == 1 ? $"Fetching {noun} from Loyverse…" : $"Fetching {noun}: page {page} · {sofar:N0} so far"),
                 onWait: message => { _tracker.Log(t, message, "wait"); _tracker.Detail(t, message); });
 
         private async Task SaveResultAsync(int tenantId, string summary, DateTime? stockReadUtc, CancellationToken ct)

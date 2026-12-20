@@ -130,7 +130,8 @@ public class LoyverseSyncTests : BlazorTestBase
             await Page.GetByTestId("loyverse-sync").ClickAsync();
             var now = Page.GetByTestId("loyverse-now");
             await Assertions.Expect(now).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
-            await Assertions.Expect(now).ToContainTextAsync("Downloading", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+            await Assertions.Expect(now).ToContainTextAsync("Fetching", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+            await Assertions.Expect(Page.GetByTestId("loyverse-transfer")).ToBeVisibleAsync();
             await Assertions.Expect(Page.GetByTestId("loyverse-elapsed")).ToContainTextAsync("Running for");
             await Assertions.Expect(Page.GetByTestId("loyverse-log")).ToContainTextAsync("Connected to E2E Pharmacy");
         }

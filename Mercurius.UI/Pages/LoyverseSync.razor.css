@@ -79,3 +79,134 @@
 .lv-warn .lv-msg, .lv-warn .lv-icon { color: #b45309; font-weight: 600; }
 .lv-error .lv-msg, .lv-error .lv-icon { color: #b91c1c; font-weight: 600; }
 .lv-done .lv-msg, .lv-done .lv-icon { color: var(--mc-primary-text); font-weight: 650; }
+
+/* Transfer picture while syncing: Loyverse (cloud) -> moving packets -> Mercurius server.
+   Reading phase: packets travel along the pipe. Saving phase: they stop and the server pulses. */
+.lv-transfer {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 560px;
+    padding: 14px 12px 10px;
+    margin: 0 auto 6px;
+}
+
+.lv-node {
+    flex: none;
+    width: 92px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+}
+
+.lv-node-icon {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    color: #fff;
+}
+
+.lv-node-icon ::deep .mud-icon-root { font-size: 30px; }
+
+.lv-node-source { background: #64748b; }
+.lv-node-target { background: var(--mc-primary); }
+
+.lv-node-label {
+    font-size: .78rem;
+    font-weight: 600;
+    line-height: 1.2;
+    color: var(--mc-text);
+}
+
+.lv-pipe {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 52px;
+    align-self: flex-start;
+}
+
+.lv-pipe-line {
+    position: absolute;
+    left: 0;
+    right: 10px;
+    top: 25px;
+    border-top: 2px dashed var(--mc-border);
+}
+
+.lv-pipe-arrow {
+    position: absolute;
+    right: 0;
+    top: 20px;
+    width: 0;
+    height: 0;
+    border-top: 6px solid transparent;
+    border-bottom: 6px solid transparent;
+    border-left: 10px solid var(--mc-primary);
+}
+
+.lv-pipe-label {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: 34px;
+    text-align: center;
+    font-size: .72rem;
+    color: var(--mc-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.lv-packet {
+    position: absolute;
+    top: 20px;
+    left: 0;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    background: var(--mc-primary);
+    opacity: 0;
+    animation: lv-flow 2.4s linear infinite;
+}
+
+.lv-packet:nth-of-type(2) { animation-delay: .6s; }
+.lv-packet:nth-of-type(3) { animation-delay: 1.2s; }
+.lv-packet:nth-of-type(4) { animation-delay: 1.8s; }
+
+@keyframes lv-flow {
+    0%   { left: 0; opacity: 0; transform: scale(.6); }
+    12%  { opacity: 1; transform: scale(1); }
+    85%  { opacity: 1; transform: scale(1); }
+    100% { left: calc(100% - 12px); opacity: 0; transform: scale(.6); }
+}
+
+/* Saving: the data has arrived; the server is writing it to its database. */
+.lv-saving .lv-packet { animation: none; opacity: 0; }
+.lv-saving .lv-pipe-line { border-top-style: solid; border-top-color: var(--mc-primary); }
+.lv-saving .lv-node-target { animation: lv-pulse 1.4s ease-in-out infinite; }
+
+@keyframes lv-pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(16, 185, 129, .45); }
+    50%      { box-shadow: 0 0 0 9px rgba(16, 185, 129, 0); }
+}
+
+.lv-transfer-note {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin-bottom: 12px;
+    font-size: .8rem;
+    color: var(--mc-text-secondary);
+}
+
+.lv-transfer-note ::deep .mud-icon-root { flex: none; margin-top: 1px; color: var(--mc-text-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+    .lv-packet { animation: none; opacity: 1; left: calc(50% - 6px); }
+    .lv-saving .lv-node-target { animation: none; }
+}

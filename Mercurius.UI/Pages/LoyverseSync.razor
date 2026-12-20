@@ -99,6 +99,28 @@ else
             </div>
             @if (status.Status == "Running")
             {
+                @* Where the data goes: Loyverse's servers straight to ours. Nothing lands on this device. *@
+                <div class="lv-transfer @(IsSavingStage(status.Stage) ? "lv-saving" : "lv-fetching")" data-testid="loyverse-transfer"
+                     role="img" aria-label="Data is copied from Loyverse to the Mercurius server, not to this device">
+                    <div class="lv-node">
+                        <div class="lv-node-icon lv-node-source"><MudIcon Icon="@Icons.Material.Filled.Cloud" /></div>
+                        <div class="lv-node-label">Loyverse</div>
+                    </div>
+                    <div class="lv-pipe" aria-hidden="true">
+                        <div class="lv-pipe-line"></div>
+                        <span class="lv-packet"></span><span class="lv-packet"></span><span class="lv-packet"></span><span class="lv-packet"></span>
+                        <div class="lv-pipe-arrow"></div>
+                        <div class="lv-pipe-label">@(IsSavingStage(status.Stage) ? "Saving on the server" : "Copying")</div>
+                    </div>
+                    <div class="lv-node">
+                        <div class="lv-node-icon lv-node-target"><MudIcon Icon="@Icons.Material.Filled.Dns" /></div>
+                        <div class="lv-node-label">Mercurius server</div>
+                    </div>
+                </div>
+                <div class="lv-transfer-note">
+                    <MudIcon Icon="@Icons.Material.Outlined.Devices" Size="Size.Small" />
+                    <span>The server copies the data straight from Loyverse into the Mercurius database. Nothing is downloaded to this device; this page only shows the progress, so you can close it and the sync carries on.</span>
+                </div>
                 <div class="lv-now" data-testid="loyverse-now">
                     <MudProgressCircular Color="Color.Primary" Size="Size.Small" Indeterminate="true" Class="lv-now-spinner" />
                     <div class="lv-now-text">
@@ -117,7 +139,7 @@ else
                 </div>
                 <MudProgressLinear Color="Color.Primary" Indeterminate="@(status.Total == 0)" Value="@Percent" Class="mb-1" />
                 <div class="lv-muted mb-3" style="font-size:.78rem;">
-                    @(status.Total > 0 ? $"{status.Processed:N0} of {status.Total:N0} ({Percent:0}%)" : "Downloading from Loyverse; the total isn't known until the last page")
+                    @(status.Total > 0 ? $"{status.Processed:N0} of {status.Total:N0} ({Percent:0}%)" : "The server is reading from Loyverse; the total isn't known until the last page")
                 </div>
             }
             @if (status.Status == "Failed")
@@ -205,6 +227,10 @@ else
         "done" => "✓",
         _ => "·"
     };
+
+    /// <summary>After the reads from Loyverse, the rest of the sync is the server writing to its own database.</summary>
+    private static bool IsSavingStage(string? stage) =>
+        stage != null && (stage.StartsWith("Saving") || stage.StartsWith("Applying") || stage.StartsWith("Matching") || stage.StartsWith("Finishing"));
 
     private static string StatusTitle(LoyverseSyncStatusDto s) => s.Status switch
     {
