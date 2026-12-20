@@ -35,7 +35,7 @@
 }
 
 <MudPaper Class="pa-2" Elevation="2">
-    <MudTable RowsPerPage="25" Items="@(_result?.Items ?? new())" Loading="@(_result is null)" Hover="true" Dense="true">
+    <MudTable Items="@(_more.Take(_result?.Items))" Loading="@(_result is null)" Hover="true" Dense="true">
         <HeaderContent>
             <MudTh>Name</MudTh>
             <MudTh>Description</MudTh>
@@ -57,13 +57,13 @@
         <NoRecordsContent>
             <MudText>No product categories yet.</MudText>
         </NoRecordsContent>
-        <PagerContent>
-            <MudTablePager PageSizeOptions="@(new[] { 25, 50, 100 })" />
-        </PagerContent>
     </MudTable>
+    <InfiniteScroll Shown="_more.ShownOf(_result?.Items)" Total="@(_result?.Items?.Count ?? 0)" OnLoadMore="_more.LoadMoreAsync" />
 </MudPaper>
 
 @code {
+    // No pager: rows are revealed as the list is scrolled (InfiniteScroll under the table).
+    private readonly ClientInfinite _more = new();
     private ListResultDto<ProductCategoryDto>? _result;
     private bool _showCreate;
     private string _name = string.Empty, _description = string.Empty;

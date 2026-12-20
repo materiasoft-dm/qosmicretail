@@ -1,0 +1,90 @@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@* Goes under a list. Loads the next rows (OnLoadMore) as the person scrolls near the end, and says how many
+   are showing. The "Show more" button is there too, for keyboards and for browsers without
+   IntersectionObserver. Used with InfiniteServerData (server-paged MudTables) or ClientInfinite (lists the
+   page already has in full). *@
+<div class="infinite-scroll" @ref="_marker" data-testid="infinite-scroll">
+    @if (Total > 0)
+    {
+        <span class="infinite-scroll-count" data-testid="infinite-count">Showing @Shown.ToString("N0") of @Total.ToString("N0")</span>
+    }
+    @if (HasMore)
+    {
+        <BusyButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Busy="Loading" OnClick="LoadMoreAsync" data-testid="infinite-more">
+            Show more
+        </BusyButton>
+    }
+</div>
+
+@code {
+    [Parameter] public int Shown { get; set; }
+    [Parameter] public int Total { get; set; }
+    [Parameter] public bool Loading { get; set; }
+    // An EventCallback so the page re-renders afterwards (the count and "Show more" come from the page).
+    [Parameter] public EventCallback OnLoadMore { get; set; }
+
+    private bool HasMore => Shown < Total;
+    private ElementReference _marker;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _observer;
+    private DotNetObjectReference<InfiniteScroll>? _self;
+    private bool _busy;
+    private bool _disposed;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_disposed) return;
+        try
+        {
+            if (firstRender)
+            {
+                _self = DotNetObjectReference.Create(this);
+                _module = await JS.InvokeAsync<IJSObjectReference>("import", "./_content/Mercurius.UI/js/infiniteScroll.js");
+                _observer = await _module.InvokeAsync<IJSObjectReference?>("observe", _marker, _self);
+            }
+            else if (_observer != null && HasMore && !_busy && !Loading)
+            {
+                await _observer.InvokeVoidAsync("recheck");
+            }
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { } // no observer: the button still works
+        catch (InvalidOperationException) { } // prerendering
+    }
+
+    [JSInvokable]
+    public Task NearEnd() => LoadMoreAsync();
+
+    private async Task LoadMoreAsync()
+    {
+        if (_busy || Loading || !HasMore || !OnLoadMore.HasDelegate) return;
+        _busy = true;
+        try
+        {
+            await OnLoadMore.InvokeAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+        if (!_disposed) StateHasChanged();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _disposed = true;
+        try
+        {
+            if (_observer != null)
+            {
+                await _observer.InvokeVoidAsync("dispose");
+                await _observer.DisposeAsync();
+            }
+            if (_module != null) await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException) { }
+        catch (JSException) { }
+        _self?.Dispose();
+    }
+}

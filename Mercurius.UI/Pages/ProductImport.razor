@@ -116,7 +116,7 @@
                 }
                 else
                 {
-                    <MudTable T="ProductImportReportLineDto" Items="_report.Lines" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm" RowsPerPage="25">
+                    <MudTable T="ProductImportReportLineDto" Items="@(_more.Take(_report.Lines))" Dense="true" Hover="true" Elevation="0" Breakpoint="Breakpoint.Sm">
                         <HeaderContent>
                             <MudTh>Item</MudTh>
                             <MudTh>Result</MudTh>
@@ -136,10 +136,8 @@
                             <MudTd DataLabel="Change" Style="text-align:right">@ChangeText(context.Change)</MudTd>
                             <MudTd DataLabel="Note">@context.Note</MudTd>
                         </RowTemplate>
-                        <PagerContent>
-                            <MudTablePager />
-                        </PagerContent>
                     </MudTable>
+                    <InfiniteScroll Shown="_more.ShownOf(_report.Lines)" Total="@(_report.Lines?.Count ?? 0)" OnLoadMore="_more.LoadMoreAsync" />
                 }
             </div>
         }
@@ -155,6 +153,8 @@
 }
 
 @code {
+    // No pager: rows are revealed as the list is scrolled (InfiniteScroll under the table).
+    private readonly ClientInfinite _more = new();
     // Same key the classic Import page used, so an import started there is picked up here too.
     private const string JobStorageKey = "mercurius_import_job_id";
 

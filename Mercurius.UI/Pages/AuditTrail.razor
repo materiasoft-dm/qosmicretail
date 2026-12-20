@@ -68,7 +68,7 @@
 </MudPaper>
 
 <MudPaper Class="pa-2" Elevation="2">
-    <MudTable T="AuditLogListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
+    <MudTable T="AuditLogListItemDto" @ref="_table" ServerData="@((s, t) => _rows.LoadAsync(s, t, LoadPageAsync))" Hover="true" Dense="true"
               OnRowClick="@((TableRowClickEventArgs<AuditLogListItemDto> e) => OpenDetailsAsync(e.Item!))" RowStyle="cursor:pointer;">
         <HeaderContent>
             <MudTh><MudTableSortLabel T="AuditLogListItemDto" SortLabel="when" InitialDirection="SortDirection.Descending">When</MudTableSortLabel></MudTh>
@@ -95,14 +95,14 @@
         <NoRecordsContent>
             <MudText>No audit entries match.</MudText>
         </NoRecordsContent>
-        <PagerContent>
-            <MudTablePager PageSizeOptions="@(new[] { 25, 50, 100, 200 })" />
-        </PagerContent>
     </MudTable>
+    <InfiniteScroll Shown="_rows.Count" Total="_rows.Total" Loading="_rows.Loading" OnLoadMore="() => _rows.LoadMoreAsync(_table)" />
 </MudPaper>
 
 @code {
     private MudTable<AuditLogListItemDto>? _table;
+    // No pager: rows load as the list is scrolled (InfiniteScroll under the table).
+    private readonly InfiniteServerData<AuditLogListItemDto> _rows = new();
     private AuditTrailFiltersDto _filters = new();
     private AuditTrailCriteria _criteria = new();
     private CancellationTokenSource? _debounce;

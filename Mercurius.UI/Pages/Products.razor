@@ -59,7 +59,7 @@
 
 <div class="prod-wrap">
 <MudPaper Class="pa-2 prod-paper" Elevation="2">
-    <MudTable T="ProductListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
+    <MudTable T="ProductListItemDto" @ref="_table" ServerData="@((s, t) => _rows.LoadAsync(s, t, LoadPageAsync))" Hover="true" Dense="true"
               Breakpoint="Breakpoint.Xs" Class="prod-table"
               OnRowClick="@((TableRowClickEventArgs<ProductListItemDto> e) => Nav.NavigateTo($"products/{e.Item?.Id}"))" RowStyle="cursor:pointer;">
         <HeaderContent>
@@ -147,10 +147,8 @@
         <LoadingContent>
             <MudText>Loading...</MudText>
         </LoadingContent>
-        <PagerContent>
-            <MudTablePager PageSizeOptions="@(new[] { 25, 50, 100, 200 })" />
-        </PagerContent>
     </MudTable>
+    <InfiniteScroll Shown="_rows.Count" Total="_rows.Total" Loading="_rows.Loading" OnLoadMore="() => _rows.LoadMoreAsync(_table)" />
 </MudPaper>
 </div>
 
@@ -161,13 +159,13 @@
 
     private System.Security.Claims.ClaimsPrincipal _user = new();
     private MudTable<ProductListItemDto>? _table;
+    // No pager: rows load as the list is scrolled (InfiniteScroll under the table).
+    private readonly InfiniteServerData<ProductListItemDto> _rows = new();
     private string _search = string.Empty;
     private int? _categoryId;
     private CancellationTokenSource? _debounce;
     private List<Mercurius.Shared.Configuration.ProductCategoryDto> _categories = new();
     private bool _usingOfflineCatalog;
-    // The search the table last loaded, so a new search starts again from page 1.
-    private string? _lastFilterKey;
 
     protected override async Task OnInitializedAsync()
     {
@@ -218,16 +216,14 @@
 
     private async Task<TableData<ProductListItemDto>> LoadPageAsync(TableState state, CancellationToken token)
     {
-        var filterKey = $"{_search.Trim()}|{_categoryId}";
-        var page = filterKey == _lastFilterKey ? state.Page : 0;
-        _lastFilterKey = filterKey;
+        // A new search starts again from the first page (InfiniteServerData), so state.Page is the page wanted.
+        var page = state.Page;
         try
         {
             if (!Sync.Status.BrowserOnline) throw new HttpRequestException("offline");
             var (sortBy, desc) = EffectiveSort(state);
             var result = await Api.GetAsync(_search, page + 1, state.PageSize, _categoryId, sortBy, desc, token);
             _usingOfflineCatalog = false;
-            if (page != state.Page) _ = InvokeAsync(() => _table?.NavigateTo(page));
             return new TableData<ProductListItemDto> { Items = result.Items, TotalItems = result.Total };
         }
         catch (HttpRequestException)

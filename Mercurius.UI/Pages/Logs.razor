@@ -36,7 +36,7 @@
 else
 {
     <MudPaper Class="pa-2" Elevation="2">
-        <MudTable RowsPerPage="25" Items="@(_files ?? new())" Loading="@(_files is null)" Hover="true" Dense="true" OnRowClick="@((TableRowClickEventArgs<LogFileDto> e) => OpenFile(e.Item?.FileName ?? string.Empty))" T="LogFileDto">
+        <MudTable Items="@(_more.Take(_files))" Loading="@(_files is null)" Hover="true" Dense="true" OnRowClick="@((TableRowClickEventArgs<LogFileDto> e) => OpenFile(e.Item?.FileName ?? string.Empty))" T="LogFileDto">
             <HeaderContent>
                 <MudTh>File</MudTh>
                 <MudTh>Last modified</MudTh>
@@ -57,14 +57,14 @@ else
             <NoRecordsContent>
                 <MudText>No log files found.</MudText>
             </NoRecordsContent>
-            <PagerContent>
-                <MudTablePager PageSizeOptions="@(new[] { 25, 50, 100 })" />
-            </PagerContent>
         </MudTable>
+        <InfiniteScroll Shown="_more.ShownOf(_files)" Total="@(_files?.Count ?? 0)" OnLoadMore="_more.LoadMoreAsync" />
     </MudPaper>
 }
 
 @code {
+    // No pager: rows are revealed as the list is scrolled (InfiniteScroll under the table).
+    private readonly ClientInfinite _more = new();
     private List<LogFileDto>? _files;
     private string? _selectedFile;
     private List<LogLineDto> _lines = new();

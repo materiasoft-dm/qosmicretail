@@ -206,14 +206,7 @@ else
             </MudPaper>
         }
     </div>
-    @if (_items.Count < _total)
-    {
-        <div class="sc-more-wrap">
-            <BusyButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="LoadMoreAsync" data-testid="count-more">
-                Show more (@(_total - _items.Count) left)
-            </BusyButton>
-        </div>
-    }
+    <InfiniteScroll Shown="_items.Count" Total="_total" OnLoadMore="LoadMoreAsync" />
 }
 </div>
 }

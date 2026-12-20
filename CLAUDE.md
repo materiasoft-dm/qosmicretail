@@ -683,6 +683,11 @@ pages; add a rule there if you rename a route.
   save, or a change waiting on the offline timeout, never looks like a dead button, and a double click can't
   send it twice). A page that already tracks `_busy`/`_saving` passes `Busy="_busy"`. Link buttons (`Href`)
   stay `MudButton`. Don't add new `MudButton`s with `OnClick`.
+- **Lists scroll, no pagers** (`Layout/InfiniteScroll.razor`, `Services/InfiniteScrolling.cs`): a server-paged MudTable
+  keeps its one-page `LoadPageAsync` and goes through `InfiniteServerData<T>`
+  (`ServerData="@((s, t) => _rows.LoadAsync(s, t, LoadPageAsync))"`, 50 rows a page, appended; any other reload starts
+  over); a list the page has in full uses `ClientInfinite` (`Items="@(_more.Take(list))"`). Put `<InfiniteScroll>` under
+  the table (IntersectionObserver, plus a "Show more" button). Don't add `MudTablePager`. Offline loaders are unchanged.
 - **Sell ticket lines** open `TicketItemDialog` when tapped (the -/+/remove buttons on the line don't): SKU,
   barcode, category, stock, the count (-/+ or typed), price per item and line total. Changes only land on Apply;
   Remove takes the line off. Client-only, so it works offline.

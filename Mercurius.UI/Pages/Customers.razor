@@ -21,7 +21,7 @@
               Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mb-4" Style="max-width:360px;" />
 
 <MudPaper Class="pa-2" Elevation="2">
-    <MudTable T="CustomerListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
+    <MudTable T="CustomerListItemDto" @ref="_table" ServerData="@((s, t) => _rows.LoadAsync(s, t, LoadPageAsync))" Hover="true" Dense="true"
               OnRowClick="@((TableRowClickEventArgs<CustomerListItemDto> e) => OpenAsync(e.Item?.Id))" RowStyle="@(_canEdit ? "cursor:pointer;" : null)">
         <HeaderContent>
             <MudTh>Name</MudTh>
@@ -42,10 +42,8 @@
         <NoRecordsContent>
             <MudText>No customers found.</MudText>
         </NoRecordsContent>
-        <PagerContent>
-            <MudTablePager PageSizeOptions="@(new[] { 25, 50, 100 })" />
-        </PagerContent>
     </MudTable>
+    <InfiniteScroll Shown="_rows.Count" Total="_rows.Total" Loading="_rows.Loading" OnLoadMore="() => _rows.LoadMoreAsync(_table)" />
 </MudPaper>
 
 @code {
@@ -54,6 +52,8 @@
     private System.Security.Claims.ClaimsPrincipal _user = new();
     private bool _canEdit;
     private MudTable<CustomerListItemDto>? _table;
+    // No pager: rows load as the list is scrolled (InfiniteScroll under the table).
+    private readonly InfiniteServerData<CustomerListItemDto> _rows = new();
     private string _search = string.Empty;
     private CancellationTokenSource? _debounce;
 

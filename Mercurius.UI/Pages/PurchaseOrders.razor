@@ -17,7 +17,7 @@
 </div>
 
 <MudPaper Class="pa-2" Elevation="2">
-    <MudTable RowsPerPage="25" T="PurchaseOrderListItemDto" Items="@(_result?.Items ?? new())" Loading="@(_result is null)" Hover="true" Dense="true"
+    <MudTable T="PurchaseOrderListItemDto" Items="@(_more.Take(_result?.Items))" Loading="@(_result is null)" Hover="true" Dense="true"
               OnRowClick="@((TableRowClickEventArgs<PurchaseOrderListItemDto> e) => Nav.NavigateTo($"purchase-orders/{e.Item?.Id}"))" RowStyle="cursor:pointer;">
         <HeaderContent>
             <MudTh>Order #</MudTh>
@@ -60,13 +60,13 @@
         <NoRecordsContent>
             <MudText>No purchase orders yet.</MudText>
         </NoRecordsContent>
-        <PagerContent>
-            <MudTablePager PageSizeOptions="@(new[] { 25, 50, 100 })" />
-        </PagerContent>
     </MudTable>
+    <InfiniteScroll Shown="_more.ShownOf(_result?.Items)" Total="@(_result?.Items?.Count ?? 0)" OnLoadMore="_more.LoadMoreAsync" />
 </MudPaper>
 
 @code {
+    // No pager: rows are revealed as the list is scrolled (InfiniteScroll under the table).
+    private readonly ClientInfinite _more = new();
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private System.Security.Claims.ClaimsPrincipal _user = new();

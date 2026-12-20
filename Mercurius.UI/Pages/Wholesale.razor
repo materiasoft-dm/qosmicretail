@@ -17,7 +17,7 @@
               Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mb-4" Style="max-width:320px;" />
 
 <MudPaper Class="pa-2" Elevation="2">
-    <MudTable T="WholesaleOrderListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
+    <MudTable T="WholesaleOrderListItemDto" @ref="_table" ServerData="@((s, t) => _rows.LoadAsync(s, t, LoadPageAsync))" Hover="true" Dense="true"
               OnRowClick="@((TableRowClickEventArgs<WholesaleOrderListItemDto> e) => GoToOrder(e.Item?.Id ?? 0))" RowStyle="cursor:pointer;">
         <HeaderContent>
             <MudTh><MudTableSortLabel T="WholesaleOrderListItemDto" SortLabel="number">Order #</MudTableSortLabel></MudTh>
@@ -56,10 +56,8 @@
         <NoRecordsContent>
             <MudText>No wholesale orders yet.</MudText>
         </NoRecordsContent>
-        <PagerContent>
-            <MudTablePager PageSizeOptions="@(new[] { 10, 25, 50, 100 })" />
-        </PagerContent>
     </MudTable>
+    <InfiniteScroll Shown="_rows.Count" Total="_rows.Total" Loading="_rows.Loading" OnLoadMore="() => _rows.LoadMoreAsync(_table)" />
 </MudPaper>
 
 @code {
@@ -68,6 +66,8 @@
     private bool _canCreate;
     private bool _canView;
     private MudTable<WholesaleOrderListItemDto>? _table;
+    // No pager: rows load as the list is scrolled (InfiniteScroll under the table).
+    private readonly InfiniteServerData<WholesaleOrderListItemDto> _rows = new();
     private string _search = string.Empty;
     private CancellationTokenSource? _debounce;
 

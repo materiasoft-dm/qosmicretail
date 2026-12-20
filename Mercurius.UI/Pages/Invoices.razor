@@ -42,7 +42,7 @@
 
 <div class="inv-wrap">
 <MudPaper Class="pa-2 inv-paper" Elevation="2">
-    <MudTable T="InvoiceListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
+    <MudTable T="InvoiceListItemDto" @ref="_table" ServerData="@((s, t) => _rows.LoadAsync(s, t, LoadPageAsync))" Hover="true" Dense="true"
               Breakpoint="Breakpoint.Xs" Class="inv-table"
               OnRowClick="@((TableRowClickEventArgs<InvoiceListItemDto> e) => GoToInvoice(e.Item?.Id ?? 0))" RowStyle="cursor:pointer;">
         <HeaderContent>
@@ -113,10 +113,8 @@
         <NoRecordsContent>
             <MudText>No invoices @(_from == _to ? $"on {_from:yyyy-MM-dd}" : $"from {_from:yyyy-MM-dd} to {_to:yyyy-MM-dd}").</MudText>
         </NoRecordsContent>
-        <PagerContent>
-            <MudTablePager PageSizeOptions="@(new[] { 10, 25, 50, 100 })" />
-        </PagerContent>
     </MudTable>
+    <InfiniteScroll Shown="_rows.Count" Total="_rows.Total" Loading="_rows.Loading" OnLoadMore="() => _rows.LoadMoreAsync(_table)" />
 </MudPaper>
 </div>
 
@@ -125,6 +123,8 @@
 
     private bool _canSell;
     private MudTable<InvoiceListItemDto>? _table;
+    // No pager: rows load as the list is scrolled (InfiniteScroll under the table).
+    private readonly InfiniteServerData<InvoiceListItemDto> _rows = new();
     private string _search = string.Empty;
     private CancellationTokenSource? _debounce;
 

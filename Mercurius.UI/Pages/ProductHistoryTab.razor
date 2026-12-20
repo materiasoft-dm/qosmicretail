@@ -127,12 +127,7 @@ else
             }
         }
     </div>
-    @if (_events.Count < _history.Total)
-    {
-        <div class="d-flex justify-center mt-3">
-            <BusyButton Variant="Variant.Outlined" OnClick="LoadMoreAsync" id="historyMore">Show older (@(_history.Total - _events.Count) more)</BusyButton>
-        </div>
-    }
+    <InfiniteScroll Shown="_events.Count" Total="_history.Total" OnLoadMore="LoadMoreAsync" />
 }
 
 @code {

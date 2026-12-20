@@ -502,3 +502,7 @@ code {
     .rep-share { justify-content: flex-end; }
     .rep-rank-sm { display: inline; }
 }
+
+/* Infinite scroll: the marker under a list (count + "Show more"). */
+.infinite-scroll { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; min-height: 40px; padding: 8px 0; }
+.infinite-scroll-count { font-size: 0.8125rem; color: var(--mud-palette-text-secondary); }

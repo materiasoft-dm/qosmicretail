@@ -16,7 +16,7 @@
               Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mb-4" Style="max-width:320px;" />
 
 <MudPaper Class="pa-2" Elevation="2">
-    <MudTable T="RefundListItemDto" @ref="_table" ServerData="LoadPageAsync" Hover="true" Dense="true" RowsPerPage="25"
+    <MudTable T="RefundListItemDto" @ref="_table" ServerData="@((s, t) => _rows.LoadAsync(s, t, LoadPageAsync))" Hover="true" Dense="true"
               OnRowClick="@((TableRowClickEventArgs<RefundListItemDto> e) => GoToInvoice(e.Item?.InvoiceId ?? 0))" RowStyle="cursor:pointer;">
         <HeaderContent>
             <MudTh><MudTableSortLabel T="RefundListItemDto" SortLabel="date" InitialDirection="SortDirection.Descending">Refund</MudTableSortLabel></MudTh>
@@ -68,14 +68,14 @@
         <NoRecordsContent>
             <MudText>No refunds found.</MudText>
         </NoRecordsContent>
-        <PagerContent>
-            <MudTablePager PageSizeOptions="@(new[] { 10, 25, 50, 100 })" />
-        </PagerContent>
     </MudTable>
+    <InfiniteScroll Shown="_rows.Count" Total="_rows.Total" Loading="_rows.Loading" OnLoadMore="() => _rows.LoadMoreAsync(_table)" />
 </MudPaper>
 
 @code {
     private MudTable<RefundListItemDto>? _table;
+    // No pager: rows load as the list is scrolled (InfiniteScroll under the table).
+    private readonly InfiniteServerData<RefundListItemDto> _rows = new();
     private string _search = string.Empty;
     private CancellationTokenSource? _debounce;
 
