@@ -256,6 +256,22 @@ main {
     border-radius: 0 0 var(--mc-radius) var(--mc-radius);
 }
 
+/* Add widget picker: on phones the previews need the width, so the dialog uses almost all of the screen. */
+@media (max-width: 600px) {
+    .mud-dialog.aw-dialog {
+        width: calc(100% - 16px);
+        max-height: calc(100% - 32px);
+    }
+
+    .mud-dialog.aw-dialog .mud-dialog-title {
+        padding: 14px 16px;
+    }
+
+    .mud-dialog.aw-dialog .mud-dialog-content {
+        padding: 10px 10px;
+    }
+}
+
 .mud-overlay-dark {
     background-color: rgba(12, 10, 9, 0.42);
     -webkit-backdrop-filter: blur(2px);
