@@ -88,6 +88,32 @@ namespace Mercurius.Client.Services
             (await _http.PutAsJsonAsync($"api/refund-reasons/{id}", request)).IsSuccessStatusCode;
     }
 
+    public class DiscountsApiClient
+    {
+        private readonly HttpClient _http;
+        public DiscountsApiClient(HttpClient http) => _http = http;
+
+        public async Task<ListResultDto<DiscountDto>> GetAsync() =>
+            await _http.GetFromJsonAsync<ListResultDto<DiscountDto>>("api/discounts") ?? new();
+
+        // Creates when there is no id. Returns what went wrong, or null when saved. Online only.
+        public async Task<string?> SaveAsync(int? id, SaveDiscountRequest request)
+        {
+            const string failed = "The discount couldn't be saved.";
+            try
+            {
+                var response = id is int existing
+                    ? await _http.PutAsJsonAsync($"api/discounts/{existing}", request)
+                    : await _http.PostAsJsonAsync("api/discounts", request);
+                return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, failed);
+            }
+            catch (HttpRequestException)
+            {
+                return "Saving a discount needs a connection. Try again when you're back online.";
+            }
+        }
+    }
+
     public class CategoryFieldsApiClient
     {
         private readonly HttpClient _http;

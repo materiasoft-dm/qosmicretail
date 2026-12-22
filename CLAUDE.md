@@ -516,6 +516,13 @@ profit = net sales minus cost (refunded cost added back). Checked against the re
 ₱11,272.20, profit ₱2,924.62, same items and hourly bars as Loyverse). DM didn't want average sale. Offline: a day
 opened online once is served from the saved copy. Test: `DashboardTests.Dashboard_SalesOverview_StepsBackThroughDays`.
 
+### Discounts (Settings → Discounts, `/discounts`, `DiscountsApiController`)
+
+The discounts a business offers: name (unique per business), percentage or fixed peso amount (`Discount.IsPercentage`,
+`Value`), active or not; never deleted. Permission `CONFIG_DISCOUNTS`. **Setup only: the till does not apply them
+yet** (applying them on a sale waits for DM's go-ahead). Checks shared by form and server: `DiscountRules`. An edit sends
+the `Version` it loaded; a stale one is refused (409). Online only. Migration `AddDiscounts`. Tests: `DiscountTests`.
+
 ### Concurrent updates (`IVersioned`, `ConcurrencyRetry`)
 
 `Product`, `MedicineBatch` and `Invoice` carry an int `Version` concurrency token that

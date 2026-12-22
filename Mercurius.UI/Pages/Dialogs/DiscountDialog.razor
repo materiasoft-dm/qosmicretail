@@ -1,0 +1,65 @@
+@inject DiscountsApiClient Api
+
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="_name" Label="Name" Variant="Variant.Outlined" Class="mb-3" AutoFocus="true"
+                      MaxLength="DiscountRules.MaxNameLength" Placeholder="e.g. Senior Citizen" />
+        <MudRadioGroup T="bool" @bind-Value="_isPercentage" Class="mb-2" data-testid="discount-type">
+            <MudRadio T="bool" Value="true" Color="Color.Primary">Percentage</MudRadio>
+            <MudRadio T="bool" Value="false" Color="Color.Primary">Fixed amount</MudRadio>
+        </MudRadioGroup>
+        <MudNumericField T="decimal?" @bind-Value="_value" Label="@(_isPercentage ? "Percent off" : "Amount off")"
+                         Variant="Variant.Outlined" HideSpinButtons="true" Class="mb-3" InputMode="@(InputMode.@decimal)"
+                         Adornment="@(_isPercentage ? Adornment.End : Adornment.Start)" AdornmentText="@(_isPercentage ? "%" : "₱")" />
+        @if (Existing != null)
+        {
+            <MudSwitch @bind-Value="_isActive" Color="Color.Primary" Label="Active" />
+        }
+        @if (_error != null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-2">@_error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="Cancel">Cancel</BusyButton>
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Save">Save</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public DiscountDto? Existing { get; set; }
+
+    private string _name = string.Empty;
+    private bool _isPercentage = true;
+    private decimal? _value;
+    private bool _isActive = true;
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        if (Existing == null) return;
+        _name = Existing.Name;
+        _isPercentage = Existing.IsPercentage;
+        _value = Existing.Value;
+        _isActive = Existing.IsActive;
+    }
+
+    private async Task Save()
+    {
+        _error = DiscountRules.Check(_name, _isPercentage, _value);
+        if (_error != null) return;
+
+        _error = await Api.SaveAsync(Existing?.Id, new SaveDiscountRequest
+        {
+            Name = _name,
+            IsPercentage = _isPercentage,
+            Value = _value!.Value,
+            IsActive = _isActive,
+            Version = Existing?.Version ?? 0
+        });
+        if (_error == null) MudDialog.Close(DialogResult.Ok(true));
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}

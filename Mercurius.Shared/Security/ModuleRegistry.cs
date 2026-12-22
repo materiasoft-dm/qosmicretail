@@ -79,6 +79,7 @@ namespace Mercurius.Common
                     ModuleRegistry.Pages.CONFIG_SUPPLIERS,
                     ModuleRegistry.Pages.CONFIG_ADJUSTMENT_REASONS,
                     ModuleRegistry.Pages.CONFIG_REFUND_REASONS,
+                    ModuleRegistry.Pages.CONFIG_DISCOUNTS,
                     ModuleRegistry.Pages.CONFIG_LOYVERSE_SYNC,
                     ModuleRegistry.Pages.CONFIG_RECEIPT_READER,
                     ModuleRegistry.Pages.CONFIG_RECEIPT_NAMES,
@@ -192,6 +193,7 @@ namespace Mercurius.Common
             public const string CONFIG_SUPPLIERS = "Configuration - Suppliers";
             public const string CONFIG_ADJUSTMENT_REASONS = "Configuration - Adjustment Reasons";
             public const string CONFIG_REFUND_REASONS = "Configuration - Refund Reasons";
+            public const string CONFIG_DISCOUNTS = "Configuration - Discounts";
             public const string CONFIG_LOYVERSE_SYNC = "Configuration - Loyverse Sync";
             public const string CONFIG_RECEIPT_READER = "Configuration - Receipt Reader";
             public const string CONFIG_RECEIPT_NAMES = "Configuration - Receipt Names";

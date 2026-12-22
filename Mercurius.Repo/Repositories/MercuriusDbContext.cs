@@ -51,6 +51,7 @@ namespace Mercurius.Repo.Repositories
         public DbSet<PurchaseOrder> PurchaseOrders => Set<PurchaseOrder>();
         public DbSet<PurchaseOrderItem> PurchaseOrderItems => Set<PurchaseOrderItem>();
         public DbSet<RefundReason> RefundReasons => Set<RefundReason>();
+        public DbSet<Discount> Discounts => Set<Discount>();
         public DbSet<ShipmentArrival> ShipmentArrivals => Set<ShipmentArrival>();
         public DbSet<ShipmentArrivalItem> ShipmentArrivalItems => Set<ShipmentArrivalItem>();
         public DbSet<ShipmentArrivalStatus> ShipmentArrivalStatuses => Set<ShipmentArrivalStatus>();

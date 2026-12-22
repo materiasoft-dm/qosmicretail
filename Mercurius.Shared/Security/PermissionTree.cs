@@ -108,6 +108,7 @@ namespace Mercurius.Common
                 Item("Suppliers", P.CONFIG_SUPPLIERS),
                 Item("Adjustment reasons", P.CONFIG_ADJUSTMENT_REASONS),
                 Item("Refund reasons", P.CONFIG_REFUND_REASONS),
+                Item("Discounts", P.CONFIG_DISCOUNTS),
                 Item("Loyverse sync", P.CONFIG_LOYVERSE_SYNC),
                 Item("Receipt reader (AI model and keys)", P.CONFIG_RECEIPT_READER),
                 Item("Receipt names (supplier wording for products)", P.CONFIG_RECEIPT_NAMES)),
