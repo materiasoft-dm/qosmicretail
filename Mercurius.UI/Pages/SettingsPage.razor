@@ -5,14 +5,22 @@
 
 <PageTitle>Settings</PageTitle>
 
+@{ var sections = MatchingSections(); }
+
 <MudText Typo="Typo.h4" Class="mb-1">Settings</MudText>
-<MudText Class="mud-text-secondary mb-5">Set up your pharmacy, and manage who can do what.</MudText>
+<MudText Class="mud-text-secondary mb-4">Set up your pharmacy, and manage who can do what.</MudText>
 
-@foreach (var section in Sections)
+<MudTextField T="string" @bind-Value="_search" Placeholder="Search settings" Variant="Variant.Outlined" Margin="Margin.Dense"
+              Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+              Class="mb-2" Style="max-width:420px;" aria-label="Search settings" />
+
+@if (sections.Count == 0)
 {
-    var visible = section.Items.Where(i => i.Visible(_user, CurrentUser.User)).ToList();
-    if (visible.Count == 0) continue;
+    <MudText Class="mud-text-secondary mt-6" role="status">No settings match "@_search?.Trim()".</MudText>
+}
 
+@foreach (var (section, visible) in sections)
+{
     <MudText Typo="Typo.overline" Class="d-block mb-2 mt-4 settings-section-title">@(section.Title)</MudText>
     <MudGrid Spacing="3">
         @foreach (var item in visible)
@@ -39,8 +47,10 @@
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private ClaimsPrincipal _user = new();
+    private string? _search;
 
-    private record SettingsItem(string Title, string Description, string Href, string Icon, Func<ClaimsPrincipal, CurrentUserDto, bool> Visible);
+    /// <param name="Keywords">Other words people search for that aren't in the title or description.</param>
+    private record SettingsItem(string Title, string Description, string Href, string Icon, Func<ClaimsPrincipal, CurrentUserDto, bool> Visible, string Keywords = "");
     private record SettingsSection(string Title, List<SettingsItem> Items);
 
     private static Func<ClaimsPrincipal, CurrentUserDto, bool> Page(string page) => (user, _) => user.Can(page);
@@ -58,42 +68,58 @@
         new("Operations", new()
         {
             new("Locations", "Branches: address, contact details and monthly sales targets.", "locations", "bi-geo-alt-fill",
-                Page(ModuleRegistry.Pages.CONFIG_LOCATIONS)),
+                Page(ModuleRegistry.Pages.CONFIG_LOCATIONS), "stores shops"),
             new("Suppliers", "Who you buy from, for purchase orders and shipments.", "suppliers", "bi-building",
-                Page(ModuleRegistry.Pages.CONFIG_SUPPLIERS)),
+                Page(ModuleRegistry.Pages.CONFIG_SUPPLIERS), "vendors distributors"),
             new("Adjustment Reasons", "Why stock is added or written off outside a sale.", "adjustment-reasons", "bi-list-check",
-                Page(ModuleRegistry.Pages.CONFIG_ADJUSTMENT_REASONS)),
+                Page(ModuleRegistry.Pages.CONFIG_ADJUSTMENT_REASONS), "inventory expired damaged"),
             new("Refund Reasons", "Why a customer returned something.", "refund-reasons", "bi-arrow-return-left",
-                Page(ModuleRegistry.Pages.CONFIG_REFUND_REASONS)),
+                Page(ModuleRegistry.Pages.CONFIG_REFUND_REASONS), "returns"),
         }),
         new("People & access", new()
         {
             new("Users", "Add staff, reset passwords and assign roles.", "users-admin", "bi-people",
-                Page(ModuleRegistry.Pages.ADMIN_USERS_MANAGEMENT)),
+                Page(ModuleRegistry.Pages.ADMIN_USERS_MANAGEMENT), "employees cashier accounts username login"),
             new("Roles", "Choose exactly which pages and actions each role can use.", "roles-manager", "bi-person-badge-fill",
-                Page(ModuleRegistry.Pages.ADMIN_ROLES_MANAGEMENT)),
-            new("My account", "Your name, email and password.", "account/settings", "bi-person-circle", (_, _) => true),
+                Page(ModuleRegistry.Pages.ADMIN_ROLES_MANAGEMENT), "permissions rights"),
+            new("My account", "Your name, email and password.", "account/settings", "bi-person-circle", (_, _) => true, "profile login"),
         }),
         new("System", new()
         {
             new("Audit Trail", "Every change and sign-in: who, when, where and what.", "audit-trail", "bi-clock-history",
-                Page(ModuleRegistry.Pages.ADMIN_AUDIT_TRAIL)),
+                Page(ModuleRegistry.Pages.ADMIN_AUDIT_TRAIL), "history activity"),
             new("Loyverse Sync", "Bring products, stock and recent sales over from Loyverse.", "loyverse-sync", "bi-arrow-repeat",
-                Page(ModuleRegistry.Pages.CONFIG_LOYVERSE_SYNC)),
+                Page(ModuleRegistry.Pages.CONFIG_LOYVERSE_SYNC), "import token"),
             new("Receipt reader", "Which AI model reads delivery receipt photos, and its API keys.", "receipt-reader", "bi-receipt",
-                Page(ModuleRegistry.Pages.CONFIG_RECEIPT_READER)),
+                Page(ModuleRegistry.Pages.CONFIG_RECEIPT_READER), "scan camera Claude Gemini NVIDIA"),
             new("Receipt names", "How each supplier's receipts name your products, learned from received shipments.", "receipt-names", "bi-tags",
-                Page(ModuleRegistry.Pages.CONFIG_RECEIPT_NAMES)),
+                Page(ModuleRegistry.Pages.CONFIG_RECEIPT_NAMES), "scan wording"),
             new("Database Backups", "Daily snapshots of the database, kept for up to 10 days.", "database-backups", "bi-database-down",
                 (user, me) => me.DatabaseBackupsEnabled && user.Can(ModuleRegistry.Pages.CONFIG_DATABASE_BACKUPS)),
             new("Logs", "Server log files, for troubleshooting.", "logs", "bi-terminal-fill",
-                Page(ModuleRegistry.Pages.ADMIN_SERVER_LOGS)),
+                Page(ModuleRegistry.Pages.ADMIN_SERVER_LOGS), "errors"),
             new("Tenants", "Create and manage the pharmacies on this deployment.", "platform-admin", "bi-buildings",
-                (user, _) => user.IsPlatformAdmin()),
+                (user, _) => user.IsPlatformAdmin(), "businesses"),
             new("Install app", "Install Mercurius on this computer. Works offline and syncs when the connection is back.", "install", "bi-download",
-                (_, _) => true),
+                (_, _) => true, "download Windows Android phone"),
         }),
     };
+
+    // Only what this user may open, narrowed to items containing every word typed.
+    private List<(SettingsSection Section, List<SettingsItem> Items)> MatchingSections()
+    {
+        var words = (_search ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        return Sections
+            .Select(s => (Section: s, Items: s.Items.Where(i => i.Visible(_user, CurrentUser.User) && Matches(s, i, words)).ToList()))
+            .Where(s => s.Items.Count > 0)
+            .ToList();
+    }
+
+    private static bool Matches(SettingsSection section, SettingsItem item, string[] words)
+    {
+        var text = $"{section.Title} {item.Title} {item.Description} {item.Keywords}";
+        return words.All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
+    }
 
     protected override async Task OnInitializedAsync()
     {
