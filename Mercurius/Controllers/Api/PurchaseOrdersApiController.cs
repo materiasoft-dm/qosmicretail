@@ -6,7 +6,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Services;
 using Mercurius.Shared.Common;
+using Mercurius.Shared.Products;
 using Mercurius.Shared.PurchaseOrders;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -229,6 +231,32 @@ namespace Mercurius.Controllers.Api
                 SupplierName = suppliers.GetValueOrDefault(o.SupplierId, string.Empty),
                 ItemCount = counts.GetValueOrDefault(o.Id)
             }).ToList());
+        }
+
+        // A new item by name only, for roles that order but can't add products: it gets a temporary SKU and no prices.
+        [HttpPost("new-item")]
+        [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_ADD_ITEM)]
+        public async Task<IActionResult> CreateNewItem(NewItemRequest request, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "The item's name is required." });
+            if (NewItems.AlreadyHere(_unitOfWork, request.Name) is string problem) return Conflict(new { error = problem });
+
+            var product = new Product
+            {
+                ProductCode = TemporarySku.New(),
+                Name = request.Name.Trim(),
+                Description = string.Empty,
+                Note = string.Empty,
+                CustomWarning = string.Empty,
+                Model = string.Empty,
+                ImageFilename = string.Empty,
+                IsActive = true,
+                CreateDate = DateTime.UtcNow,
+                CreatedBy = CurrentUserId
+            };
+            await _unitOfWork.Repository<Product>().AddAsync(product, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return Ok(new CreatedProductDto { Id = product.Id, ProductCode = product.ProductCode });
         }
 
         // Adds one item to a draft (the dashboard's quick add). An item already on it gets the quantity added.

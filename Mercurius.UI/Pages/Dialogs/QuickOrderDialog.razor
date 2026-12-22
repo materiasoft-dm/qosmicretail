@@ -11,7 +11,7 @@
                                  DebounceInterval="300" MaxItems="50" ResetValueOnEmptyText="true">
                     <NoItemsTemplate><div class="pa-3 mud-text-secondary">No item matches.</div></NoItemsTemplate>
                 </MudAutocomplete>
-                @if (_user.Can(ModuleRegistry.Pages.PRODUCTS_CREATE))
+                @if (QuickProductDialog.Allowed(_user))
                 {
                     <BusyButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PostAdd" OnClick="NewProductAsync">Create new item</BusyButton>
                 }

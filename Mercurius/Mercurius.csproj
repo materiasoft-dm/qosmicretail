@@ -59,4 +59,8 @@
     <ProjectReference Include="..\Mercurius.Client\Mercurius.Client.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Mercurius.Tests" />
+  </ItemGroup>
+
 </Project>

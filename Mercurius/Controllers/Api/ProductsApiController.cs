@@ -9,6 +9,7 @@ using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Shared.Products;
+using Mercurius.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -125,14 +126,13 @@ namespace Mercurius.Controllers.Api
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PRODUCTS_CREATE)]
         public async Task<IActionResult> Create(CreateProductRequest request, CancellationToken ct = default)
         {
-            if (string.IsNullOrWhiteSpace(request.Name) || string.IsNullOrWhiteSpace(request.ProductCode))
-            {
-                return BadRequest(new { error = "Name and SKU are required." });
-            }
+            if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "The item's name is required." });
+            var noSku = string.IsNullOrWhiteSpace(request.ProductCode);
+            if (noSku && NewItems.AlreadyHere(_unitOfWork, request.Name) is string problem) return Conflict(new { error = problem });
 
             var product = new Product
             {
-                ProductCode = request.ProductCode.Trim(),
+                ProductCode = noSku ? TemporarySku.New() : request.ProductCode.Trim(),
                 Barcode = NormalizeBarcode(request.Barcode),
                 Name = request.Name.Trim(),
                 Description = request.Description ?? string.Empty,
@@ -156,7 +156,7 @@ namespace Mercurius.Controllers.Api
             await _unitOfWork.SaveChangesAsync(ct);
 
             await SaveCustomFieldsAsync(product.Id, product.ProductCategoryId, request.CustomFieldValues, ct);
-            return Ok(new { id = product.Id });
+            return Ok(new CreatedProductDto { Id = product.Id, ProductCode = product.ProductCode });
         }
 
         [HttpGet("{id:int}")]

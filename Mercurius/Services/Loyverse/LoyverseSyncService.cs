@@ -8,6 +8,7 @@ using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Shared.GCash;
 using Mercurius.Shared.Loyverse;
+using Mercurius.Shared.Products;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 
@@ -267,13 +268,21 @@ namespace Mercurius.Services.Loyverse
             var stockHistory = StockChanges(items, inventory);
 
             _tracker.Step(t, "Saving products", $"0 of {products.Count:N0}", products.Count);
+            var addedHere = ItemsNotInLoyverse(job.TenantId, products);
+            var linked = new List<string>();
             foreach (var batch in products.Chunk(250))
             {
-                await ImportProductsAsync(job, batch, ct);
+                await ImportProductsAsync(job, batch, addedHere, linked, ct);
                 _tracker.Update(t, s => { s.Processed += batch.Length; s.Detail = $"{s.Processed:N0} of {s.Total:N0} · {s.ProductsCreated:N0} new, {s.ProductsUpdated:N0} updated"; });
             }
             var ps = _tracker.Get(t);
             _tracker.Log(t, $"Products saved: {ps.ProductsCreated:N0} new, {ps.ProductsUpdated:N0} updated, {N(ps.CategoriesCreated, "new category", "new categories")}.");
+            if (linked.Count > 0)
+                _tracker.Log(t, $"{N(linked.Count, "item")} added here before Loyverse had {(linked.Count == 1 ? "it" : "them")}, now linked instead of added twice: {Names(linked)}.");
+            var temporary = addedHere.Where(p => TemporarySku.Is(p.Sku)).Select(p => p.Name).ToList();
+            if (ps.ProductsCreated > 0 && temporary.Count > 0)
+                _tracker.Log(t, $"{N(temporary.Count, "item")} added here still {(temporary.Count == 1 ? "has" : "have")} a temporary SKU and no match in Loyverse: {Names(temporary)}. "
+                    + "If one of the new Loyverse items is the same thing under another name, deactivate the temporary one under Products.", "warn");
 
             var salesNote = "";
             if (job.ImportSales)
@@ -443,7 +452,43 @@ namespace Mercurius.Services.Loyverse
 
         // ------------------------------------------------------------------ products
 
-        private async Task ImportProductsAsync(LoyverseSyncJob job, ProductRow[] batch, CancellationToken ct)
+        internal sealed record LocalItem(int Id, string Name, string Sku, string? Barcode);
+
+        // Active products that didn't come from Loyverse, e.g. ones added while ordering from a supplier.
+        private List<LocalItem> ItemsNotInLoyverse(int tenantId, List<ProductRow> products)
+        {
+            var known = products.Select(p => p.ExternalId).ToHashSet();
+            var (scope, uow) = Open(tenantId);
+            using (scope)
+            {
+                return uow.Query<Product>().Where(p => p.IsActive)
+                    .Select(p => new { p.Id, p.SyncId, p.Name, p.ProductCode, p.Barcode }).ToList()
+                    .Where(p => !known.Contains(p.SyncId))
+                    .Select(p => new LocalItem(p.Id, p.Name ?? "", p.ProductCode ?? "", p.Barcode)).ToList();
+            }
+        }
+
+        // The item added here that a new Loyverse item is: the same barcode, or the same name when the SKU is temporary or
+        // the same too (names alone can repeat). Null when there is none, or more than one could be meant.
+        internal static LocalItem? FindAddedHere(ProductRow row, List<LocalItem> addedHere)
+        {
+            static string Plain(string s) => string.Join(' ', s.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+
+            if (!row.IsActive) return null;
+            var matches = string.IsNullOrWhiteSpace(row.Barcode) ? new() : addedHere.Where(p => p.Barcode == row.Barcode.Trim()).ToList();
+            if (matches.Count == 0)
+            {
+                var name = Plain(row.Name);
+                matches = addedHere.Where(p => Plain(p.Name) == name
+                    && (TemporarySku.Is(p.Sku) || string.Equals(p.Sku.Trim(), row.Sku.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
+            }
+            return matches.Count == 1 ? matches[0] : null;
+        }
+
+        private static string Names(List<string> names) =>
+            string.Join(", ", names.Take(10)) + (names.Count > 10 ? $" and {names.Count - 10:N0} more" : "");
+
+        private async Task ImportProductsAsync(LoyverseSyncJob job, ProductRow[] batch, List<LocalItem> addedHere, List<string> linked, CancellationToken ct)
         {
             var (scope, uow) = Open(job.TenantId);
             using (scope)
@@ -458,6 +503,16 @@ namespace Mercurius.Services.Loyverse
                 foreach (var row in batch)
                 {
                     if (row.ExternalId == Guid.Empty || string.IsNullOrWhiteSpace(row.Name)) continue;
+
+                    // From here on it is the Loyverse item: orders and deliveries that name it stay as they are.
+                    if (!existing.ContainsKey(row.ExternalId) && FindAddedHere(row, addedHere) is { } local
+                        && await uow.Repository<Product>().GetByIdAsync(local.Id, ct) is { } adopted)
+                    {
+                        adopted.SyncId = row.ExternalId;
+                        existing[row.ExternalId] = adopted;
+                        addedHere.Remove(local);
+                        linked.Add(row.Name.Trim());
+                    }
 
                     int? categoryId = null;
                     if (!string.IsNullOrWhiteSpace(row.Category))

@@ -97,6 +97,7 @@ namespace Mercurius.Common
                     ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE,
                     ModuleRegistry.Pages.PURCHASE_ORDERS_EDIT,
                     ModuleRegistry.Pages.PURCHASE_ORDERS_APPROVE,
+                    ModuleRegistry.Pages.PURCHASE_ORDERS_ADD_ITEM,
                     ModuleRegistry.Pages.ADMIN_ROLES_MANAGEMENT,
                     ModuleRegistry.Pages.ADMIN_USERS_MANAGEMENT,
                     ModuleRegistry.Pages.ADMIN_SERVER_LOGS,
@@ -221,6 +222,8 @@ namespace Mercurius.Common
             public const string PURCHASE_ORDERS_CREATE = "Purchase Order Create";
             public const string PURCHASE_ORDERS_EDIT = "Purchase Order Edit";
             public const string PURCHASE_ORDERS_APPROVE = "Purchase Order Approve";
+            // A new item by name only, from an order. PRODUCTS_CREATE also allows it, with every detail.
+            public const string PURCHASE_ORDERS_ADD_ITEM = "Purchase Order Add New Item";
             public const string ADMIN_USERS_MANAGEMENT = "ADMIN - User management";
             public const string ADMIN_ROLES_MANAGEMENT = "ADMIN - Roles management";
             public const string ADMIN_SERVER_LOGS = "ADMIN - Server Logs";

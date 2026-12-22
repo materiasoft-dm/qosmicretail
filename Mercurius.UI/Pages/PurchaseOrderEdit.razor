@@ -190,7 +190,7 @@ else
             return;
         }
 
-        _canCreateProduct = user.Can(ModuleRegistry.Pages.PRODUCTS_CREATE);
+        _canCreateProduct = QuickProductDialog.Allowed(user);
         _suppliers = await Api.GetSuppliersAsync();
 
         if (IsNew)

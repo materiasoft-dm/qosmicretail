@@ -474,6 +474,13 @@ changed a label — don't reintroduce either.
   `PurchaseOrdersApiController`; the DTOs carry `CanEdit`), so a role that can only create orders can finish its own.
 - **Items** are added with one search box, newest on top; an item already on the order gets one more. "Create new item"
   (`QuickProductDialog`, needs `PRODUCTS_CREATE`; cost/markup need their "when adding" permissions) puts a new product straight on it.
+- **An item without an SKU** (something a customer asked for that nobody knows yet): only the name is needed there. The server gives a
+  temporary SKU (`TemporarySku`, "TEMP-…", changed later under Products) and refuses a name an active product already has. With
+  `PURCHASE_ORDERS_ADD_ITEM` but not `PRODUCTS_CREATE` (Staff) the pop-up shows only the name (`POST api/purchase-orders/new-item`); migration
+  `AddOrderNewItemPermission` grants it to Administrator, Owner, Store Owner and Staff. The full product form still asks for an SKU.
+- **When such an item reaches Loyverse**, the sync links it instead of adding a second product (`LoyverseSyncService.FindAddedHere`: same barcode, or
+  same name with a temporary or equal SKU, one match only; it takes the Loyverse id as its `SyncId`). Temporary items left over when the
+  sync adds new products are named as a warning in its activity list.
 - **Dashboard "Quick order"** (`QuickOrderWidget`, `QuickOrderDialog`, needs `PURCHASE_ORDERS_CREATE`): one item onto a draft
   (`POST api/purchase-orders/{id}/items`) or onto a new draft.
 - All online only, like creating an order. Phone forms use the `touch-form` class (16 px fields, so iPhone doesn't zoom in).

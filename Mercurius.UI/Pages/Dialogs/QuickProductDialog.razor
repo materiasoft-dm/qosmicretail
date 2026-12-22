@@ -1,43 +1,53 @@
 @* "New product" on the purchase order form: the few details needed to order an item, without leaving the order.
-   Returns a CreatedProduct. Online only, like the full Add Product form: the order line needs the new item's id. *@
+   Only the name is required: without an SKU the item gets a temporary one. A user who can't add products but may add
+   an item while ordering (PURCHASE_ORDERS_ADD_ITEM) sees just the name. Returns a CreatedProduct. Online only, like the full Add Product form: the order line needs the new item's id. *@
 @inject ProductsApiClient Api
 
 <MudDialog Class="touch-form">
     <DialogContent>
         <MudGrid Spacing="2">
             <MudItem xs="12"><MudTextField @bind-Value="_model.Name" Label="Item name" Required="true" Variant="Variant.Outlined" AutoFocus="true" /></MudItem>
-            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_model.ProductCode" Label="SKU" Required="true" Variant="Variant.Outlined" /></MudItem>
-            <MudItem xs="12" sm="6">
-                <MudTextField @bind-Value="_model.Barcode" Label="Barcode" MaxLength="64" Variant="Variant.Outlined" autocomplete="off" />
-            </MudItem>
-            @if (_categories.Count > 0)
+            @if (!NameOnly)
             {
-                <MudItem xs="12">
-                    <MudSelect T="int?" @bind-Value="_model.ProductCategoryId" Label="Category" Variant="Variant.Outlined" Clearable="true">
-                        @foreach (var c in _categories)
-                        {
-                            <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Name</MudSelectItem>
-                        }
-                    </MudSelect>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_model.ProductCode" Label="SKU" HelperText="Leave blank if you don't know it yet" Variant="Variant.Outlined" autocomplete="off" />
+                </MudItem>
+                <MudItem xs="12" sm="6">
+                    <MudTextField @bind-Value="_model.Barcode" Label="Barcode" MaxLength="64" Variant="Variant.Outlined" autocomplete="off" />
+                </MudItem>
+                @if (_categories.Count > 0)
+                {
+                    <MudItem xs="12">
+                        <MudSelect T="int?" @bind-Value="_model.ProductCategoryId" Label="Category" Variant="Variant.Outlined" Clearable="true">
+                            @foreach (var c in _categories)
+                            {
+                                <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                }
+                @if (ShowCost)
+                {
+                    <MudItem xs="6" sm="4">
+                        <MudNumericField T="decimal?" Value="_model.CurrentCostPrice" ValueChanged="OnCostChanged" Label="Cost price" Min="0" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" />
+                    </MudItem>
+                }
+                @if (ShowCost && ShowMarkup)
+                {
+                    <MudItem xs="6" sm="4">
+                        <MudNumericField T="decimal" Value="_model.MarkUpPercentage" ValueChanged="OnMarkupChanged" Label="Markup %" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" />
+                    </MudItem>
+                }
+                <MudItem xs="12" sm="4">
+                    <MudNumericField T="decimal?" Value="_model.CurrentSalePrice" ValueChanged="OnSaleChanged" Label="Sale price" Min="0" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" />
                 </MudItem>
             }
-            @if (ShowCost)
-            {
-                <MudItem xs="6" sm="4">
-                    <MudNumericField T="decimal?" Value="_model.CurrentCostPrice" ValueChanged="OnCostChanged" Label="Cost price" Min="0" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" />
-                </MudItem>
-            }
-            @if (ShowCost && ShowMarkup)
-            {
-                <MudItem xs="6" sm="4">
-                    <MudNumericField T="decimal" Value="_model.MarkUpPercentage" ValueChanged="OnMarkupChanged" Label="Markup %" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" />
-                </MudItem>
-            }
-            <MudItem xs="12" sm="4">
-                <MudNumericField T="decimal?" Value="_model.CurrentSalePrice" ValueChanged="OnSaleChanged" Label="Sale price" Min="0" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" />
-            </MudItem>
         </MudGrid>
-        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">Stock starts at zero until you receive it. Add a photo and other details later under Products.</MudText>
+        <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
+            @(NameOnly
+                ? "It gets a temporary SKU. Someone who manages products can fill in the rest later."
+                : "Without an SKU, the item gets a temporary one. Stock starts at zero until you receive it. Change the SKU or add a photo later under Products.")
+        </MudText>
         @if (_error != null)
         {
             <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>
@@ -59,9 +69,13 @@
     // "See cost price when adding" / "See markup when adding".
     [Parameter] public bool ShowCost { get; set; }
     [Parameter] public bool ShowMarkup { get; set; }
+    [Parameter] public bool NameOnly { get; set; }
     [Parameter] public string SaveText { get; set; } = "Create item";
 
-    // Null when cancelled. The caller has checked PRODUCTS_CREATE.
+    public static bool Allowed(System.Security.Claims.ClaimsPrincipal user) =>
+        user.Can(ModuleRegistry.Pages.PRODUCTS_CREATE) || user.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_ADD_ITEM);
+
+    // Null when cancelled. The caller has checked Allowed.
     public static async Task<CreatedProduct?> ShowAsync(IDialogService dialogs, System.Security.Claims.ClaimsPrincipal user, string? name, string saveText)
     {
         var parameters = new DialogParameters<QuickProductDialog>
@@ -69,6 +83,7 @@
             { d => d.Name, name },
             { d => d.ShowCost, user.Can(ModuleRegistry.Pages.PRODUCTS_CREATE_SHOW_COST) },
             { d => d.ShowMarkup, user.Can(ModuleRegistry.Pages.PRODUCTS_CREATE_SHOW_MARKUP) },
+            { d => d.NameOnly, !user.Can(ModuleRegistry.Pages.PRODUCTS_CREATE) },
             { d => d.SaveText, saveText }
         };
         var dialog = await dialogs.ShowAsync<QuickProductDialog>("Create new item", parameters,
@@ -84,6 +99,7 @@
     protected override async Task OnInitializedAsync()
     {
         _model.Name = Name ?? string.Empty;
+        if (NameOnly) return;
         try
         {
             _categories = (await Api.GetCategoryOptionsAsync()).Where(c => c.IsActive).ToList();
@@ -127,23 +143,23 @@
     private async Task SaveAsync()
     {
         _error = null;
-        if (string.IsNullOrWhiteSpace(_model.Name) || string.IsNullOrWhiteSpace(_model.ProductCode))
+        if (string.IsNullOrWhiteSpace(_model.Name))
         {
-            _error = "Item name and SKU are required.";
+            _error = "Enter the item's name.";
             return;
         }
 
         _busy = true;
         try
         {
-            var (id, error) = await Api.CreateAsync(_model);
-            if (id == null)
+            var (created, error) = await Api.CreateItemAsync(_model, NameOnly);
+            if (created == null)
             {
                 _error = error;
                 return;
             }
             Dialog.Close(DialogResult.Ok(new CreatedProduct(
-                new ProductOptionDto { Id = id.Value, Name = _model.Name.Trim(), ProductCode = _model.ProductCode.Trim() }, _model.CurrentCostPrice)));
+                new ProductOptionDto { Id = created.Id, Name = _model.Name.Trim(), ProductCode = created.ProductCode }, _model.CurrentCostPrice)));
         }
         catch (HttpRequestException)
         {

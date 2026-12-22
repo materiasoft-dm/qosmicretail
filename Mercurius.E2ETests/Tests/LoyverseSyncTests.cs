@@ -54,8 +54,18 @@ public class LoyverseSyncTests : BlazorTestBase
         await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("E2E Pharmacy",
             new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
 
+        // Added here without an SKU before Loyverse had it: the sync links it to the Loyverse item instead of adding a second one.
+        var added = await Context.APIRequest.PostAsync("/api/purchase-orders/new-item", new APIRequestContextOptions { DataObject = new { name = "loy cough  syrup" } });
+        Assert.True(added.Ok, await added.TextAsync());
+        var addedId = (await added.JsonAsync())!.Value.GetProperty("id").GetInt32();
+        var leftover = await Context.APIRequest.PostAsync("/api/purchase-orders/new-item", new APIRequestContextOptions { DataObject = new { name = "Unheard-of Balm" } });
+        Assert.True(leftover.Ok, await leftover.TextAsync());
+
         await RunSyncAsync();
-        await Assertions.Expect(Counter("Products added")).ToContainTextAsync("3");
+        await Assertions.Expect(Counter("Products added")).ToContainTextAsync("2");
+        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("now linked instead of added twice: Loy Cough Syrup");
+        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("no match in Loyverse: ");
+        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("Unheard-of Balm");
         await Assertions.Expect(Counter("Sales imported")).ToContainTextAsync("2");
 
         var products = await LoyProductsAsync();
@@ -69,6 +79,8 @@ public class LoyverseSyncTests : BlazorTestBase
         // Stock isn't tracked in Loyverse for the cough syrup, so it isn't invented here either.
         var cough = products.Single(p => p.GetProperty("name").GetString() == "Loy Cough Syrup");
         Assert.Equal(0m, cough.GetProperty("stock").GetDecimal());
+        Assert.Equal(addedId, cough.GetProperty("id").GetInt32());
+        Assert.Equal("LOY-COUGH", cough.GetProperty("productCode").GetString());
         // The item deleted in Loyverse comes over as an inactive product.
         var old = products.Single(p => p.GetProperty("name").GetString() == "Loy Old Item");
         Assert.False(old.GetProperty("isActive").GetBoolean());

@@ -199,6 +199,97 @@ public class BlazorPurchaseOrderTests : BlazorTestBase
         await AssertNoBlazorErrorAsync();
     }
 
+    // Something a customer asked for that nobody knows yet: only its name is needed.
+    [Fact]
+    public async Task PurchaseOrder_CreateNewItem_WithoutAnSku_GetsATemporaryOne()
+    {
+        await LoginAsAdminAsync();
+        var name = $"Unknown Item {Guid.NewGuid().ToString("N")[..8]}";
+        await GotoAppAsync("purchase-orders/new");
+        var dialog = Page.Locator(".mud-dialog");
+        var add = dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Add to order" });
+
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create new item" }).ClickAsync();
+        await add.ClickAsync();
+        await Assertions.Expect(dialog).ToContainTextAsync("Enter the item's name.");
+        await FillFieldAsync(dialog.GetByLabel("Item name"), name);
+        await ShootAsync(Page, "new-item-no-sku.png");
+        await add.ClickAsync();
+        await Assertions.Expect(dialog).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+        var line = Page.Locator(".po-line", new PageLocatorOptions { HasTextString = name });
+        await Assertions.Expect(line).ToContainTextAsync("TEMP-");
+
+        // The name is all there is to tell it by, so the same one isn't added twice.
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create new item" }).ClickAsync();
+        await FillFieldAsync(dialog.GetByLabel("Item name"), name.ToUpperInvariant());
+        await add.ClickAsync();
+        await Assertions.Expect(dialog).ToContainTextAsync("is already in your products", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+    }
+
+    // A role that orders but can't add products sees only the name, and the server allows it nothing more.
+    [Fact]
+    public async Task PurchaseOrder_StaffWithThePermission_AddANewItemByNameOnly()
+    {
+        await LoginAsAdminAsync();
+        var stamp = Guid.NewGuid().ToString("N")[..8];
+        const string password = "Order-Staff-1!";
+
+        async Task<IPage> SignInAsync(string who, params string[] pages)
+        {
+            var role = await Context.APIRequest.PostAsync("/api/roles", new APIRequestContextOptions { DataObject = new { name = $"E2E {who} {stamp}", pages } });
+            Assert.True(role.Ok, await role.TextAsync());
+            var roleId = (await role.JsonAsync())!.Value.GetProperty("id").GetString();
+            var email = $"{who}-{stamp}@e2e.test";
+            var user = await Context.APIRequest.PostAsync("/api/users", new APIRequestContextOptions
+            {
+                DataObject = new { email, firstName = "Olga", lastName = "Orders", password, roleIds = new[] { roleId }, requirePasswordChange = false }
+            });
+            Assert.True(user.Ok, await user.TextAsync());
+            var context = await Fixture.Browser.Browser.NewContextAsync(new BrowserNewContextOptions
+            {
+                BaseURL = BaseUrl, IgnoreHTTPSErrors = true, ViewportSize = new ViewportSize { Width = 390, Height = 844 }, DeviceScaleFactor = 2, IsMobile = true, HasTouch = true
+            });
+            var page = await context.NewPageAsync();
+            await page.GotoAsync(LoginPath);
+            await page.FillAsync("#email", email);
+            await page.FillAsync("#password", password);
+            await page.ClickAsync("#loginSubmit");
+            await page.WaitForURLAsync(url => !url.Contains(LoginPath), new PageWaitForURLOptions { Timeout = 30000 });
+            await page.GotoAsync("purchase-orders/new");
+            await page.Locator(".page[data-interactive='true']").WaitForAsync(new LocatorWaitForOptions { Timeout = BootTimeoutMs });
+            await Assertions.Expect(page.GetByLabel("Add an item")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+            return page;
+        }
+
+        var page = await SignInAsync("orders", "Purchase Order List", "Purchase Order Create", "Purchase Order Add New Item");
+        var name = $"Asked For {stamp}";
+        await page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create new item" }).ClickAsync();
+        var dialog = page.Locator(".mud-dialog");
+        await FillFieldAsync(dialog.GetByLabel("Item name"), name);
+        await Assertions.Expect(dialog.Locator("input")).ToHaveCountAsync(1);
+        await ShootAsync(page, "new-item-staff.png");
+        await dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Add to order" }).ClickAsync();
+        await Assertions.Expect(page.Locator(".po-line", new PageLocatorOptions { HasTextString = name })).ToContainTextAsync("TEMP-",
+            new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        var product = await page.APIRequest.PostAsync("/api/products", new APIRequestContextOptions { DataObject = new { name = $"Full {stamp}", productCode = $"F-{stamp}" } });
+        Assert.Equal(403, product.Status);
+        await page.Context.CloseAsync();
+
+        page = await SignInAsync("plain", "Purchase Order List", "Purchase Order Create");
+        await Assertions.Expect(page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create new item" })).ToHaveCountAsync(0);
+        var refused = await page.APIRequest.PostAsync("/api/purchase-orders/new-item", new APIRequestContextOptions { DataObject = new { name = $"Refused {stamp}" } });
+        Assert.Equal(403, refused.Status);
+        await page.Context.CloseAsync();
+    }
+
+    private static async Task ShootAsync(IPage page, string file)
+    {
+        if (Environment.GetEnvironmentVariable("E2E_SHOTS") is not { Length: > 0 } shots) return;
+        await page.SetViewportSizeAsync(390, 844);
+        await page.WaitForTimeoutAsync(500);
+        await page.ScreenshotAsync(new() { Path = Path.Combine(shots, file) });
+    }
+
     /// <summary>Dashboard "Quick order": the first item starts a draft, the next goes on it; drafts can't be approved and can be discarded.</summary>
     [Fact]
     public async Task QuickOrderWidget_StartsADraft_ThenAddsToIt()

@@ -70,10 +70,18 @@ namespace Mercurius.Client.Services
 
         public async Task<(int? Id, string? Error)> CreateAsync(CreateProductRequest request)
         {
-            var response = await _http.PostAsJsonAsync("api/products", request);
+            var (created, error) = await CreateItemAsync(request, nameOnly: false);
+            return (created?.Id, error);
+        }
+
+        // Without an SKU the server gives a temporary one. nameOnly: for users who may only add an item by name.
+        public async Task<(CreatedProductDto? Created, string? Error)> CreateItemAsync(CreateProductRequest request, bool nameOnly)
+        {
+            var response = nameOnly
+                ? await _http.PostAsJsonAsync("api/purchase-orders/new-item", new NewItemRequest { Name = request.Name })
+                : await _http.PostAsJsonAsync("api/products", request);
             if (!response.IsSuccessStatusCode) return (null, await ReadErrorAsync(response, "Failed to create product."));
-            var body = await response.Content.ReadFromJsonAsync<CreatedIdDto>();
-            return (body?.Id, null);
+            return (await response.Content.ReadFromJsonAsync<CreatedProductDto>(), null);
         }
 
         // Takes the bytes rather than the IBrowserFile so a photo picked on the Add form can be
@@ -140,11 +148,6 @@ namespace Mercurius.Client.Services
                 // Not a JSON error body (e.g. a 413 from the server's request size limit).
             }
             return response.StatusCode == HttpStatusCode.RequestEntityTooLarge ? "The file is too large." : fallback;
-        }
-
-        private sealed class CreatedIdDto
-        {
-            public int Id { get; set; }
         }
 
         private sealed class PhotoUploadedDto
