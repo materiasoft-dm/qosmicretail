@@ -11,11 +11,6 @@
     min-width: 0;
 }
 
-.day-period-select {
-    width: 120px;
-    flex: 0 0 120px;
-}
-
 .day-date {
     font-size: 1.15rem;
     font-weight: 700;
@@ -236,11 +231,6 @@
 @media (max-width: 575.98px) {
     .day-nav {
         gap: 4px;
-    }
-
-    .day-period-select {
-        width: 88px;
-        flex-basis: 88px;
     }
 
     .day-date {

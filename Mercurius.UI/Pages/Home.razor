@@ -106,6 +106,17 @@ else
                             }
                             <MudIconButton Icon="@Icons.Material.Filled.VisibilityOff" Size="Size.Small" aria-label="Hide" OnClick="@(() => widget.Hidden = true)" />
                         }
+                        else if (widget.WidgetId == DashboardWidgets.MonthlyTarget)
+                        {
+                            @* The Sales overview's period sits in the title row, so the date row below keeps its room. *@
+                            <MudSelect T="string" @bind-Value="_salesPeriod" Dense="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                       Class="sales-period-select" aria-label="Sales period">
+                                <MudSelectItem Value="@("day")">Day</MudSelectItem>
+                                <MudSelectItem Value="@("week")">Week</MudSelectItem>
+                                <MudSelectItem Value="@("month")">Month</MudSelectItem>
+                                <MudSelectItem Value="@("year")">Year</MudSelectItem>
+                            </MudSelect>
+                        }
                     </Actions>
                     <ChildContent>
                         @WidgetPreview(widget.WidgetId)
@@ -156,6 +167,7 @@ else
     private List<DashboardWidgetLayoutDto> _layout = new();
     private List<DashboardWidgetLayoutDto>? _beforeEditing;
     private bool _editing;
+    private string _salesPeriod = "day";
     private bool _saving;
 
     private string? FirstName => CurrentUser.User.FullName?.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
@@ -170,7 +182,7 @@ else
                         @switch (widgetId)
                         {
                             case DashboardWidgets.MonthlyTarget:
-                                <DaySalesSummary />
+                                <DaySalesSummary Period="@_salesPeriod" />
                                 <div class="kpi-grid month-kpis">
                                     <div class="kpi">
                                         <div class="kpi-label">This month</div>

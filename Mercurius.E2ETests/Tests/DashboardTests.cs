@@ -165,6 +165,12 @@ public class DashboardTests : BlazorTestBase
 
         await overview.Locator(".day-today").ClickAsync();
         await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.ToString("dddd, MMMM d, yyyy"));
+
+        // The period picker sits in the card's title row; Month shows the month as the range.
+        await overview.Locator(".widget-card-header .sales-period-select").ClickAsync();
+        await Page.Locator(".mud-popover-open .mud-list-item").Filter(new() { HasTextString = "Month" }).First.ClickAsync();
+        await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.ToString("MMMM yyyy"), new LocatorAssertionsToHaveTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(overview.Locator(".day-nav .mud-select")).ToHaveCountAsync(0);
         await Assertions.Expect(overview.Locator(".day-next")).ToBeDisabledAsync();
         await AssertNoBlazorErrorAsync();
     }

@@ -569,3 +569,12 @@ code {
 @media (max-width: 700px) {
     .touch-form input, .touch-form textarea, .touch-form .mud-select-input { font-size: 16px !important; }
 }
+
+/* Dashboard Sales overview: Day / Week / Month / Year in the card's title row. */
+.widget-card .sales-period-select {
+    width: 112px;
+    flex: 0 0 112px;
+    margin: 0;
+}
+.widget-card .sales-period-select .mud-input-control-input-container { margin: 0; }
+.widget-card .sales-period-select .mud-input.mud-input-outlined .mud-input-slot { padding-top: 6px; padding-bottom: 6px; }

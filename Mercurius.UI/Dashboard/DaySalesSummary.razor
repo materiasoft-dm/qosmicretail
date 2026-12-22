@@ -26,14 +26,6 @@
             }
         </div>
     </div>
-    <div class="day-period-select">
-        <MudSelect T="string" Value="_period" ValueChanged="PeriodChanged" Dense="true" Variant="Variant.Outlined" aria-label="Sales period">
-            <MudSelectItem Value="@("day")">Day</MudSelectItem>
-            <MudSelectItem Value="@("week")">Week</MudSelectItem>
-            <MudSelectItem Value="@("month")">Month</MudSelectItem>
-            <MudSelectItem Value="@("year")">Year</MudSelectItem>
-        </MudSelect>
-    </div>
     <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" aria-label="@($"Next {PeriodName}")"
                    Class="day-next" Disabled="@(_day >= Today)" OnClick="@(() => GoAsync(1))" />
 </div>
@@ -153,7 +145,17 @@ else
 
     private static DateTime Today => DateTime.Now.Date;
 
-    protected override Task OnInitializedAsync() => GoToAsync(Today);
+    /// <summary>day, week, month or year. The picker sits in the card's title row (Home.razor).</summary>
+    [Parameter] public string Period { get; set; } = "day";
+
+    protected override Task OnInitializedAsync() { _period = Period; return GoToAsync(Today); }
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (Period == _period) return Task.CompletedTask;
+        _period = Period;
+        return GoToAsync(_day);
+    }
 
     private string _period = "day";
     private string PeriodName => _period;
@@ -173,7 +175,6 @@ else
     };
 
     private static DateTime WeekStart(DateTime day) => day.Date.AddDays(-(((int)day.DayOfWeek + 6) % 7));
-    private Task PeriodChanged(string value) { _period = value; return GoToAsync(_day); }
     private Task GoAsync(int direction) => GoToAsync(_period switch
     {
         "week" => WeekStart(_day).AddDays(7 * direction),
