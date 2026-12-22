@@ -189,7 +189,7 @@ namespace Mercurius.Services
             var ordered = await (
                 from line in _unitOfWork.Query<PurchaseOrderItem>()
                 join order in _unitOfWork.Query<PurchaseOrder>() on line.PurchaseOrderId equals order.Id
-                where line.ProductId == r.ProductId && order.IsActive && order.OrderDate >= since && order.OrderDate < until
+                where line.ProductId == r.ProductId && order.IsActive && order.Status != "Draft" && order.OrderDate >= since && order.OrderDate < until
                 select new
                 {
                     line.Quantity, line.EstimatedUnitCost, line.ReceivedQuantity, order.Id, order.OrderNumber, order.OrderDate,

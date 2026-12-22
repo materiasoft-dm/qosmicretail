@@ -2,6 +2,8 @@
 @attribute [Authorize(Policy = ModuleRegistry.Pages.PURCHASE_ORDERS_LIST)]
 @inject PurchaseOrdersApiClient Api
 @inject ISnackbar Snackbar
+@inject NavigationManager Nav
+@inject IDialogService DialogService
 
 <PageTitle>@(_order?.OrderNumber ?? "Purchase Order")</PageTitle>
 
@@ -27,7 +29,12 @@ else
             {
                 <MudButton Variant="Variant.Outlined" Href="@($"shipments?poId={Id}")" StartIcon="@Icons.Material.Filled.LocalShipping">Receive shipment</MudButton>
             }
-            @if (_order.Status == PurchaseOrderStatus.PendingApproval && _canEdit)
+            @if (_order.Status == PurchaseOrderStatus.Draft && _order.CanEdit)
+            {
+                <BusyButton Variant="Variant.Text" Color="Color.Error" Busy="_busy" OnClick="DiscardAsync">Discard draft</BusyButton>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Href="@($"purchase-orders/{Id}/edit")" StartIcon="@Icons.Material.Filled.Edit">Continue order</MudButton>
+            }
+            else if (_order.CanEdit)
             {
                 <MudButton Variant="Variant.Outlined" Href="@($"purchase-orders/{Id}/edit")" StartIcon="@Icons.Material.Filled.Edit">Edit</MudButton>
             }
@@ -46,8 +53,6 @@ else
         <MudGrid>
             <MudItem xs="12" sm="6" md="3"><MudText Typo="Typo.caption" Class="mud-text-secondary">Supplier</MudText><MudText>@_order.SupplierName</MudText></MudItem>
             <MudItem xs="6" md="2"><MudText Typo="Typo.caption" Class="mud-text-secondary">Order date</MudText><MudText>@LocalTime.FormatDate(_order.OrderDate)</MudText></MudItem>
-            @* A calendar date the user picked, not a timestamp — shown as-is, never time-zone shifted. *@
-            <MudItem xs="6" md="2"><MudText Typo="Typo.caption" Class="mud-text-secondary">Expected delivery</MudText><MudText>@(_order.ExpectedDeliveryDate?.ToString("yyyy-MM-dd") ?? "—")</MudText></MudItem>
             <MudItem xs="6" md="2"><MudText Typo="Typo.caption" Class="mud-text-secondary">Approved</MudText><MudText>@LocalTime.FormatDateTime(_order.ApprovedDate)</MudText></MudItem>
             <MudItem xs="6" md="3"><MudText Typo="Typo.caption" Class="mud-text-secondary">Sent</MudText><MudText>@LocalTime.FormatDateTime(_order.SentDate)</MudText></MudItem>
             @if (!string.IsNullOrWhiteSpace(_order.Notes))
@@ -110,6 +115,21 @@ else
         _order = null;
         _order = await Api.GetDetailAsync(Id);
         _notFound = _order == null;
+    }
+
+    private async Task DiscardAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync("Discard this draft?", $"{_order?.OrderNumber} will be removed from your purchase orders.",
+            yesText: "Discard", cancelText: "Keep it");
+        if (confirmed != true) return;
+        var (success, error) = await Api.DiscardDraftAsync(Id);
+        if (!success)
+        {
+            Snackbar.Add(error ?? "The draft couldn't be discarded.", Severity.Error);
+            return;
+        }
+        Snackbar.Add("Draft discarded.", Severity.Success);
+        Nav.NavigateTo("purchase-orders");
     }
 
     private async Task RunAsync(Func<Task<(bool Success, string? Error)>> action, string successMessage)

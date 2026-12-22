@@ -33,10 +33,10 @@ public class BlazorPurchaseOrderTests : BlazorTestBase
         // Create
         await GotoAppAsync("purchase-orders/new");
         await SelectOptionAsync("Supplier", supplier);
-        await PickAutocompleteAsync(Page.GetByLabel("Product 1"), $"POA-{stamp}", $"POA-{stamp}");
+        await PickAutocompleteAsync(Page.GetByLabel("Add an item"), $"POA-{stamp}", $"POA-{stamp}");
         await FillFieldAsync(Page.GetByLabel("Quantity").Nth(0), "10");
-        await FillFieldAsync(Page.GetByLabel("Est. unit cost").Nth(0), "2.50");
-        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create purchase order" }).ClickAsync();
+        await FillFieldAsync(Page.GetByLabel("Unit cost").Nth(0), "2.50");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create order" }).ClickAsync();
         await Page.WaitForURLAsync(new Regex(@"/purchase-orders/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
 
         var content = Page.Locator("article.content");
@@ -50,11 +50,10 @@ public class BlazorPurchaseOrderTests : BlazorTestBase
         // Edit: add a second line
         await Page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Edit", Exact = true }).ClickAsync();
         await Page.WaitForURLAsync(new Regex(@"/purchase-orders/\d+/edit$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
-        await Assertions.Expect(Page.GetByLabel("Product 1")).ToHaveValueAsync($"PO Item A {stamp} (POA-{stamp})");
-        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Add product" }).ClickAsync();
-        await PickAutocompleteAsync(Page.GetByLabel("Product 2"), $"POB-{stamp}", $"POB-{stamp}");
-        await FillFieldAsync(Page.GetByLabel("Quantity").Nth(1), "4");
-        await FillFieldAsync(Page.GetByLabel("Est. unit cost").Nth(1), "1.25");
+        await Assertions.Expect(Page.Locator($"[data-product='POA-{stamp}']")).ToContainTextAsync($"PO Item A {stamp}", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await PickAutocompleteAsync(Page.GetByLabel("Add an item"), $"POB-{stamp}", $"POB-{stamp}");
+        await FillFieldAsync(Page.GetByLabel("Quantity").First, "4");
+        await FillFieldAsync(Page.GetByLabel("Unit cost").First, "1.25");
         await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save changes" }).ClickAsync();
         await Page.WaitForURLAsync(detailsUrl, new PageWaitForURLOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(content).ToContainTextAsync($"PO Item B {stamp}");
@@ -81,6 +80,179 @@ public class BlazorPurchaseOrderTests : BlazorTestBase
         await Page.GotoAsync(detailsUrl);
         await Assertions.Expect(content.Locator(".mud-chip").First).ToHaveTextAsync("Received", new LocatorAssertionsToHaveTextOptions { Timeout = BootTimeoutMs });
         await Assertions.Expect(content).ToContainTextAsync("10");
+        await AssertNoBlazorErrorAsync();
+    }
+
+    /// <summary>An item that isn't in Products yet is created from the order form and lands on the order, for roles that may add products.</summary>
+    [Fact]
+    public async Task PurchaseOrder_CreateNewItem_IsAddedToTheOrder()
+    {
+        await LoginAsAdminAsync();
+        var supplier = await CreateTestSupplierAsync();
+        var stamp = Guid.NewGuid().ToString("N")[..8];
+
+        await GotoAppAsync("purchase-orders/new");
+        await Assertions.Expect(Page.GetByLabel("Expected delivery")).ToHaveCountAsync(0);
+        await SelectOptionAsync("Supplier", supplier);
+        var dialog = Page.Locator(".mud-dialog");
+        var shots = Environment.GetEnvironmentVariable("E2E_SHOTS");
+
+        async Task CreateItemAsync(string name, string sku, string cost)
+        {
+            await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create new item" }).ClickAsync();
+            await FillFieldAsync(dialog.GetByLabel("Item name"), name);
+            await FillFieldAsync(dialog.GetByLabel("SKU"), sku);
+            await FillFieldAsync(dialog.GetByLabel("Cost price"), cost);
+            await FillFieldAsync(dialog.GetByLabel("Markup %"), "50");
+            if (!string.IsNullOrEmpty(shots))
+            {
+                await Page.SetViewportSizeAsync(390, 844);
+                await Page.WaitForTimeoutAsync(500);
+                await Page.ScreenshotAsync(new() { Path = Path.Combine(shots, "new-item-phone.png") });
+            }
+            await dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Add to order" }).ClickAsync();
+            await Assertions.Expect(dialog).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+        }
+
+        await CreateItemAsync($"New Item A {stamp}", $"NIA-{stamp}", "12");
+        var lineA = Page.Locator($"[data-product='NIA-{stamp}']");
+        await Assertions.Expect(lineA).ToContainTextAsync($"New Item A {stamp}");
+        await Assertions.Expect(lineA.GetByLabel("Unit cost")).ToHaveValueAsync("12.00");
+        await CreateItemAsync($"New Item B {stamp}", $"NIB-{stamp}", "8");
+        await Assertions.Expect(Page.Locator($"[data-product='NIB-{stamp}']")).ToContainTextAsync($"New Item B {stamp}");
+        // Picking an item that's already there adds one more of it, not a second line.
+        await PickAutocompleteAsync(Page.GetByLabel("Add an item"), $"NIB-{stamp}", $"NIB-{stamp}");
+        await Assertions.Expect(Page.Locator(".po-line")).ToHaveCountAsync(2);
+        await Assertions.Expect(Page.Locator($"[data-product='NIB-{stamp}']").GetByLabel("Quantity")).ToHaveValueAsync("2");
+        if (!string.IsNullOrEmpty(shots))
+        {
+            await Page.WaitForTimeoutAsync(500);
+            await Page.ScreenshotAsync(new() { Path = Path.Combine(shots, "order-phone.png") });
+            await Page.SetViewportSizeAsync(1280, 800);
+            await Page.WaitForTimeoutAsync(500);
+            await Page.ScreenshotAsync(new() { Path = Path.Combine(shots, "order-desktop.png") });
+        }
+
+        await FillFieldAsync(lineA.GetByLabel("Quantity"), "10");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create order" }).ClickAsync();
+        await Page.WaitForURLAsync(new Regex(@"/purchase-orders/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+        var content = Page.Locator("article.content");
+        await Assertions.Expect(content).ToContainTextAsync($"New Item A {stamp}", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(content).ToContainTextAsync("₱136.00");
+        await AssertNoBlazorErrorAsync();
+    }
+
+    /// <summary>
+    /// A role that may only create orders: no "Create new item", but it can save a draft, come back to it, add to it
+    /// and finish it; a draft can't be approved or received, and a finished order can't be edited by that role.
+    /// </summary>
+    [Fact]
+    public async Task PurchaseOrder_Draft_SavedContinuedAndFinishedByItsCreator()
+    {
+        const string password = "Staff#Pass12";
+        var stamp = Guid.NewGuid().ToString("N")[..8];
+        await LoginAsAdminAsync();
+        var supplier = await CreateTestSupplierAsync();
+        var product = await CreateTestProductAsync();
+        var role = await Page.APIRequest.PostAsync("/api/roles", new APIRequestContextOptions
+        {
+            DataObject = new { name = $"E2E Buyer {stamp}", pages = new[] { "Purchase Order List", "Purchase Order Create" } }
+        });
+        Assert.True(role.Ok, await role.TextAsync());
+        var roleId = (await role.JsonAsync())!.Value.GetProperty("id").GetString();
+        var email = $"buyer-{stamp}@example.com";
+        var user = await Page.APIRequest.PostAsync("/api/users", new APIRequestContextOptions
+        {
+            DataObject = new { email, firstName = "Buyer", lastName = "Tester", password, roleIds = new[] { roleId }, requirePasswordChange = false }
+        });
+        Assert.True(user.Ok, await user.TextAsync());
+
+        await Context.ClearCookiesAsync();
+        await LoginAsync(email, password);
+        await GotoAppAsync("purchase-orders/new");
+        await Assertions.Expect(Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create order" })).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create new item" })).ToHaveCountAsync(0);
+
+        // A supplier is all a draft needs.
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save draft" }).ClickAsync();
+        await Assertions.Expect(Page.GetByText("Choose a supplier to save the draft")).ToBeVisibleAsync();
+        await SelectOptionAsync("Supplier", supplier);
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save draft" }).ClickAsync();
+        await Page.WaitForURLAsync(new Regex(@"/purchase-orders/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+        var chip = Page.Locator("article.content .mud-chip").First;
+        await Assertions.Expect(chip).ToHaveTextAsync("Draft", new LocatorAssertionsToHaveTextOptions { Timeout = UiTimeoutMs });
+        var id = Page.Url.Split('/').Last();
+
+        // Continue: an order still needs an item before it can be created.
+        await Page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Continue order" }).ClickAsync();
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create order" }).ClickAsync(new LocatorClickOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(Page.GetByText("add at least one item")).ToBeVisibleAsync();
+        await PickAutocompleteAsync(Page.GetByLabel("Add an item"), product, product);
+        await FillFieldAsync(Page.GetByLabel("Quantity").First, "3");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create order" }).ClickAsync();
+        await Page.WaitForURLAsync(new Regex(@"/purchase-orders/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(chip).ToHaveTextAsync("Pending approval", new LocatorAssertionsToHaveTextOptions { Timeout = UiTimeoutMs });
+
+        // Finished: no longer this role's to change.
+        await Assertions.Expect(Page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Edit", Exact = true })).ToHaveCountAsync(0);
+        Assert.Equal(403, (await Page.APIRequest.DeleteAsync($"/api/purchase-orders/{id}")).Status);
+        await AssertNoBlazorErrorAsync();
+    }
+
+    /// <summary>Dashboard "Quick order": the first item starts a draft, the next goes on it; drafts can't be approved and can be discarded.</summary>
+    [Fact]
+    public async Task QuickOrderWidget_StartsADraft_ThenAddsToIt()
+    {
+        await LoginAsAdminAsync();
+        var supplier = await CreateTestSupplierAsync();
+        var first = await CreateTestProductAsync();
+        var second = await CreateTestProductAsync();
+        var shots = Environment.GetEnvironmentVariable("E2E_SHOTS");
+
+        await GotoAppAsync("");
+        var widget = Page.Locator("[data-widget='QuickOrderWidget']");
+        var dialog = Page.Locator(".mud-dialog");
+        async Task AddAsync(string product, string quantity, bool newDraft)
+        {
+            await widget.GetByTestId("quick-order-add").ClickAsync(new LocatorClickOptions { Timeout = UiTimeoutMs });
+            await PickAutocompleteAsync(dialog.GetByLabel("Item"), product, product);
+            await FillFieldAsync(dialog.GetByLabel("Quantity"), quantity);
+            if (newDraft)
+            {
+                // Other tests may have left drafts, in which case the newest one is already chosen.
+                if (await dialog.GetByLabel("Supplier").CountAsync() == 0) await SelectOptionAsync("Purchase order", "New draft");
+                await SelectOptionAsync("Supplier", supplier);
+            }
+            if (!string.IsNullOrEmpty(shots))
+            {
+                await Page.SetViewportSizeAsync(390, 844);
+                await Page.WaitForTimeoutAsync(500);
+                await Page.ScreenshotAsync(new() { Path = Path.Combine(shots, newDraft ? "quick-order-new.png" : "quick-order-add.png") });
+            }
+            await dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Add to draft" }).ClickAsync();
+            await Assertions.Expect(dialog).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+        }
+
+        await AddAsync(first, "5", newDraft: true);
+        var row = widget.Locator("li", new LocatorLocatorOptions { HasTextString = supplier });
+        await Assertions.Expect(row).ToContainTextAsync("1 item", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await AddAsync(second, "2", newDraft: false);
+        await Assertions.Expect(row).ToContainTextAsync("2 items", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await AddAsync(first, "4", newDraft: false); // already on it: 5 + 4
+        await Assertions.Expect(row).ToContainTextAsync("2 items");
+        if (!string.IsNullOrEmpty(shots)) await widget.ScreenshotAsync(new() { Path = Path.Combine(shots, "quick-order-widget.png") });
+
+        await row.Locator("a").ClickAsync();
+        var line = Page.Locator(".po-line", new PageLocatorOptions { HasTextString = first });
+        await Assertions.Expect(line.GetByLabel("Quantity")).ToHaveValueAsync("9", new LocatorAssertionsToHaveValueOptions { Timeout = UiTimeoutMs });
+
+        var id = new Regex(@"/purchase-orders/(\d+)/edit").Match(Page.Url).Groups[1].Value;
+        Assert.Equal(400, (await Page.APIRequest.PostAsync($"/api/purchase-orders/{id}/approve")).Status);
+        await GotoAppAsync($"purchase-orders/{id}");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Discard draft" }).ClickAsync(new LocatorClickOptions { Timeout = UiTimeoutMs });
+        await dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Discard", Exact = true }).ClickAsync();
+        await Page.WaitForURLAsync("**/purchase-orders", new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+        Assert.Equal(404, (await Page.APIRequest.GetAsync($"/api/purchase-orders/{id}")).Status);
         await AssertNoBlazorErrorAsync();
     }
 }

@@ -40,7 +40,7 @@
                     {
                         <MudButton Size="Size.Small" Variant="Variant.Text" StartIcon="@Icons.Material.Filled.LocalShipping" Href="@($"shipments?poId={context.Id}")">Receive</MudButton>
                     }
-                    @if (context.Status == PurchaseOrderStatus.PendingApproval && _canEdit)
+                    @if (context.CanEdit)
                     {
                         <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Href="@($"purchase-orders/{context.Id}/edit")" aria-label="Edit" />
                     }

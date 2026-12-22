@@ -465,6 +465,20 @@ changed a label — don't reintroduce either.
 - Write-offs (outbound adjustments, including a CSV count lower than the system's) also come out of the
   batches, oldest first (`AdjustmentService`), so the batches keep adding up to the stock.
 
+### Purchase order drafts and quick add
+
+- **Draft** (`PurchaseOrder.Status`) comes before `PendingApproval`: "Save draft" on the order form needs only a supplier; items may be
+  missing or have no quantity yet. A draft can't be approved, sent or received, and is left out of supplier prices and item history.
+  "Create order" on it sets `PendingApproval` and today's order date; it can't go back. Only drafts can be discarded (soft delete).
+- Editing needs `PURCHASE_ORDERS_EDIT`, **or** `PURCHASE_ORDERS_CREATE` for a draft you started yourself (`MayEdit` in
+  `PurchaseOrdersApiController`; the DTOs carry `CanEdit`), so a role that can only create orders can finish its own.
+- **Items** are added with one search box, newest on top; an item already on the order gets one more. "Create new item"
+  (`QuickProductDialog`, needs `PRODUCTS_CREATE`; cost/markup need their "when adding" permissions) puts a new product straight on it.
+- **Dashboard "Quick order"** (`QuickOrderWidget`, `QuickOrderDialog`, needs `PURCHASE_ORDERS_CREATE`): one item onto a draft
+  (`POST api/purchase-orders/{id}/items`) or onto a new draft.
+- All online only, like creating an order. Phone forms use the `touch-form` class (16 px fields, so iPhone doesn't zoom in).
+  Tests: `BlazorPurchaseOrderTests`.
+
 ### Monthly stock count (Inventory → Monthly Stock Count, `/stock-count`, `StockCountApiController`)
 
 One `StockCountSheet` per tenant per month (`Period` "yyyy-MM"), with one `StockCount` line per product.

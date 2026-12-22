@@ -14,6 +14,8 @@ namespace Mercurius.Shared.Dashboard
         public const string Shortcuts = "ShortcutWidget";
         // Shortcut to Settings → Loyverse Sync with the last sync's time; for whoever may run the sync.
         public const string LoyverseSync = "LoyverseSyncWidget";
+        // Adds an item to a draft purchase order from a dialog.
+        public const string QuickOrder = "QuickOrderWidget";
     }
 
     // Only the widgets the user may see are filled in (and listed in VisibleWidgets) — each is

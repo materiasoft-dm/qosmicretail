@@ -14,7 +14,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Mercurius.Controllers.Api
 {
     // JSON equivalent of PurchaseOrdersController — mirrors its status state machine exactly:
-    // PendingApproval -> Approved -> OrderSent -> ReceivedComplete|ReceivedIncomplete. Each
+    // (Draft ->) PendingApproval -> Approved -> OrderSent -> ReceivedComplete|ReceivedIncomplete. Each
     // transition endpoint re-validates the current status server-side (never trusts the client),
     // same as the MVC actions.
     [ApiController]
@@ -30,7 +30,7 @@ namespace Mercurius.Controllers.Api
         public ActionResult<ListResultDto<PurchaseOrderListItemDto>> Get(CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
-            var orders = _unitOfWork.Query<PurchaseOrder>().OrderByDescending(o => o.OrderDate).ToList();
+            var orders = _unitOfWork.Query<PurchaseOrder>().Where(o => o.IsActive).OrderByDescending(o => o.OrderDate).ToList();
             var supplierIds = orders.Select(o => o.SupplierId).Distinct().ToList();
             var supplierLookup = _unitOfWork.Query<Supplier>().Where(s => supplierIds.Contains(s.Id)).ToDictionary(s => s.Id, s => s.Name ?? string.Empty);
 
@@ -40,7 +40,8 @@ namespace Mercurius.Controllers.Api
                 OrderNumber = o.OrderNumber,
                 SupplierName = supplierLookup.TryGetValue(o.SupplierId, out var n) ? n : string.Empty,
                 Status = o.Status,
-                OrderDate = o.OrderDate
+                OrderDate = o.OrderDate,
+                CanEdit = CanEdit(o)
             }).ToList();
             return Ok(new ListResultDto<PurchaseOrderListItemDto> { Items = items, Total = items.Count });
         }
@@ -50,7 +51,7 @@ namespace Mercurius.Controllers.Api
         public async Task<ActionResult<PurchaseOrderDetailDto>> GetDetail(int id, CancellationToken ct = default)
         {
             var order = await _unitOfWork.Repository<PurchaseOrder>().GetByIdAsync(id, ct);
-            if (order == null) return NotFound();
+            if (order == null || !order.IsActive) return NotFound();
 
             var supplier = await _unitOfWork.Repository<Supplier>().GetByIdAsync(order.SupplierId, ct);
             var items = (await _unitOfWork.Repository<PurchaseOrderItem>().FindAsync(poi => poi.PurchaseOrderId == order.Id, ct))
@@ -67,8 +68,8 @@ namespace Mercurius.Controllers.Api
                 SupplierId = order.SupplierId,
                 SupplierName = supplier?.Name ?? string.Empty,
                 Status = order.Status,
+                CanEdit = CanEdit(order),
                 OrderDate = order.OrderDate,
-                ExpectedDeliveryDate = order.ExpectedDeliveryDate,
                 ApprovedDate = order.ApprovedDate,
                 SentDate = order.SentDate,
                 Notes = order.Notes,
@@ -85,29 +86,34 @@ namespace Mercurius.Controllers.Api
         }
 
         // The classic Edit page never saved anything (it posted to an action that doesn't exist),
-        // so this is the first working PO edit. Only a PendingApproval order can change — after
-        // approval the approved contents are what the supplier gets.
+        // so this is the first working PO edit. Only a Draft or PendingApproval order can change — after
+        // approval the approved contents are what the supplier gets. Who may: see CanEdit.
         [HttpPut("{id}")]
-        [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_EDIT)]
         public async Task<IActionResult> Update(int id, UpdatePurchaseOrderRequest request, CancellationToken ct = default)
         {
             var order = await _unitOfWork.Repository<PurchaseOrder>().GetByIdAsync(id, ct);
-            if (order == null) return NotFound();
-            if (order.Status != "PendingApproval")
+            if (order == null || !order.IsActive) return NotFound();
+            if (!MayEdit(order)) return Forbid();
+            if (order.Status is not (Draft or "PendingApproval"))
             {
-                return BadRequest(new { error = "Only orders that are still pending approval can be edited." });
+                return BadRequest(new { error = "Only drafts and orders that are still pending approval can be edited." });
             }
-            if (request.SupplierId <= 0 || !request.Lines.Any(l => l.ProductId > 0 && l.Quantity > 0))
+            if (request.Draft && order.Status != Draft)
             {
-                return BadRequest(new { error = "Supplier and at least one valid product line are required." });
+                return BadRequest(new { error = "This order was already sent for approval, so it can't go back to a draft." });
             }
+            if (CheckLines(request.Draft, request.SupplierId, request.Lines) is string problem) return BadRequest(new { error = problem });
             if (!_unitOfWork.Query<Supplier>().Any(s => s.Id == request.SupplierId))
             {
                 return BadRequest(new { error = "That supplier doesn't exist." });
             }
 
+            if (order.Status == Draft && !request.Draft)
+            {
+                order.Status = "PendingApproval";
+                order.OrderDate = DateTime.UtcNow; // ordered now, not when the draft was started
+            }
             order.SupplierId = request.SupplierId;
-            order.ExpectedDeliveryDate = request.ExpectedDeliveryDate;
             order.Notes = request.Notes;
             order.UpdatedDate = DateTime.UtcNow;
             await _unitOfWork.Repository<PurchaseOrder>().UpdateAsync(order, ct);
@@ -117,7 +123,7 @@ namespace Mercurius.Controllers.Api
             {
                 await itemRepo.DeleteAsync(existing.Id, ct);
             }
-            foreach (var line in request.Lines.Where(l => l.ProductId > 0 && l.Quantity > 0))
+            foreach (var line in request.Lines)
             {
                 await itemRepo.AddAsync(new PurchaseOrderItem
                 {
@@ -162,10 +168,7 @@ namespace Mercurius.Controllers.Api
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE)]
         public async Task<IActionResult> Create(CreatePurchaseOrderRequest request, CancellationToken ct = default)
         {
-            if (request.SupplierId <= 0 || request.Lines.Count == 0 || request.Lines.Any(l => l.ProductId <= 0 || l.Quantity <= 0))
-            {
-                return BadRequest(new { error = "Supplier and at least one valid product line are required." });
-            }
+            if (CheckLines(request.Draft, request.SupplierId, request.Lines) is string problem) return BadRequest(new { error = problem });
             // Tenant-filtered lookups: another business's supplier or product isn't found.
             if (!_unitOfWork.Query<Supplier>().Any(s => s.Id == request.SupplierId))
             {
@@ -182,16 +185,15 @@ namespace Mercurius.Controllers.Api
                 SupplierId = request.SupplierId,
                 OrderNumber = $"PO-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString()[..4].ToUpper()}",
                 OrderDate = DateTime.UtcNow,
-                ExpectedDeliveryDate = request.ExpectedDeliveryDate,
                 Notes = request.Notes,
-                Status = "PendingApproval",
+                Status = request.Draft ? Draft : "PendingApproval",
                 CreatedDate = DateTime.UtcNow,
                 CreatedBy = CurrentUserId
             };
             await _unitOfWork.Repository<PurchaseOrder>().AddAsync(order, ct);
             await _unitOfWork.SaveChangesAsync(ct);
 
-            foreach (var line in request.Lines.Where(l => l.ProductId > 0 && l.Quantity > 0))
+            foreach (var line in request.Lines)
             {
                 await _unitOfWork.Repository<PurchaseOrderItem>().AddAsync(new PurchaseOrderItem
                 {
@@ -204,6 +206,77 @@ namespace Mercurius.Controllers.Api
             await _unitOfWork.SaveChangesAsync(ct);
 
             return Ok(new { id = order.Id, orderNumber = order.OrderNumber });
+        }
+
+        // ------------------------------------------------------------------ drafts
+
+        // The drafts the caller may add to, newest first.
+        [HttpGet("drafts")]
+        [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE)]
+        public ActionResult<List<PurchaseOrderDraftDto>> GetDrafts()
+        {
+            var drafts = _unitOfWork.Query<PurchaseOrder>().Where(o => o.IsActive && o.Status == Draft)
+                .OrderByDescending(o => o.OrderDate).ToList().Where(MayEdit).ToList();
+            var ids = drafts.Select(o => o.Id).ToList();
+            var supplierIds = drafts.Select(o => o.SupplierId).Distinct().ToList();
+            var suppliers = _unitOfWork.Query<Supplier>().Where(s => supplierIds.Contains(s.Id)).ToDictionary(s => s.Id, s => s.Name ?? string.Empty);
+            var counts = _unitOfWork.Query<PurchaseOrderItem>().Where(i => ids.Contains(i.PurchaseOrderId))
+                .GroupBy(i => i.PurchaseOrderId).Select(g => new { g.Key, Count = g.Count() }).ToDictionary(g => g.Key, g => g.Count);
+            return Ok(drafts.Select(o => new PurchaseOrderDraftDto
+            {
+                Id = o.Id,
+                OrderNumber = o.OrderNumber,
+                SupplierName = suppliers.GetValueOrDefault(o.SupplierId, string.Empty),
+                ItemCount = counts.GetValueOrDefault(o.Id)
+            }).ToList());
+        }
+
+        // Adds one item to a draft (the dashboard's quick add). An item already on it gets the quantity added.
+        [HttpPost("{id}/items")]
+        public async Task<IActionResult> AddDraftItem(int id, CreatePurchaseOrderLineRequest line, CancellationToken ct = default)
+        {
+            var order = await _unitOfWork.Repository<PurchaseOrder>().GetByIdAsync(id, ct);
+            if (order == null || !order.IsActive) return NotFound(new { error = "That draft no longer exists." });
+            if (!MayEdit(order)) return Forbid();
+            if (order.Status != Draft) return BadRequest(new { error = "That order is no longer a draft." });
+            if (line.Quantity <= 0) return BadRequest(new { error = "Enter a quantity." });
+            if (!_unitOfWork.Query<Product>().Any(p => p.Id == line.ProductId)) return BadRequest(new { error = "That item wasn't found." });
+
+            var repo = _unitOfWork.Repository<PurchaseOrderItem>();
+            var existing = (await repo.FindAsync(i => i.PurchaseOrderId == id && i.ProductId == line.ProductId, ct)).FirstOrDefault();
+            if (existing != null)
+            {
+                existing.Quantity += line.Quantity;
+                existing.EstimatedUnitCost = line.EstimatedUnitCost ?? existing.EstimatedUnitCost;
+                await repo.UpdateAsync(existing, ct);
+            }
+            else
+            {
+                await repo.AddAsync(new PurchaseOrderItem
+                {
+                    PurchaseOrderId = id, ProductId = line.ProductId, Quantity = line.Quantity, EstimatedUnitCost = line.EstimatedUnitCost
+                }, ct);
+            }
+            order.UpdatedDate = DateTime.UtcNow;
+            await _unitOfWork.Repository<PurchaseOrder>().UpdateAsync(order, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return Ok();
+        }
+
+        // Throws a draft away (soft delete). Anything past a draft is a record and stays.
+        [HttpDelete("{id}")]
+        public async Task<IActionResult> DiscardDraft(int id, CancellationToken ct = default)
+        {
+            var order = await _unitOfWork.Repository<PurchaseOrder>().GetByIdAsync(id, ct);
+            if (order == null || !order.IsActive) return NotFound();
+            if (!MayEdit(order)) return Forbid();
+            if (order.Status != Draft) return BadRequest(new { error = "Only drafts can be discarded." });
+
+            order.IsActive = false;
+            order.UpdatedDate = DateTime.UtcNow;
+            await _unitOfWork.Repository<PurchaseOrder>().UpdateAsync(order, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return Ok();
         }
 
         [HttpPost("{id}/approve")]
@@ -256,6 +329,26 @@ namespace Mercurius.Controllers.Api
             await _unitOfWork.Repository<PurchaseOrder>().UpdateAsync(order, ct);
             await _unitOfWork.SaveChangesAsync(ct);
             return Ok(new { status = order.Status });
+        }
+
+        private const string Draft = "Draft";
+
+        // The edit permission, or your own draft: a role that can only create orders must be able to finish one.
+        private bool MayEdit(PurchaseOrder order) =>
+            Has(Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_EDIT)
+            || (order.Status == Draft && order.CreatedBy == CurrentUserId && Has(Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE));
+
+        private bool CanEdit(PurchaseOrder order) => order.Status is Draft or "PendingApproval" && MayEdit(order);
+
+        private bool Has(string permission) => User.HasClaim(Mercurius.Common.Constants.MercuriusClaimTypes.AccessPages, permission);
+
+        // Null when fine. A draft only needs its supplier; the items and quantities can come later.
+        private static string? CheckLines(bool draft, int supplierId, List<CreatePurchaseOrderLineRequest> lines)
+        {
+            if (supplierId <= 0) return "Choose a supplier.";
+            if (lines.Any(l => l.ProductId <= 0 || l.Quantity < 0)) return "An item on this order isn't valid.";
+            if (!draft && (lines.Count == 0 || lines.Any(l => l.Quantity == 0))) return "Add at least one item, and a quantity for each.";
+            return null;
         }
 
         private Guid CurrentUserId =>

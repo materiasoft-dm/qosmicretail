@@ -46,7 +46,7 @@ namespace Mercurius.Controllers.Api
             var orderedQuery =
                 from line in _unitOfWork.Query<PurchaseOrderItem>()
                 join order in _unitOfWork.Query<PurchaseOrder>() on line.PurchaseOrderId equals order.Id
-                where order.IsActive && line.EstimatedUnitCost != null && line.EstimatedUnitCost > 0
+                where order.IsActive && order.Status != "Draft" && line.EstimatedUnitCost != null && line.EstimatedUnitCost > 0
                 select new { line.ProductId, order.SupplierId, UnitCost = line.EstimatedUnitCost!.Value, Date = order.OrderDate, order.OrderNumber };
             if (since.HasValue) orderedQuery = orderedQuery.Where(o => o.Date >= since.Value);
             var ordered = await orderedQuery.ToListAsync(ct);

@@ -27,14 +27,14 @@ public class PurchaseOrder : ITenantScoped
     // summary either). Confirmed via Mercurius.E2ETests.PurchaseOrderTests.
     public string OrderNumber { get; set; } = "";
 
-    /// <summary>Status: PendingApproval, Approved, OrderSent, ReceivedComplete, ReceivedIncomplete.</summary>
+    /// <summary>Status: Draft, PendingApproval, Approved, OrderSent, ReceivedComplete, ReceivedIncomplete.</summary>
     [Required]
     public string Status { get; set; } = "PendingApproval";
 
     /// <summary>Date the order was created.</summary>
     public DateTime OrderDate { get; set; } = DateTime.UtcNow;
 
-    /// <summary>Expected delivery date.</summary>
+    /// <summary>Expected delivery date. No longer shown or set (removed from the screens 2026-12 at DM's request); older orders keep theirs.</summary>
     public DateTime? ExpectedDeliveryDate { get; set; }
 
     /// <summary>Any notes or special instructions.</summary>

@@ -39,7 +39,9 @@ namespace Mercurius.Controllers.Api
             (DashboardWidgets.StockWarning, ModuleRegistry.Pages.CLIENT_DASHBOARD_StockWarningWidget),
             (DashboardWidgets.ExpiryAlerts, null),
             // No data of its own here: the widget reads api/admin/loyverse, which needs the same permission.
-            (DashboardWidgets.LoyverseSync, ModuleRegistry.Pages.CONFIG_LOYVERSE_SYNC)
+            (DashboardWidgets.LoyverseSync, ModuleRegistry.Pages.CONFIG_LOYVERSE_SYNC),
+            // Reads api/purchase-orders itself.
+            (DashboardWidgets.QuickOrder, ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE)
         };
 
         private readonly IUnitOfWork _unitOfWork;

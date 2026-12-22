@@ -3,9 +3,10 @@ using MudBlazor;
 namespace Mercurius.Client
 {
     // Display text and colours for PurchaseOrder.Status, matching the classic list's badges:
-    // PendingApproval -> Approved -> OrderSent -> ReceivedComplete | ReceivedIncomplete.
+    // (Draft ->) PendingApproval -> Approved -> OrderSent -> ReceivedComplete | ReceivedIncomplete.
     public static class PurchaseOrderStatus
     {
+        public const string Draft = "Draft";
         public const string PendingApproval = "PendingApproval";
         public const string Approved = "Approved";
         public const string OrderSent = "OrderSent";

@@ -135,6 +135,7 @@ else
         new(DashboardWidgets.StockWarning, "Stock watch", "Products running lowest", "bi-box-seam", "warning", false),
         new(DashboardWidgets.ExpiryAlerts, "Expiry alerts", "Batches expiring soon", "bi-hourglass-split", "danger", true),
         new(DashboardWidgets.LoyverseSync, "Loyverse sync", "Copy the latest from Loyverse to the server", "bi-arrow-repeat", "info", false),
+        new(DashboardWidgets.QuickOrder, "Quick order", "Add an item to a draft purchase order", "bi-clipboard-plus", "primary", false),
     };
 
     private static readonly List<Shortcut> Shortcuts = new()
@@ -299,6 +300,10 @@ else
 
                             case DashboardWidgets.LoyverseSync:
                                 <LoyverseSyncWidget />
+                                break;
+
+                            case DashboardWidgets.QuickOrder:
+                                <QuickOrderWidget />
                                 break;
                         }
         </text>

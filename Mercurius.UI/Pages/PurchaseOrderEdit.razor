@@ -5,6 +5,8 @@
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
 @inject IAuthorizationService Authorization
+@inject IDialogService DialogService
+@using Mercurius.Client.Pages.Dialogs
 
 <PageTitle>@(IsNew ? "New Purchase Order" : "Edit Purchase Order")</PageTitle>
 
@@ -25,76 +27,108 @@ else if (_lockedStatus != null)
 {
     <MudAlert Severity="Severity.Info">
         This order is @PurchaseOrderStatus.Label(_lockedStatus).ToLowerInvariant(), so it can no longer be edited.
-        Only orders that are still pending approval can change.
+        Only drafts and orders that are still pending approval can change.
     </MudAlert>
     <MudButton Class="mt-3" Href="@($"purchase-orders/{Id}")" StartIcon="@Icons.Material.Filled.ArrowBack">Back to the order</MudButton>
 }
 else
 {
-    <MudText Typo="Typo.h4" Class="mb-4">@(IsNew ? "New Purchase Order" : $"Edit {_orderNumber}")</MudText>
-
-    <MudPaper Class="pa-4" Elevation="2" Style="max-width:1100px;">
-        <MudGrid Spacing="3">
-            <MudItem xs="12" md="5">
-                <MudSelect T="int" @bind-Value="_supplierId" Label="Supplier" Variant="Variant.Outlined" Required="true">
-                    @foreach (var s in _suppliers)
-                    {
-                        <MudSelectItem T="int" Value="@s.Id">@s.Name</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" md="3">
-                <MudDatePicker @bind-Date="_expectedDelivery" Label="Expected delivery" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Clearable="true" />
-            </MudItem>
-            <MudItem xs="12">
-                <MudTextField @bind-Value="_notes" Label="Notes" Variant="Variant.Outlined" Lines="2" />
-            </MudItem>
-        </MudGrid>
-
-        <MudText Typo="Typo.h6" Class="mt-6 mb-2">Products to order</MudText>
-        @for (var i = 0; i < _lines.Count; i++)
-        {
-            var line = _lines[i];
-            var number = i + 1;
-            <MudGrid Spacing="2" Class="mb-1 align-center">
-                <MudItem xs="12" md="5">
-                    <MudAutocomplete T="ProductOptionDto" @bind-Value="line.Product" SearchFunc="SearchProductsAsync" ToStringFunc="DescribeProduct"
-                                     Label="@($"Product {number}")" Placeholder="Type a name, SKU or barcode" Variant="Variant.Outlined"
-                                     DebounceInterval="300" MaxItems="50" ResetValueOnEmptyText="true" Dense="true" />
-                </MudItem>
-                <MudItem xs="4" md="2">
-                    <MudNumericField T="decimal" @bind-Value="line.Quantity" Label="Quantity" Min="0" Format="0.##" Variant="Variant.Outlined" HideSpinButtons="true" />
-                </MudItem>
-                <MudItem xs="4" md="2">
-                    <MudNumericField T="decimal?" @bind-Value="line.EstimatedUnitCost" Label="Est. unit cost" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" />
-                </MudItem>
-                <MudItem xs="3" md="2">
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary d-block">Est. total</MudText>
-                    <MudText>@(line.EstimatedUnitCost.HasValue ? Money.Format(line.EstimatedUnitCost.Value * line.Quantity) : "-")</MudText>
-                </MudItem>
-                <MudItem xs="1" md="1">
-                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Error" aria-label="@($"Remove line {number}")"
-                                   Disabled="_lines.Count == 1" OnClick="@(() => _lines.Remove(line))" />
-                </MudItem>
-            </MudGrid>
-        }
-        <div class="d-flex justify-space-between align-center mt-2">
-            <BusyButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _lines.Add(new LineModel()))">Add product</BusyButton>
-            <MudText><b>Estimated total:</b> @Money.Format(EstimatedTotal)</MudText>
+    <div class="po-form touch-form">
+        <div class="po-head">
+            <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" OnClick="Cancel" Disabled="_busy" aria-label="Back without saving" Edge="Edge.Start" />
+            <MudText Typo="Typo.h4">@(IsNew ? "New Purchase Order" : _isDraft ? $"Draft {_orderNumber}" : $"Edit {_orderNumber}")</MudText>
         </div>
+
+        <section class="po-card po-details">
+            <MudSelect T="int?" @bind-Value="_supplierId" Label="Supplier" Variant="Variant.Outlined" Required="true">
+                @foreach (var s in _suppliers)
+                {
+                    <MudSelectItem T="int?" Value="@((int?)s.Id)">@s.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField @bind-Value="_notes" Label="Notes (optional)" Variant="Variant.Outlined" AutoGrow="true" Lines="1" MaxLines="5" />
+        </section>
+
+        <section class="po-card">
+            <div class="po-section-head">
+                <h2>Items@(_lines.Count > 0 ? $" ({_lines.Count})" : "")</h2>
+                @if (_canCreateProduct)
+                {
+                    <BusyButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PostAdd" OnClick="NewProductAsync">Create new item</BusyButton>
+                }
+            </div>
+            <MudAutocomplete T="ProductOptionDto" @ref="_search" Value="null" ValueChanged="AddProductAsync" SearchFunc="SearchProductsAsync" ToStringFunc="DescribeProduct"
+                             Label="Add an item" Placeholder="Name, SKU or barcode" Variant="Variant.Outlined" AdornmentIcon="@Icons.Material.Filled.Search"
+                             DebounceInterval="300" MaxItems="50" Clearable="false">
+                <ItemTemplate Context="product">
+                    <div class="po-option"><span>@product.Name</span><span class="po-sku">@product.ProductCode</span></div>
+                </ItemTemplate>
+                <NoItemsTemplate>
+                    <div class="pa-3 mud-text-secondary">No item matches.@(_canCreateProduct ? " Use Create new item to add it." : "")</div>
+                </NoItemsTemplate>
+            </MudAutocomplete>
+
+            @if (_lines.Count == 0)
+            {
+                <div class="po-empty">
+                    <i class="bi bi-box-seam" aria-hidden="true"></i>
+                    <span>Search above to add the items you want to order.</span>
+                </div>
+            }
+            else
+            {
+                <ul class="po-lines">
+                    @foreach (var line in _lines)
+                    {
+                        <li class="po-line" @key="line" data-product="@line.Product.ProductCode">
+                            <div class="po-name">
+                                <span>@line.Product.Name</span>
+                                <span class="po-sku">@line.Product.ProductCode</span>
+                            </div>
+                            <MudIconButton Class="po-remove" Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="@($"Remove {line.Product.Name}")"
+                                           OnClick="@(() => _lines.Remove(line))" />
+                            <div class="po-qty">
+                                <MudIconButton Icon="@Icons.Material.Filled.Remove" aria-label="@($"One less {line.Product.Name}")" Disabled="@(line.Quantity <= 1)"
+                                               OnClick="@(() => line.Quantity = Math.Max(1, line.Quantity - 1))" />
+                                <MudNumericField T="decimal" @bind-Value="line.Quantity" Label="Quantity" Min="0" Format="0.##" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                 HideSpinButtons="true" Immediate="true" InputMode="@(InputMode.@decimal)" />
+                                <MudIconButton Icon="@Icons.Material.Filled.Add" aria-label="@($"One more {line.Product.Name}")" OnClick="@(() => line.Quantity++)" />
+                            </div>
+                            <div class="po-cost">
+                                <MudNumericField T="decimal?" @bind-Value="line.EstimatedUnitCost" Label="Unit cost" Min="0" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                 HideSpinButtons="true" InputMode="@(InputMode.@decimal)" />
+                            </div>
+                            <div class="po-line-total">
+                                <span class="po-line-label">Line total</span>
+                                <strong>@(line.EstimatedUnitCost.HasValue ? Money.Format(line.EstimatedUnitCost.Value * line.Quantity) : "–")</strong>
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
 
         @if (_error != null)
         {
-            <MudAlert Severity="Severity.Error" Class="mt-4">@_error</MudAlert>
+            <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>
         }
 
-        <div class="d-flex justify-space-between mt-6">
-            <BusyButton OnClick="Cancel" Disabled="_busy">Cancel</BusyButton>
-            <BusyButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync" Busy="_busy">
-                @(IsNew ? "Create purchase order" : "Save changes")
+        @* Stays at the bottom of the screen, so the total and the button are in reach however long the order is. *@
+        <div class="po-bar">
+            <div class="po-total">
+                <span>Estimated total</span>
+                <strong>@Money.Format(EstimatedTotal)</strong>
+            </div>
+            <BusyButton Class="po-cancel" OnClick="Cancel" Disabled="_busy">Cancel</BusyButton>
+            @if (IsNew || _isDraft)
+            {
+                <BusyButton Variant="Variant.Outlined" Size="Size.Large" OnClick="@(() => SaveAsync(true))" Disabled="_busy">Save draft</BusyButton>
+            }
+            <BusyButton Color="Color.Primary" Variant="Variant.Filled" Size="Size.Large" OnClick="@(() => SaveAsync(false))" Busy="_busy">
+                @(IsNew || _isDraft ? "Create order" : "Save changes")
             </BusyButton>
         </div>
-    </MudPaper>
+    </div>
 }
 
 @code {
@@ -104,6 +138,8 @@ else
     private bool IsNew => Id <= 0;
     // One page, two routes with different permissions: creating needs Create, editing needs Edit.
     private bool _accessDenied;
+    private bool _canCreateProduct;
+    private bool _isDraft;
     private bool _loading = true;
     private bool _notFound;
     private bool _busy;
@@ -111,16 +147,18 @@ else
     private string? _error;
     private string _orderNumber = string.Empty;
     private List<SupplierOptionDto> _suppliers = new();
-    private int _supplierId;
-    private DateTime? _expectedDelivery;
+    private int? _supplierId;
     private string? _notes;
+    // Newest first, so an item just added shows right under the search box. Saved in the order they were added.
     private List<LineModel> _lines = new();
+    private MudAutocomplete<ProductOptionDto>? _search;
+    private string? _unmatchedSearch;
 
     private decimal EstimatedTotal => _lines.Sum(l => (l.EstimatedUnitCost ?? 0m) * l.Quantity);
 
     private sealed class LineModel
     {
-        public ProductOptionDto? Product { get; set; }
+        public required ProductOptionDto Product { get; init; }
         public decimal Quantity { get; set; } = 1;
         public decimal? EstimatedUnitCost { get; set; }
     }
@@ -142,23 +180,25 @@ else
         _error = null;
 
         var user = (await AuthState).User;
-        var policy = IsNew ? ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE : ModuleRegistry.Pages.PURCHASE_ORDERS_EDIT;
+        // Editing also covers your own draft with only the Create permission: the server says (CanEdit, below).
+        var policy = IsNew ? ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE : ModuleRegistry.Pages.PURCHASE_ORDERS_LIST;
         _accessDenied = !(await Authorization.AuthorizeAsync(user, policy)).Succeeded;
+        _isDraft = false;
         if (_accessDenied)
         {
             _loading = false;
             return;
         }
 
+        _canCreateProduct = user.Can(ModuleRegistry.Pages.PRODUCTS_CREATE);
         _suppliers = await Api.GetSuppliersAsync();
 
         if (IsNew)
         {
             _orderNumber = string.Empty;
-            _supplierId = 0;
-            _expectedDelivery = null;
+            _supplierId = null;
             _notes = null;
-            _lines = new List<LineModel> { new() };
+            _lines = new();
             _loading = false;
             return;
         }
@@ -170,9 +210,16 @@ else
             _loading = false;
             return;
         }
-        if (order.Status != PurchaseOrderStatus.PendingApproval)
+        _isDraft = order.Status == PurchaseOrderStatus.Draft;
+        if (!_isDraft && order.Status != PurchaseOrderStatus.PendingApproval)
         {
             _lockedStatus = order.Status;
+        }
+        else if (!order.CanEdit)
+        {
+            _accessDenied = true;
+            _loading = false;
+            return;
         }
 
         _orderNumber = order.OrderNumber;
@@ -182,40 +229,79 @@ else
         {
             _suppliers.Add(new SupplierOptionDto { Id = order.SupplierId, Name = order.SupplierName });
         }
-        _expectedDelivery = order.ExpectedDeliveryDate;
         _notes = order.Notes;
         _lines = order.Items.Select(i => new LineModel
         {
             Product = new ProductOptionDto { Id = i.ProductId, Name = i.ProductName, ProductCode = i.ProductCode },
             Quantity = i.Quantity,
             EstimatedUnitCost = i.EstimatedUnitCost
-        }).ToList();
-        if (_lines.Count == 0) _lines.Add(new LineModel());
+        }).Reverse().ToList();
         _loading = false;
     }
 
-    private async Task<IEnumerable<ProductOptionDto>> SearchProductsAsync(string? value, CancellationToken token) =>
-        await Api.GetProductsAsync(value, token);
+    private async Task<IEnumerable<ProductOptionDto>> SearchProductsAsync(string? value, CancellationToken token)
+    {
+        var found = await Api.GetProductsAsync(value, token);
+        _unmatchedSearch = found.Count == 0 ? value?.Trim() : null;
+        return found;
+    }
+
+    private async Task AddProductAsync(ProductOptionDto? product)
+    {
+        if (product == null) return;
+        AddLine(product, null);
+        if (_search != null) await _search.ClearAsync();
+    }
+
+    // An item already on the order gets one more instead of a second line.
+    private void AddLine(ProductOptionDto product, decimal? cost)
+    {
+        var line = _lines.FirstOrDefault(l => l.Product.Id == product.Id);
+        if (line != null)
+        {
+            line.Quantity++;
+            Snackbar.Add($"{product.Name} is already on this order. Quantity is now {line.Quantity:0.##}.", Severity.Info);
+            return;
+        }
+        _lines.Insert(0, new LineModel { Product = product, EstimatedUnitCost = cost });
+    }
+
+    // For an item that isn't in Products yet: creates it in a dialog and puts it on the order.
+    private async Task NewProductAsync()
+    {
+        var created = await QuickProductDialog.ShowAsync(DialogService, (await AuthState).User, _unmatchedSearch, "Add to order");
+        if (created == null) return;
+
+        _unmatchedSearch = null;
+        if (_search != null) await _search.ClearAsync();
+        AddLine(created.Product, created.CostPrice);
+    }
 
     private static string DescribeProduct(ProductOptionDto? product) =>
         product == null ? string.Empty : $"{product.Name} ({product.ProductCode})";
 
-    private async Task SaveAsync()
+    private async Task SaveAsync(bool draft)
     {
         _error = null;
-        var lines = _lines.Where(l => l.Product != null && l.Quantity > 0)
-            .Select(l => new CreatePurchaseOrderLineRequest { ProductId = l.Product!.Id, Quantity = l.Quantity, EstimatedUnitCost = l.EstimatedUnitCost })
+        if (draft && _supplierId is not > 0)
+        {
+            _error = "Choose a supplier to save the draft. Items can be added later.";
+            return;
+        }
+        if (!draft && (_supplierId is not > 0 || _lines.Count == 0))
+        {
+            _error = "Choose a supplier and add at least one item.";
+            return;
+        }
+        var noQuantity = _lines.FirstOrDefault(l => l.Quantity <= 0);
+        if (!draft && noQuantity != null)
+        {
+            _error = $"Enter a quantity for {noQuantity.Product.Name}, or remove it.";
+            return;
+        }
+        var lines = _lines.AsEnumerable().Reverse()
+            .Select(l => new CreatePurchaseOrderLineRequest { ProductId = l.Product.Id, Quantity = l.Quantity, EstimatedUnitCost = l.EstimatedUnitCost })
             .ToList();
-        if (_supplierId <= 0 || lines.Count == 0)
-        {
-            _error = "Choose a supplier and at least one product with a quantity above zero.";
-            return;
-        }
-        if (_lines.Any(l => l.Product == null && l.Quantity > 0 && _lines.Count > 1))
-        {
-            _error = "Every line needs a product — remove the lines you don't need.";
-            return;
-        }
 
         _busy = true;
         try
@@ -224,8 +310,8 @@ else
             {
                 var (newId, error) = await Api.CreateAsync(new CreatePurchaseOrderRequest
                 {
-                    SupplierId = _supplierId,
-                    ExpectedDeliveryDate = _expectedDelivery,
+                    Draft = draft,
+                    SupplierId = _supplierId!.Value,
                     Notes = _notes,
                     Lines = lines
                 });
@@ -234,15 +320,15 @@ else
                     _error = error;
                     return;
                 }
-                Snackbar.Add("Purchase order created.", Severity.Success);
+                Snackbar.Add(draft ? "Draft saved." : "Purchase order created.", Severity.Success);
                 Nav.NavigateTo($"purchase-orders/{newId}");
             }
             else
             {
                 var (success, error) = await Api.UpdateAsync(Id, new UpdatePurchaseOrderRequest
                 {
-                    SupplierId = _supplierId,
-                    ExpectedDeliveryDate = _expectedDelivery,
+                    Draft = draft,
+                    SupplierId = _supplierId!.Value,
                     Notes = _notes,
                     Lines = lines
                 });
@@ -251,7 +337,7 @@ else
                     _error = error;
                     return;
                 }
-                Snackbar.Add("Purchase order saved.", Severity.Success);
+                Snackbar.Add(draft ? "Draft saved." : _isDraft ? "Purchase order created." : "Purchase order saved.", Severity.Success);
                 Nav.NavigateTo($"purchase-orders/{Id}");
             }
         }

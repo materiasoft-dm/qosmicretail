@@ -1,0 +1,60 @@
+@* Dashboard: put an item on a draft purchase order without leaving the page, and pick up the drafts already started. Online only. *@
+@using Mercurius.Client.Pages.Dialogs
+@inject PurchaseOrdersApiClient Api
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<BusyButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" StartIcon="@Icons.Material.Filled.AddShoppingCart" OnClick="AddAsync"
+            data-testid="quick-order-add">Add item to an order</BusyButton>
+@if (_failed)
+{
+    <div class="qo-note">Your drafts couldn't be loaded. Check the connection.</div>
+}
+else if (_drafts is { Count: 0 })
+{
+    <div class="qo-note">No drafts yet. Adding an item starts one.</div>
+}
+else if (_drafts != null)
+{
+    <div class="mud-text-secondary mt-3 mb-1">@_drafts.Count @(_drafts.Count == 1 ? "draft" : "drafts") to finish</div>
+    <ul class="qo-list">
+        @foreach (var draft in _drafts.Take(4))
+        {
+            <li>
+                <a class="qo-main" href="@($"purchase-orders/{draft.Id}/edit")">@draft.SupplierName<span class="qo-sub">@draft.OrderNumber</span></a>
+                <span class="qo-count">@draft.ItemCount @(draft.ItemCount == 1 ? "item" : "items")</span>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    private List<PurchaseOrderDraftDto>? _drafts;
+    private bool _failed;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _drafts = await Api.GetDraftsAsync();
+            _failed = false;
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+        }
+    }
+
+    private async Task AddAsync()
+    {
+        await LoadAsync(); // someone may have finished a draft since the page opened
+        var parameters = new DialogParameters<QuickOrderDialog> { { d => d.Drafts, _drafts ?? new() } };
+        var dialog = await DialogService.ShowAsync<QuickOrderDialog>("Add item to an order", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true, BackdropClick = false });
+        if (await dialog.Result is not { Canceled: false, Data: string message }) return;
+        Snackbar.Add(message, Severity.Success);
+        await LoadAsync();
+    }
+}

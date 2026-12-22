@@ -31,10 +31,10 @@ public class PurchaseOrderTests : BlazorTestBase
 
         await GotoAppAsync("purchase-orders/new");
         await SelectOptionAsync("Supplier", supplierName);
-        await PickAutocompleteAsync(Page.GetByLabel("Product 1"), productName, productName);
+        await PickAutocompleteAsync(Page.GetByLabel("Add an item"), productName, productName);
         await FillFieldAsync(Page.GetByLabel("Quantity").Nth(0), "25");
-        await FillFieldAsync(Page.GetByLabel("Est. unit cost").Nth(0), "4.50");
-        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create purchase order" }).ClickAsync();
+        await FillFieldAsync(Page.GetByLabel("Unit cost").Nth(0), "4.50");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create order" }).ClickAsync();
         await Page.WaitForURLAsync(new System.Text.RegularExpressions.Regex(@"/purchase-orders/\d+$"),
             new PageWaitForURLOptions { Timeout = UiTimeoutMs });
 

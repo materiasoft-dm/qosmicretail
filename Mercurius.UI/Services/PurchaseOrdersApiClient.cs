@@ -42,6 +42,23 @@ namespace Mercurius.Client.Services
             return (false, await ReadErrorAsync(response, "Failed to save purchase order."));
         }
 
+        public async Task<List<PurchaseOrderDraftDto>> GetDraftsAsync() =>
+            await _http.GetFromJsonAsync<List<PurchaseOrderDraftDto>>("api/purchase-orders/drafts") ?? new();
+
+        public async Task<(bool Success, string? Error)> AddDraftItemAsync(int id, CreatePurchaseOrderLineRequest line)
+        {
+            var response = await _http.PostAsJsonAsync($"api/purchase-orders/{id}/items", line);
+            if (response.IsSuccessStatusCode) return (true, null);
+            return (false, await ReadErrorAsync(response, "The item couldn't be added."));
+        }
+
+        public async Task<(bool Success, string? Error)> DiscardDraftAsync(int id)
+        {
+            var response = await _http.DeleteAsync($"api/purchase-orders/{id}");
+            if (response.IsSuccessStatusCode) return (true, null);
+            return (false, await ReadErrorAsync(response, "The draft couldn't be discarded."));
+        }
+
         public Task<(bool Success, string? Error)> ApproveAsync(int id) => PostTransitionAsync($"api/purchase-orders/{id}/approve");
         public Task<(bool Success, string? Error)> MarkSentAsync(int id) => PostTransitionAsync($"api/purchase-orders/{id}/mark-sent");
         public Task<(bool Success, string? Error)> MarkReceivedAsync(int id, bool isComplete) =>

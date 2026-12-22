@@ -1,0 +1,144 @@
+@* The dashboard's quick add: one item onto a draft purchase order, or onto a new draft for a chosen supplier. Returns what was done, as text. *@
+@inject PurchaseOrdersApiClient Api
+@inject IDialogService DialogService
+
+<MudDialog Class="touch-form">
+    <DialogContent>
+        <MudGrid Spacing="2">
+            <MudItem xs="12">
+                <MudAutocomplete T="ProductOptionDto" @bind-Value="_product" SearchFunc="SearchAsync" ToStringFunc="@(p => p == null ? string.Empty : $"{p.Name} ({p.ProductCode})")"
+                                 Label="Item" Placeholder="Name, SKU or barcode" Variant="Variant.Outlined" AdornmentIcon="@Icons.Material.Filled.Search"
+                                 DebounceInterval="300" MaxItems="50" ResetValueOnEmptyText="true">
+                    <NoItemsTemplate><div class="pa-3 mud-text-secondary">No item matches.</div></NoItemsTemplate>
+                </MudAutocomplete>
+                @if (_user.Can(ModuleRegistry.Pages.PRODUCTS_CREATE))
+                {
+                    <BusyButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PostAdd" OnClick="NewProductAsync">Create new item</BusyButton>
+                }
+            </MudItem>
+            <MudItem xs="6"><MudNumericField T="decimal" @bind-Value="_quantity" Label="Quantity" Min="0" Format="0.##" Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" /></MudItem>
+            <MudItem xs="6"><MudNumericField T="decimal?" @bind-Value="_cost" Label="Unit cost" Min="0" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" /></MudItem>
+            <MudItem xs="12">
+                <MudSelect T="int" @bind-Value="_draftId" Label="Purchase order" Variant="Variant.Outlined">
+                    @foreach (var draft in Drafts)
+                    {
+                        <MudSelectItem T="int" Value="@draft.Id">@draft.SupplierName · @draft.OrderNumber</MudSelectItem>
+                    }
+                    <MudSelectItem T="int" Value="0">New draft</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            @if (_draftId == 0)
+            {
+                <MudItem xs="12">
+                    <MudSelect T="int?" @bind-Value="_supplierId" Label="Supplier" Variant="Variant.Outlined">
+                        @foreach (var s in _suppliers)
+                        {
+                            <MudSelectItem T="int?" Value="@((int?)s.Id)">@s.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+            }
+        </MudGrid>
+        @if (_error != null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>
+        }
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => Dialog.Cancel())" Disabled="_busy">Cancel</BusyButton>
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" Busy="_busy" OnClick="SaveAsync">Add to draft</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const string Unreachable = "The server couldn't be reached. Adding to an order needs a connection.";
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    [Parameter] public List<PurchaseOrderDraftDto> Drafts { get; set; } = new();
+
+    private System.Security.Claims.ClaimsPrincipal _user = new();
+    private List<SupplierOptionDto> _suppliers = new();
+    private ProductOptionDto? _product;
+    private decimal _quantity = 1;
+    private decimal? _cost;
+    private int _draftId; // 0 = a new draft
+    private int? _supplierId;
+    private string? _unmatchedSearch;
+    private bool _busy;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _draftId = Drafts.FirstOrDefault()?.Id ?? 0;
+        _user = (await AuthState).User;
+        try
+        {
+            _suppliers = await Api.GetSuppliersAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _error = Unreachable;
+        }
+    }
+
+    private async Task<IEnumerable<ProductOptionDto>> SearchAsync(string? value, CancellationToken token)
+    {
+        var found = await Api.GetProductsAsync(value, token);
+        _unmatchedSearch = found.Count == 0 ? value?.Trim() : null;
+        return found;
+    }
+
+    private async Task NewProductAsync()
+    {
+        var created = await QuickProductDialog.ShowAsync(DialogService, _user, _unmatchedSearch, "Create item");
+        if (created == null) return;
+        _product = created.Product;
+        _cost = created.CostPrice ?? _cost;
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = _product == null ? "Choose an item."
+            : _quantity <= 0 ? "Enter a quantity."
+            : _draftId == 0 && _supplierId is not > 0 ? "Choose the supplier for the new draft."
+            : null;
+        if (_error != null) return;
+
+        _busy = true;
+        try
+        {
+            var line = new CreatePurchaseOrderLineRequest { ProductId = _product!.Id, Quantity = _quantity, EstimatedUnitCost = _cost };
+            string supplier;
+            if (_draftId == 0)
+            {
+                var (id, error) = await Api.CreateAsync(new CreatePurchaseOrderRequest { Draft = true, SupplierId = _supplierId!.Value, Lines = new() { line } });
+                if (id == null)
+                {
+                    _error = error;
+                    return;
+                }
+                supplier = _suppliers.First(s => s.Id == _supplierId).Name;
+            }
+            else
+            {
+                var (success, error) = await Api.AddDraftItemAsync(_draftId, line);
+                if (!success)
+                {
+                    _error = error;
+                    return;
+                }
+                supplier = Drafts.First(d => d.Id == _draftId).SupplierName;
+            }
+            Dialog.Close(DialogResult.Ok($"{_product.Name} added to the draft for {supplier}."));
+        }
+        catch (HttpRequestException)
+        {
+            _error = Unreachable;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

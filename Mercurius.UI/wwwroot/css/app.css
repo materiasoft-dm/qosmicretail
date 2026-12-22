@@ -564,3 +564,8 @@ code {
 .signin-link { padding: 6px 0; border: 0; background: none; color: #047857; font: inherit; font-size: 0.9rem; font-weight: 500; text-decoration: none; cursor: pointer; }
 .signin-link:hover { text-decoration: underline; color: #065f46; }
 .signin-note { margin: 0 0 1rem; text-align: center; color: #78716c; font-size: 0.85rem; }
+
+/* iPhone zooms the page into any field whose text is under 16px. Forms made for phones opt out of that. */
+@media (max-width: 700px) {
+    .touch-form input, .touch-form textarea, .touch-form .mud-select-input { font-size: 16px !important; }
+}
