@@ -84,6 +84,48 @@ window.mercuriusPrint = {
             w.print();
         }, 100);
         return true;
+    },
+
+    // Prints a customer receipt on a thermal printer. receipt = { title, rows: [{ left, right, style }] };
+    // a row with only `left` is a line of text, with both a label and an amount, with neither a rule.
+    // The width follows the paper chosen in the print dialog: 58 mm paper prints 48 mm wide, 80 mm prints
+    // 72 mm. Black only and no thin type: a thermal head can't print grey.
+    printReceipt: function (receipt) {
+        var w = window.open('', '_blank', 'width=380,height=640');
+        if (!w) {
+            return false; // popup blocked
+        }
+        var doc = w.document;
+        doc.open();
+        doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><title></title>' +
+            '<style>@page{margin:0}*{box-sizing:border-box}' +
+            'body{margin:0 auto;padding:2mm 0 6mm;width:70mm;font:500 12px/1.3 Arial,Helvetica,sans-serif;color:#000;background:#fff}' +
+            '@media (max-width:66mm){body{width:46mm;font-size:10.5px}}' +
+            '.row{display:flex;justify-content:space-between;gap:2mm}.row>:first-child{min-width:0;overflow-wrap:anywhere}' +
+            '.row>:last-child:not(:first-child){text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}' +
+            '.wrap>:first-child{flex-shrink:0}.wrap>:last-child:not(:first-child){white-space:normal;overflow-wrap:anywhere}' +
+            '.center{display:block;text-align:center}.big{font-size:1.35em;font-weight:700}.small{font-size:.9em}' +
+            '.item{margin-top:1mm;font-weight:700}.indent{padding-left:2mm}.total{font-size:1.3em;font-weight:700}' +
+            '.rule{border-top:1px dashed #000;margin:1.5mm 0}</style></head><body></body></html>');
+        doc.close();
+        doc.title = receipt.title;
+        receipt.rows.forEach(function (row) {
+            var el = doc.createElement('div');
+            el.className = row.style === 'rule' ? 'rule' : 'row ' + (row.style || 'wrap');
+            [row.left, row.right].forEach(function (text) {
+                if (text === null || text === undefined) return;
+                var part = doc.createElement('div');
+                part.textContent = text;
+                el.appendChild(part);
+            });
+            doc.body.appendChild(el);
+        });
+        setTimeout(function () {
+            w.focus();
+            w.onafterprint = function () { w.close(); };
+            w.print();
+        }, 100);
+        return true;
     }
 };
 

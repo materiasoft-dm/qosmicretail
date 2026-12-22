@@ -18,3 +18,10 @@
 .ticket-line-main {
     min-width: 0;
 }
+
+/* The sale just made, with its receipt button, until the next one starts. */
+.last-sale {
+    padding: 12px;
+    border-radius: 8px;
+    background: var(--mud-palette-background-gray);
+}

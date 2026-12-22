@@ -19,6 +19,10 @@ namespace Mercurius.Shared.Account
         // branches they can switch to.
         public int? CurrentLocationId { get; set; }
         public string? CurrentLocationName { get; set; }
+        // Printed on receipts, so the till has them offline too. VatRate is 0 when the business doesn't show VAT.
+        public string? CurrentLocationAddress { get; set; }
+        public string? CurrentLocationPhone { get; set; }
+        public decimal VatRate { get; set; }
         public List<BranchOptionDto> Branches { get; set; } = new();
         // Daily database snapshots exist only on the SQLite provider.
         public bool DatabaseBackupsEnabled { get; set; }

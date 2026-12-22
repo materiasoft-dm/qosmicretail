@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Services;
 using Mercurius.Shared.Invoices;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -346,6 +347,7 @@ namespace Mercurius.Controllers.Api
             }).ToList();
 
             var locationName = _unitOfWork.Query<Location>().Where(l => l.Id == invoice.LocationId).Select(l => l.Name).FirstOrDefault();
+            var (locationAddress, locationPhone) = await CurrentUserProfileService.BranchContactAsync(_unitOfWork, invoice.LocationId, ct);
             userNames.TryGetValue(invoice.CreatedBy.ToString(), out var cashierName);
             var isLoyverse = invoice.SourceChannel == "Loyverse";
 
@@ -366,6 +368,8 @@ namespace Mercurius.Controllers.Api
                 SourceChannel = invoice.SourceChannel,
                 SourceDeviceName = invoice.SourceDeviceName,
                 LocationName = locationName,
+                LocationAddress = locationAddress,
+                LocationPhone = locationPhone,
                 // A Loyverse import's CreatedBy is whoever ran the sync, not who rang the sale up.
                 CashierName = isLoyverse ? null : cashierName,
                 Notes = invoice.Notes,

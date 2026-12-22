@@ -128,6 +128,12 @@ public class DiscountTests : BlazorTestBase
         await ExpectClosedAsync();
     }
 
+    private async Task<ILocator> PrintReceiptAsync(ILocator button)
+    {
+        var popup = await Page.RunAndWaitForPopupAsync(() => button.ClickAsync(new LocatorClickOptions { Timeout = UiTimeoutMs }));
+        return popup.Locator("body");
+    }
+
     private async Task<decimal> TodaysNetSalesAsync()
     {
         var response = await Context.APIRequest.GetAsync("/api/dashboard/day?utcOffsetMinutes=0");
@@ -213,7 +219,7 @@ public class DiscountTests : BlazorTestBase
     public async Task Tax_ShowsTheVatInsideSales_OnReportsAndPrintout_UntilSwitchedOff()
     {
         await LoginAsAdminAsync();
-        var name = $"VAT {Guid.NewGuid():N}"[..12];
+        var name = $"Suki {Guid.NewGuid():N}"[..12];
         await AddDiscountAsync(name, true, 20);
         var product = await CreateTestProductAsync("E2E Vat");
         var productId = int.Parse(Page.Url.Split('/')[^1]);
@@ -224,14 +230,22 @@ public class DiscountTests : BlazorTestBase
         await Dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Charge Card" }).ClickAsync();
         await ExpectClosedAsync();
 
-        // ₱8 was charged after the discount: 8 × 12 / 112 = ₱0.86.
+        // ₱8 was charged after the discount: 8 × 12 / 112 = ₱0.86. First on the customer's receipt, from the till...
+        await Context.AddInitScriptAsync("window.print = () => {}");
+        var receipt = await PrintReceiptAsync(Page.GetByTestId("last-sale").GetByRole(AriaRole.Button));
+        await Assertions.Expect(receipt).ToContainTextAsync("No.INV-");
+        await Assertions.Expect(receipt).ToContainTextAsync($"{product}1 x ₱10.00₱10.00{name} (20%)-₱2.00");
+        await Assertions.Expect(receipt).ToContainTextAsync("Subtotal₱10.00Discount-₱2.00TOTAL₱8.00Card₱8.00");
+        await Assertions.Expect(receipt).ToContainTextAsync("Sales without VAT₱7.14VAT (12%) included₱0.86");
+        await receipt.Page.CloseAsync();
+
+        // ...then on the reports.
         await GotoAppAsync($"reports/item-sales?productId={productId}");
         var slow = new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs };
         var vatTile = Page.Locator("#itemSalesSummary .rep-tile").Filter(new LocatorFilterOptions { HasTextString = "VAT (12%) included" });
         await Assertions.Expect(vatTile).ToContainTextAsync("₱0.86", slow);
         await Assertions.Expect(vatTile).ToContainTextAsync("₱7.14 without VAT");
         await Assertions.Expect(Page.Locator("#itemSalesTable td[data-label='VAT (12%)']")).ToHaveTextAsync("₱0.86");
-        await Context.AddInitScriptAsync("window.print = () => {}");
         var printout = await Page.RunAndWaitForPopupAsync(() => Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Print" }).ClickAsync());
         await Assertions.Expect(printout.Locator("body")).ToContainTextAsync("VAT (12%)");
         await Assertions.Expect(printout.Locator("tbody tr").First).ToContainTextAsync("0.867.14");
@@ -251,6 +265,13 @@ public class DiscountTests : BlazorTestBase
             await GotoAppAsync($"reports/item-sales?productId={productId}");
             await Assertions.Expect(Page.Locator("#itemSalesSummary")).ToContainTextAsync("₱8.00", slow);
             await Assertions.Expect(Page.Locator("article.content")).Not.ToContainTextAsync("VAT (");
+
+            // The invoice's own receipt, now without VAT.
+            await Page.Locator("#itemSalesTable tbody tr").First.GetByRole(AriaRole.Link).First.ClickAsync();
+            var reprint = await PrintReceiptAsync(Page.GetByTestId("print-receipt"));
+            await Assertions.Expect(reprint).ToContainTextAsync("Discount-₱2.00TOTAL₱8.00Card₱8.00Thank you!");
+            await Assertions.Expect(reprint).Not.ToContainTextAsync("VAT");
+            await reprint.Page.CloseAsync();
         }
         finally
         {
@@ -291,6 +312,7 @@ public class DiscountTests : BlazorTestBase
     public async Task Sell_Offline_DiscountIsKeptWhenTheSaleIsSent()
     {
         await LoginAsAdminAsync();
+        await Context.AddInitScriptAsync("window.print = () => {}");
         var name = $"Offline {Guid.NewGuid():N}"[..14];
         await AddDiscountAsync(name, true, 20);
         var product = await CreateTestProductAsync("E2E Offline Discount");
@@ -324,6 +346,12 @@ public class DiscountTests : BlazorTestBase
         await Charge.ClickAsync();
         await Dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Charge Card" }).ClickAsync();
         await Assertions.Expect(Dialog).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 30000 });
+
+        // The receipt prints without a connection; the number comes once the sale is sent.
+        var receipt = await PrintReceiptAsync(Page.GetByTestId("last-sale").GetByRole(AriaRole.Button));
+        await Assertions.Expect(receipt).ToContainTextAsync("No.Given once online");
+        await Assertions.Expect(receipt).ToContainTextAsync("TOTAL₱8.00Card₱8.00");
+        await receipt.Page.CloseAsync();
 
         await Context.SetOfflineAsync(false);
         await Assertions.Expect(Page.Locator("#syncIndicator")).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60000 });

@@ -539,9 +539,18 @@ opened online once is served from the saved copy. Test: `DashboardTests.Dashboar
 The business is VAT-registered and its prices are VAT-inclusive, so VAT is **display only**: `Vat.Included` (Mercurius.Shared) works it
 out of what was charged after discounts and refunds (`net × rate / (100 + rate)`); never add it to a price. `Tenant.VatRate` (12)
 and `Tenant.ShowVat` (on) are per business. Item sales and Top-selling items show it on screen, CSV and print; the server sends
-`VatRate` in the report (0 = hidden), so a saved copy opened offline shows it too. Changing the rate restates past dates as well.
+`VatRate` in the report and in `api/account/me` for receipts (0 = hidden), so a saved copy opened offline shows it too. Changing the rate restates past dates as well.
 Every sale is treated as VATable: VAT-exempt medicines and Senior/PWD sales aren't told apart. The setting is online only.
 Migration `AddTenantVat`. Tests: `DiscountTests.Tax_*`, `SellingTests.Vat_*`.
+
+### Customer receipt (`SaleReceipt` in Mercurius.UI, `mercuriusPrint.printReceipt`)
+
+"Print receipt" is on the empty ticket after a sale (the last sale only) and on the invoice page (not for cancelled sales). It is
+built on the device, from the ticket or the invoice, so the till prints offline too (the number is given once the sale is sent).
+Printing goes through the browser's print window to whatever printer the device has: DM's is a 58 mm Bluetooth Xprinter (Windows
+driver, or a print-service app such as RawBT on Android). The width follows the chosen paper: 46 mm on 58 mm paper, 70 mm on 80 mm.
+Business, branch, address and phone come from the tenant and its branch (Settings → Locations). It says it isn't a BIR invoice:
+Mercurius isn't registered with the BIR, so don't drop that line. Not available inside the installed Windows app yet.
 
 ### Concurrent updates (`IVersioned`, `ConcurrencyRetry`)
 

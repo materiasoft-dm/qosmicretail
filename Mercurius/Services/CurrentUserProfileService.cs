@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Microsoft.EntityFrameworkCore;
 using Mercurius.Shared.Account;
 using Microsoft.Extensions.Configuration;
 
@@ -46,6 +47,8 @@ namespace Mercurius.Services
             var currentLocationId = await CurrentLocationIdAsync(user, ct);
             var current = locations.FirstOrDefault(l => l.Id == currentLocationId) ?? locations.FirstOrDefault();
 
+            var (address, phone) = await BranchContactAsync(_unitOfWork, current?.Id ?? 0, ct);
+
             return new CurrentUserDto
             {
                 IsAuthenticated = true,
@@ -61,11 +64,26 @@ namespace Mercurius.Services
                 IsPlatformAdmin = user.HasClaim(MercuriusClaimTypes.IsPlatformAdmin, "true"),
                 CurrentLocationId = current?.Id,
                 CurrentLocationName = current?.Name,
+                CurrentLocationAddress = address,
+                CurrentLocationPhone = phone,
+                VatRate = tenant is { ShowVat: true } ? tenant.VatRate : 0,
                 // Inactive branches can't be switched to — except the one the user is already in.
                 Branches = locations.Where(l => l.IsActive || l.Id == current?.Id)
                     .Select(l => new BranchOptionDto { Id = l.Id, Name = l.Name ?? string.Empty }).ToList(),
                 DatabaseBackupsEnabled = _isSqliteProvider
             };
+        }
+
+        // A branch's address on one line and its phone number, as printed on receipts; null when not filled in.
+        public static async Task<(string? Address, string? Phone)> BranchContactAsync(IUnitOfWork unitOfWork, int locationId, CancellationToken ct)
+        {
+            var branch = await unitOfWork.Query<Location>().Where(l => l.Id == locationId)
+                .Select(l => new { l.Address.Line1, l.Address.Line2, l.Address.CityTown, l.Address.Province, l.ContactInformation.PhoneNumber, l.ContactInformation.MobilePhoneNumber })
+                .FirstOrDefaultAsync(ct);
+            if (branch == null) return (null, null);
+            string? Join(string separator, params string?[] parts) =>
+                string.Join(separator, parts.Where(p => !string.IsNullOrWhiteSpace(p)).Select(p => p!.Trim())) is { Length: > 0 } text ? text : null;
+            return (Join(", ", branch.Line1, branch.Line2, branch.CityTown, branch.Province), Join(" / ", branch.PhoneNumber, branch.MobilePhoneNumber));
         }
 
         private async Task<int> CurrentLocationIdAsync(ClaimsPrincipal user, CancellationToken ct)

@@ -142,7 +142,7 @@
                 // a scary network error. The sale goes into this device's outbox; SyncService sends it
                 // as soon as there's a connection (see Services/SyncService.cs).
                 await QueueOfflineAsync(request);
-                MudDialog.Close(DialogResult.Ok(new SaleOutcome { SavedOffline = true }));
+                MudDialog.Close(DialogResult.Ok(new SaleOutcome { SavedOffline = true, PaymentMethod = method, AmountReceived = amountReceived }));
                 return;
             }
 
@@ -158,7 +158,7 @@
                 _error = error;
                 return;
             }
-            MudDialog.Close(DialogResult.Ok(new SaleOutcome { SavedOffline = false, InvoiceNumber = result?.InvoiceNumber }));
+            MudDialog.Close(DialogResult.Ok(new SaleOutcome { InvoiceNumber = result?.InvoiceNumber, PaymentMethod = method, AmountReceived = amountReceived }));
         }
         finally
         {

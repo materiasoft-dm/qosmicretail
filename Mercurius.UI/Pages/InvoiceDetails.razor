@@ -4,6 +4,8 @@
 @inject InvoicesApiClient Api
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
+@inject CurrentUserState CurrentUser
+@inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthProvider
 
 <PageTitle>Invoice @(_invoice?.InvoiceNumber ?? Id.ToString())</PageTitle>
@@ -230,6 +232,12 @@ else
                 </dl>
             </section>
 
+            @if (_invoice.StatusName != "Deleted")
+            {
+                <BusyButton Variant="Variant.Outlined" FullWidth="true" StartIcon="@Icons.Material.Filled.Print"
+                            OnClick="PrintReceiptAsync" data-testid="print-receipt">Print receipt</BusyButton>
+            }
+
             <section class="inv-card inv-pad">
                 <h2 class="inv-side-title">Details</h2>
                 <dl class="inv-details">
@@ -346,6 +354,12 @@ else
             Snackbar.Add("Sale refunded.", Severity.Success);
             await LoadAsync();
         }
+    }
+
+    private async Task PrintReceiptAsync()
+    {
+        if (!await SaleReceipt.FromInvoice(_invoice!, CurrentUser.User).PrintAsync(JS))
+            Snackbar.Add("Allow pop-ups for this site to print the receipt.", Severity.Warning);
     }
 
     private static string Qty(decimal q) => q.ToString("0.##");

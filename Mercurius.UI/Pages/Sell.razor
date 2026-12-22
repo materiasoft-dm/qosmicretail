@@ -9,6 +9,7 @@
 @inject ISnackbar Snackbar
 @inject OfflineStoreService OfflineStore
 @inject SyncService Sync
+@inject CurrentUserState CurrentUser
 @implements IDisposable
 
 <PageTitle>Sell</PageTitle>
@@ -123,6 +124,14 @@
                     <MudText Color="Color.Secondary">Ticket is empty</MudText>
                     <MudText Typo="Typo.caption" Color="Color.Secondary">Tap a product to add it</MudText>
                 </div>
+                @if (_lastReceipt != null)
+                {
+                    <div class="last-sale" data-testid="last-sale">
+                        <MudText Typo="Typo.body2" Class="fw-bold">Last sale @Money.Format(_lastReceipt.Total)</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@(_lastReceipt.Number ?? "Waiting to be sent")</MudText>
+                        <BusyButton Variant="Variant.Filled" Color="Color.Primary" FullWidth="true" Class="mt-2" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintReceiptAsync">Print receipt</BusyButton>
+                    </div>
+                }
             }
             else
             {
@@ -217,6 +226,9 @@
     private readonly List<TicketDiscount> _discounts = new();
     private List<DiscountOptionDto> _discountOptions = new();
     private string _notes = string.Empty;
+
+    // The sale just made, printable until the next one is charged.
+    private SaleReceipt? _lastReceipt;
 
     private bool _usingOfflineCatalog;
     private int _pendingSaleCount;
@@ -478,6 +490,35 @@
         }
     }
 
+    // From the ticket itself, so it prints offline too.
+    private SaleReceipt ReceiptFor(SaleOutcome? outcome)
+    {
+        var taken = Deductions();
+        var me = CurrentUser.User;
+        return new SaleReceipt
+        {
+            Business = me.TenantName,
+            Branch = me.CurrentLocationName,
+            Address = me.CurrentLocationAddress,
+            Phone = me.CurrentLocationPhone,
+            Number = outcome?.InvoiceNumber,
+            Date = DateTime.Now,
+            Cashier = me.FullName,
+            Customer = _customer?.Name,
+            Lines = _cart.Select(l => new SaleReceipt.Line(l.Name, l.Quantity, l.Price,
+                l.Price * l.Quantity - taken.GetValueOrDefault(l.ProductId), DiscountOf(l.ProductId)?.Discount.Label)).ToList(),
+            PaymentMethod = outcome?.PaymentMethod,
+            Paid = outcome?.AmountReceived ?? CartTotal(),
+            VatRate = me.VatRate
+        };
+    }
+
+    private async Task PrintReceiptAsync()
+    {
+        if (_lastReceipt != null && !await _lastReceipt.PrintAsync(JS))
+            Snackbar.Add("Allow pop-ups for this site to print the receipt.", Severity.Warning);
+    }
+
     private async Task OpenPayment()
     {
         var parameters = new DialogParameters<PaymentDialog>
@@ -516,10 +557,11 @@
         }
         if (result is { Canceled: false })
         {
+            var outcome = result.Data as SaleOutcome;
+            _lastReceipt = ReceiptFor(outcome);
             ClearCart();
             _notes = string.Empty;
             _customer = null;
-            var outcome = result.Data as SaleOutcome;
             if (outcome is { SavedOffline: true })
             {
                 Snackbar.Add("Saved on this computer: it will be sent when the connection is back.", Severity.Warning);

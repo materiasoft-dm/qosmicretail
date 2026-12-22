@@ -106,6 +106,8 @@ namespace Mercurius.Shared.Invoices
         public string? SourceChannel { get; set; }
         public string? SourceDeviceName { get; set; }
         public string? LocationName { get; set; }
+        public string? LocationAddress { get; set; }
+        public string? LocationPhone { get; set; }
         public string? CashierName { get; set; }
         public string? Notes { get; set; }
         // List price × qty, what was actually charged, and what has been refunded so far.
