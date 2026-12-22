@@ -106,6 +106,15 @@ namespace Mercurius.Repo.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("PhotoFilename")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("PinFailedCount")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("PinHash")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("TEXT");
 

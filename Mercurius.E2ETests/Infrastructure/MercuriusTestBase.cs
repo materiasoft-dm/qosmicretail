@@ -47,7 +47,8 @@ public abstract class MercuriusTestBase : IAsyncLifetime
 
     protected async Task LoginAsync(string email, string password)
     {
-        await Page.GotoAsync(LoginPath);
+        // view=form: a context someone has signed in on before opens on its saved users instead.
+        await Page.GotoAsync(LoginPath + "?view=form");
         await Page.FillAsync("#email", email);
         await Page.FillAsync("#password", password);
         await Page.ClickAsync("#loginSubmit");

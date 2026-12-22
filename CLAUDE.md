@@ -575,6 +575,18 @@ tills selling the last unit, a double-clicked refund or wholesale payment).
   (`WelcomeBackgrounds` keys, drawn by `Layout/WelcomeBackdrop`) or its own photo (kept in its `ProductImageStore`
   folder). Stored on `Tenant` (`WelcomeBackground`, `WelcomePhotoFilename`), sent with `api/account/me`. Only behind
   "Choose your own password": the sign-in page can't know the business yet. Tests: `AppearanceTests`.
+- **Saved users and PIN** (`SavedSignIns`, `/account/login`; the app's `AppLogin.razor` mirrors it): the sign-in page
+  opens on the people who signed in on this device with their password (picture or initials), then PIN or password with
+  icons to switch; `?view=form` is the username/password form, also shown when nobody is saved. The web keeps the list in
+  the encrypted HttpOnly cookie `.Mercurius.SavedUsers`, the app one token per person in its SQLite settings. **A PIN is
+  only accepted with that proof**, never on a device they haven't used their password on. The proof carries the security
+  stamp, so a changed password is needed once per device before the PIN works again. `MercuriusUser.PinHash` is hashed,
+  then encrypted; `PinFailedCount` is raised before each check (atomic) and at 5 only the password works, which clears it.
+  An admin password reset removes the PIN. Set in Account settings with the current password (`PinRules`, 4-6 digits,
+  `api/account/pin`); app endpoints `POST api/auth/pin` and `api/auth/saved-users`. Signing in is online only.
+- **Staff photos** (`StaffPhotos`, `MercuriusUser.PhotoFilename`, in the business's `ProductImageStore` folder): uploaded by
+  the person (Account settings, `api/account/photo`) or an administrator (Settings → Users → Photo, `api/users/{id}/photo`);
+  shrunk to 480 px on the device, 512 KB max. Show people with `<PersonAvatar>`. Online only. Tests: `SavedUserSignInTests`.
 - Non-development requests outside `/api` are redirected to HTTPS (`/api` is left alone so apps built for
   http:// keep working). The mobile app targets `https://` (`ApiConfig.LiveBaseUrl`) — apps need a new
   release to use it.

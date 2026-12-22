@@ -522,3 +522,44 @@ code {
 /* Infinite scroll: the marker under a list (count + "Show more"). */
 .infinite-scroll { display: flex; align-items: center; justify-content: center; gap: 12px; flex-wrap: wrap; min-height: 40px; padding: 8px 0; }
 .infinite-scroll-count { font-size: 0.8125rem; color: var(--mud-palette-text-secondary); }
+
+/* Someone's picture or initials (PersonAvatar): top bar, Users, Account settings, sign-in. */
+.person-avatar {
+    width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; overflow: hidden;
+    display: inline-flex; align-items: center; justify-content: center; vertical-align: middle;
+    background: var(--mc-primary-light); color: var(--mc-primary-text);
+    font-size: 0.72rem; font-weight: 600; letter-spacing: 0.02em;
+}
+.person-avatar img { width: 100%; height: 100%; object-fit: cover; }
+.person-avatar-lg { width: 84px; height: 84px; font-size: 1.6rem; }
+.person-photo-editor { display: flex; align-items: center; gap: 16px; }
+
+/* Saved-users sign-in, shared by the web's page (Components/Account/Pages/Login.razor) and the
+   app's (Mercurius.App.Core/Pages/AppLogin.razor). */
+.signin-people { display: grid; grid-template-columns: repeat(auto-fit, minmax(112px, 1fr)); gap: 12px; justify-content: center; margin-bottom: 1.5rem; }
+.signin-person {
+    position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; width: 100%; max-width: 190px; justify-self: center;
+    padding: 14px 8px; border: 1px solid #e7e5e4; border-radius: 12px; background: #fff; color: #0c0a09;
+    font: inherit; text-decoration: none; text-align: center; cursor: pointer; transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.signin-person:hover, .signin-person:focus-visible { border-color: #10b981; box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18); outline: none; color: #0c0a09; }
+.signin-person-name { font-weight: 600; max-width: 100%; overflow-wrap: anywhere; line-height: 1.25; }
+.signin-person-login { font-size: 0.75rem; color: #78716c; max-width: 100%; overflow-wrap: anywhere; line-height: 1.25; }
+.signin-person-remove { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #fef2f2; color: #b91c1c; font-size: 1.1rem; line-height: 1; }
+.signin-who { display: flex; flex-direction: column; align-items: center; gap: 4px; margin-bottom: 1.25rem; text-align: center; }
+.signin-who .person-avatar { margin-bottom: 6px; }
+.signin-who-name { margin: 0; font-size: 1.35rem; font-weight: 700; color: #0c0a09; }
+.signin-pin { text-align: center; letter-spacing: 0.6em; text-indent: 0.6em; }
+.auth-field input.signin-pin { font-size: 1.4rem !important; }
+.signin-ways { display: flex; justify-content: center; gap: 12px; margin: 1.25rem 0 0; }
+.signin-way {
+    display: flex; flex-direction: column; align-items: center; gap: 4px; width: 92px; padding: 10px 6px; border: 1px solid #e7e5e4; border-radius: 10px;
+    background: #fff; color: #57534e; font: inherit; font-size: 0.8rem; font-weight: 500; text-decoration: none; cursor: pointer;
+}
+.signin-way svg { width: 22px; height: 22px; }
+.signin-way:hover { border-color: #10b981; color: #047857; }
+.signin-way.active { border-color: #10b981; background: #ecfdf5; color: #047857; }
+.signin-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 20px; margin-top: 1.25rem; }
+.signin-link { padding: 6px 0; border: 0; background: none; color: #047857; font: inherit; font-size: 0.9rem; font-weight: 500; text-decoration: none; cursor: pointer; }
+.signin-link:hover { text-decoration: underline; color: #065f46; }
+.signin-note { margin: 0 0 1rem; text-align: center; color: #78716c; font-size: 0.85rem; }

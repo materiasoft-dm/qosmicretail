@@ -208,6 +208,8 @@ var jwtSection = builder.Configuration.GetSection("Jwt");
 builder.Services.AddScoped<Mercurius.Services.BearerClaimsCache>();
 builder.Services.AddSingleton<Mercurius.Services.TenantStatus>();
 builder.Services.AddSingleton<Mercurius.Services.ProductImageStore>();
+builder.Services.AddScoped<Mercurius.Services.SavedSignIns>();
+builder.Services.AddScoped<Mercurius.Services.StaffPhotos>();
 var jwtKey = jwtSection.GetValue<string>("Key") ?? string.Empty;
 
 builder.Services.AddAuthentication()
@@ -426,7 +428,8 @@ builder.Services.AddRateLimiter(options =>
         var path = context.Request.Path;
         var isSignIn = HttpMethods.IsPost(context.Request.Method)
             && (path.Equals(new PathString("/account/login"), StringComparison.OrdinalIgnoreCase)
-                || path.Equals(new PathString("/api/auth/login"), StringComparison.OrdinalIgnoreCase));
+                || path.Equals(new PathString("/api/auth/login"), StringComparison.OrdinalIgnoreCase)
+                || path.Equals(new PathString("/api/auth/pin"), StringComparison.OrdinalIgnoreCase));
         var ip = context.Connection.RemoteIpAddress;
         if (!isSignIn || ip == null || System.Net.IPAddress.IsLoopback(ip))
         {

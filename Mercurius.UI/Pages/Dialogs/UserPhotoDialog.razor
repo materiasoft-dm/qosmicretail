@@ -1,0 +1,18 @@
+@inject UsersApiClient Api
+
+<MudDialog>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-3">@Name</MudText>
+        <PersonPhotoEditor Name="@Name" PhotoUrl="@PhotoUrl" PhotoUrlChanged="@(url => PhotoUrl = url)" Save="@(jpeg => Api.SavePhotoAsync(UserId, jpeg))" />
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => Dialog.Close())">Close</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public string UserId { get; set; } = string.Empty;
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public string? PhotoUrl { get; set; }
+}

@@ -32,15 +32,17 @@ namespace Mercurius.Controllers.Api
         private readonly ICurrentTenantContext _tenant;
         private readonly IAuditLogger _auditLogger;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly Mercurius.Services.StaffPhotos _photos;
 
         public UsersApiController(UserManager<MercuriusUser> userManager, RoleManager<MercuriusRole> roleManager,
-            ICurrentTenantContext tenant, IAuditLogger auditLogger, IUnitOfWork unitOfWork)
+            ICurrentTenantContext tenant, IAuditLogger auditLogger, IUnitOfWork unitOfWork, Mercurius.Services.StaffPhotos photos)
         {
             _userManager = userManager;
             _roleManager = roleManager;
             _tenant = tenant;
             _auditLogger = auditLogger;
             _unitOfWork = unitOfWork;
+            _photos = photos;
         }
 
         // Database Administrator reaches every tenant's data, so a tenant's own user managers can
@@ -75,6 +77,7 @@ namespace Mercurius.Controllers.Api
                     IsActive = u.IsActive,
                     IsLockedOut = u.LockoutEnd.HasValue && u.LockoutEnd.Value > DateTimeOffset.UtcNow,
                     IsCurrentUser = u.Id == currentUserId,
+                    PhotoUrl = Mercurius.Services.StaffPhotos.Url(u),
                     MustChangePassword = u.MustChangePassword
                 });
             }
@@ -234,6 +237,9 @@ namespace Mercurius.Controllers.Api
 
             // Never on your own account: you'd be asked to change the password you just chose.
             user.MustChangePassword = request.RequirePasswordChange && user.Id != _userManager.GetUserId(User);
+            // Whoever knew the old password could have set the PIN: they set a new one after signing in.
+            user.PinHash = null;
+            user.PinFailedCount = 0;
             IdentityResult result;
             if (IsDefaultTemporary(request.NewPassword, user.MustChangePassword))
             {
@@ -253,6 +259,28 @@ namespace Mercurius.Controllers.Api
             await _auditLogger.LogAsync(AuditActions.PasswordReset, $"Password reset for {user.GetSignInName()}",
                 entityType: nameof(MercuriusUser), entityId: user.Id);
             return Ok();
+        }
+
+        // The staff member's picture, uploaded for them (they can also do it in Account settings).
+        [HttpPost("{id}/photo")]
+        [RequestSizeLimit(Mercurius.Services.StaffPhotos.MaxBytes + 64 * 1024)]
+        public async Task<ActionResult<UserPhotoDto>> UploadPhoto(string id, IFormFile? file, CancellationToken ct)
+        {
+            var user = await FindInTenantAsync(id);
+            if (user == null) return NotFound();
+            if (user.IsPlatformAdmin && !CallerIsPlatformAdmin) return PlatformAdminOnly();
+            var error = await _photos.SaveAsync(user, file, ct);
+            return error != null ? BadRequest(new { error }) : Ok(new UserPhotoDto { PhotoUrl = Mercurius.Services.StaffPhotos.Url(user) });
+        }
+
+        [HttpDelete("{id}/photo")]
+        public async Task<ActionResult<UserPhotoDto>> RemovePhoto(string id)
+        {
+            var user = await FindInTenantAsync(id);
+            if (user == null) return NotFound();
+            if (user.IsPlatformAdmin && !CallerIsPlatformAdmin) return PlatformAdminOnly();
+            var error = await _photos.RemoveAsync(user);
+            return error != null ? BadRequest(new { error }) : Ok(new UserPhotoDto());
         }
 
         private async Task<MercuriusUser?> FindInTenantAsync(string id)

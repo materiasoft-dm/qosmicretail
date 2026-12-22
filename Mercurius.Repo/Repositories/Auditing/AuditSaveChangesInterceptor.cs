@@ -33,7 +33,7 @@ namespace Mercurius.Repo.Repositories.Auditing
         private const int MaxValueLength = 500;
         private const int MaxSummaryFields = 5;
 
-        private static readonly string[] SensitiveNameFragments = { "password", "securitystamp", "concurrencystamp", "token", "secret" };
+        private static readonly string[] SensitiveNameFragments = { "password", "securitystamp", "concurrencystamp", "token", "secret", "pinhash" };
         private static readonly string[] LabelProperties = { "Name", "ProductCode", "InvoiceNumber", "OrderNumber", "BatchNumber", "Email", "UserName", "Title" };
         private static readonly HashSet<Type> SkippedTypes = new()
         {

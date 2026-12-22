@@ -1,0 +1,31 @@
+@* Someone's picture in a circle, or their initials. PhotoUrl is a server address or a data: URL. *@
+@inject IAppHost Host
+
+<span class="person-avatar @Class" aria-hidden="true">
+    @if (_src != null)
+    {
+        <img src="@_src" alt="" />
+    }
+    else
+    {
+        @PersonName.Initials(Name)
+    }
+</span>
+
+@code {
+    [Parameter] public string? Name { get; set; }
+    [Parameter] public string? PhotoUrl { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private string? _src, _shownUrl;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (PhotoUrl == _shownUrl) return;
+        _shownUrl = PhotoUrl;
+        _src = null;
+        var url = PhotoUrl;
+        var src = string.IsNullOrEmpty(url) ? null : await Host.ImageSourceAsync(url);
+        if (url == _shownUrl) _src = src;
+    }
+}

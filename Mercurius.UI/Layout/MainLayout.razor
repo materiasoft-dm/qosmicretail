@@ -56,7 +56,7 @@
                 <div class="account-menu">
                     <button type="button" class="user-chip" id="userMenu" aria-haspopup="menu"
                             aria-expanded="@(_accountOpen ? "true" : "false")" @onclick="ToggleAccount">
-                        <span class="user-avatar">@Initials</span>
+                        <PersonAvatar Name="@DisplayName" PhotoUrl="@CurrentUser.User.PhotoUrl" />
                         <span class="user-text d-none d-md-flex">
                             <span class="user-name">@DisplayName</span>
                             <span class="user-email">@CurrentUser.User.Email</span>
@@ -71,7 +71,7 @@
                         <div class="account-menu-panel" id="accountMenuPanel">
                             @* Who is signed in, and as what: the chip only shows initials on phones. *@
                             <div class="account-menu-header" id="accountMenuUser">
-                                <span class="user-avatar">@Initials</span>
+                                <PersonAvatar Name="@DisplayName" PhotoUrl="@CurrentUser.User.PhotoUrl" />
                                 <span class="account-menu-who">
                                     <span class="account-menu-name">@DisplayName</span>
                                     @if (!string.IsNullOrEmpty(CurrentUser.User.Email) && CurrentUser.User.Email != DisplayName)
@@ -174,20 +174,6 @@
 
     private string DisplayName => string.IsNullOrWhiteSpace(CurrentUser.User.FullName) ? CurrentUser.User.Email ?? "" : CurrentUser.User.FullName!;
 
-    private string Initials
-    {
-        get
-        {
-            var parts = DisplayName.Split(new[] { ' ', '@', '.' }, StringSplitOptions.RemoveEmptyEntries);
-            return parts.Length switch
-            {
-                0 => "?",
-                1 => parts[0][..1].ToUpperInvariant(),
-                _ => (parts[0][..1] + parts[1][..1]).ToUpperInvariant()
-            };
-        }
-    }
-
     protected override async Task OnInitializedAsync()
     {
         // Signed out: the page is about to send them to sign in (RedirectToLogin); asking for the
@@ -227,6 +213,7 @@
         _interactive = true;
         Nav.LocationChanged += OnLocationChanged;
         Sync.ChangeQueued += OnChangeQueued;
+        CurrentUser.Changed += OnCurrentUserChanged;
         StateHasChanged();
         // Every API but changing the password is refused until then: sending the outbox now would
         // get its entries marked as refused.
@@ -238,6 +225,8 @@
         var sells = user.Can(ModuleRegistry.Pages.NEWSALE_CREATE);
         await Sync.StartAsync(keepCatalog: sells, pagesToSave: sells ? new[] { "/sell", "/" } : new[] { "/" });
     }
+
+    private void OnCurrentUserChanged() => InvokeAsync(StateHasChanged);
 
     private void OnLocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) =>
         _errorBoundary?.Recover();
@@ -252,5 +241,6 @@
     {
         Nav.LocationChanged -= OnLocationChanged;
         Sync.ChangeQueued -= OnChangeQueued;
+        CurrentUser.Changed -= OnCurrentUserChanged;
     }
 }

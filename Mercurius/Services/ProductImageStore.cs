@@ -9,7 +9,8 @@ namespace Mercurius.Services
     // serves a photo only to a signed-in user of that business. Product.ImageFilename keeps just the
     // file name; the folder comes from the product's TenantId.
     //
-    // The business's own password-screen photo (Tenant.WelcomePhotoFilename) is kept here too.
+    // The business's own password-screen photo (Tenant.WelcomePhotoFilename) and its staff's
+    // pictures (MercuriusUser.PhotoFilename) are kept here too.
     //
     // Photos uploaded before this lived together in wwwroot/ProductImages; MoveLegacyAsync (startup)
     // moves each into its product's business folder.
@@ -96,6 +97,19 @@ namespace Mercurius.Services
                 }
             }
             if (moved > 0) _logger.LogInformation("Moved {Count} product photos into per-business folders", moved);
+        }
+
+        // What the file really is, from its first bytes (the name and content type are the sender's word).
+        public static async Task<string?> ImageExtensionAsync(Stream stream, CancellationToken ct)
+        {
+            var head = new byte[12];
+            var read = await stream.ReadAtLeastAsync(head, head.Length, throwOnEndOfStream: false, ct);
+            stream.Position = 0;
+            if (read < head.Length) return null;
+            if (head.AsSpan().StartsWith(new byte[] { 0xFF, 0xD8, 0xFF })) return ".jpg";
+            if (head.AsSpan().StartsWith(new byte[] { 0x89, 0x50, 0x4E, 0x47 })) return ".png";
+            if (head.AsSpan(0, 4).SequenceEqual("RIFF"u8) && head.AsSpan(8, 4).SequenceEqual("WEBP"u8)) return ".webp";
+            return null;
         }
 
         private string TenantFolder(int tenantId) => Path.Combine(_root, tenantId.ToString(System.Globalization.CultureInfo.InvariantCulture));

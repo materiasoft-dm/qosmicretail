@@ -39,6 +39,7 @@ namespace Mercurius.Shared.Admin
         // Locked out after too many failed sign-ins (until LockoutEnd).
         public bool IsLockedOut { get; set; }
         public bool IsCurrentUser { get; set; }
+        public string? PhotoUrl { get; set; }
         // Still has the password an administrator gave them; asked to choose their own at sign-in.
         public bool MustChangePassword { get; set; }
     }

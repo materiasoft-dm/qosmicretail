@@ -2,41 +2,131 @@
 @layout Mercurius.App.Core.Layout.SignInLayout
 @using System.ComponentModel.DataAnnotations
 @using Mercurius.App.Core.Services
+@using Mercurius.Client.Layout
+@using Mercurius.Shared.Account
 @inject AppSession Session
 @inject AppOptions Options
 @inject NavigationManager Nav
 
 @* The app's own sign-in (the web's is a server page that sets a cookie): asks the server for a token
-   and the user's permissions, which the app keeps so it opens signed in, even offline. *@
+   and the user's permissions, which the app keeps so it opens signed in, even offline.
+   Like the web's, it offers the people saved on this device (AppSession.GetSavedUsersAsync) or typing a
+   username and password. *@
 
 <PageTitle>Sign in · Mercurius</PageTitle>
 
-<h2 class="auth-title">Sign in</h2>
-<p class="auth-subtitle">Welcome back. Sign in with your Mercurius account.</p>
-
-@if (_error != null)
+@if (_people == null)
 {
-    <div class="auth-alert" role="alert" id="loginError">@_error</div>
+    @* Reading this device's database: a moment. *@
 }
-
-<div class="auth-form">
-    <EditForm Model="_input" OnValidSubmit="SignInAsync">
-        <DataAnnotationsValidator />
-        <div class="auth-field">
-            <label for="email">Email or username</label>
-            <InputText id="email" @bind-Value="_input.Email" autocomplete="username" aria-required="true" autocapitalize="none" spellcheck="false" placeholder="name@pharmacy.com or business\username" />
-            <ValidationMessage For="() => _input.Email" />
-        </div>
-        <div class="auth-field">
-            <label for="password">Password</label>
-            <InputText id="password" type="password" @bind-Value="_input.Password" autocomplete="current-password" aria-required="true" />
-            <ValidationMessage For="() => _input.Password" />
-        </div>
-        <button type="submit" id="loginSubmit" class="auth-submit" disabled="@_busy">
-            @(_busy ? "Signing in…" : "Sign in")
+else if (_person != null)
+{
+    <div class="signin-who" id="savedPerson">
+        <PersonAvatar Name="@_person.Name" PhotoUrl="@_person.Photo" Class="person-avatar-lg" />
+        <h2 class="signin-who-name">@_person.Name</h2>
+        <span class="signin-person-login">@_person.SignInName</span>
+    </div>
+    @if (_error != null)
+    {
+        <div class="auth-alert" role="alert" id="loginError">@_error</div>
+    }
+    else if (_note != null)
+    {
+        <p class="signin-note" id="pinNote">@_note</p>
+    }
+    <div class="auth-form">
+        <EditForm Model="_saved" OnValidSubmit="SavedSignInAsync">
+            <DataAnnotationsValidator />
+            <div class="auth-field">
+                @if (_withPin)
+                {
+                    <label for="pin">PIN</label>
+                    <InputText @key="@("pin")" @ref="_secretBox" id="pin" class="signin-pin" type="password" @bind-Value="_saved.Secret" inputmode="numeric" maxlength="@PinRules.MaxLength" autocomplete="off" aria-required="true" />
+                }
+                else
+                {
+                    <label for="password">Password</label>
+                    <InputText @key="@("password")" @ref="_secretBox" id="password" type="password" @bind-Value="_saved.Secret" autocomplete="current-password" aria-required="true" />
+                }
+                <ValidationMessage For="() => _saved.Secret" />
+            </div>
+            <button type="submit" id="savedSubmit" class="auth-submit" disabled="@_busy">@(_busy ? "Signing in…" : "Sign in")</button>
+        </EditForm>
+    </div>
+    <div class="signin-ways" role="group" aria-label="Sign in with">
+        <button type="button" class="signin-way @(_withPin ? "active" : null)" id="usePin" aria-pressed="@(_withPin ? "true" : "false")" @onclick="() => UseWay(pin: true)">
+            <SignInWayIcon Pin="true" /> PIN
         </button>
-    </EditForm>
-</div>
+        <button type="button" class="signin-way @(_withPin ? null : "active")" id="usePassword" aria-pressed="@(_withPin ? "false" : "true")" @onclick="() => UseWay(pin: false)">
+            <SignInWayIcon /> Password
+        </button>
+    </div>
+    <div class="signin-links">
+        <button type="button" class="signin-link" id="backToPeople" @onclick="ShowPeople">Not you? Choose someone else</button>
+    </div>
+}
+else if (_people.Count > 0 && !_showForm)
+{
+    <h2 class="auth-title">Who's signing in?</h2>
+    <p class="auth-subtitle">@(_managing ? "Remove people who no longer use this device. Their account isn't affected." : "Choose your picture, then enter your PIN or password.")</p>
+    <div class="signin-people" id="savedPeople">
+        @foreach (var person in _people)
+        {
+            <button type="button" class="signin-person" @key="person.UserId" aria-label="@(_managing ? $"Remove {person.Name} from this device" : null)"
+                    @onclick="() => PickAsync(person)">
+                @if (_managing)
+                {
+                    <span class="signin-person-remove" aria-hidden="true">&times;</span>
+                }
+                <PersonAvatar Name="@person.Name" PhotoUrl="@person.Photo" Class="person-avatar-lg" />
+                <span class="signin-person-name">@person.Name</span>
+                <span class="signin-person-login">@person.SignInName</span>
+            </button>
+        }
+    </div>
+    <div class="signin-links">
+        <button type="button" class="signin-link" id="useForm" @onclick="() => _showForm = true">Use username and password</button>
+        <button type="button" class="signin-link" id="managePeople" @onclick="() => _managing = !_managing">@(_managing ? "Done" : "Remove someone")</button>
+    </div>
+}
+else
+{
+    <h2 class="auth-title">Sign in</h2>
+    <p class="auth-subtitle">Welcome back. Sign in with your Mercurius account.</p>
+
+    @if (_error != null)
+    {
+        <div class="auth-alert" role="alert" id="loginError">@_error</div>
+    }
+
+    <div class="auth-form">
+        <EditForm Model="_input" OnValidSubmit="SignInAsync">
+            <DataAnnotationsValidator />
+            <div class="auth-field">
+                <label for="email">Email or username</label>
+                <InputText id="email" @bind-Value="_input.Email" autocomplete="username" aria-required="true" autocapitalize="none" spellcheck="false" placeholder="name@pharmacy.com or business\username" />
+                <ValidationMessage For="() => _input.Email" />
+            </div>
+            <div class="auth-field">
+                <label for="password">Password</label>
+                <InputText id="password" type="password" @bind-Value="_input.Password" autocomplete="current-password" aria-required="true" />
+                <ValidationMessage For="() => _input.Password" />
+            </div>
+            <label class="auth-check" for="saveUser">
+                <InputCheckbox id="saveUser" @bind-Value="_input.SaveUser" /> Show me on this device's sign-in screen
+            </label>
+            <button type="submit" id="loginSubmit" class="auth-submit" disabled="@_busy">
+                @(_busy ? "Signing in…" : "Sign in")
+            </button>
+        </EditForm>
+    </div>
+    @if (_people.Count > 0)
+    {
+        <div class="signin-links">
+            <button type="button" class="signin-link" id="backToPeople" @onclick="ShowPeople">Choose from saved users</button>
+        </div>
+    }
+}
 <p class="auth-subtitle" style="margin-top:20px;font-size:12px;">Mercurius @Options.AppName @Options.Version</p>
 
 @code {
@@ -46,13 +136,103 @@
     private string? _error;
     private bool _busy;
 
+    // null until read from the device.
+    private List<SavedUserDto>? _people;
+    private SavedUserDto? _person;
+    private readonly SavedInput _saved = new();
+    private InputText? _secretBox;
+    private string? _note;
+    private bool _showForm, _managing, _withPin, _focusSecret;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _people = await Session.GetSavedUsersAsync();
+        if (_people.Count == 0) return;
+        StateHasChanged();
+        // Names, pictures and PINs may have changed on the server since.
+        ShowRefreshed(await Session.RefreshSavedUsersAsync());
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusSecret || _secretBox?.Element is not { } box) return;
+        _focusSecret = false;
+        await box.FocusAsync();
+    }
+
+    private void ShowRefreshed(List<SavedUserDto> people)
+    {
+        _people = people;
+        if (_person == null) return;
+        _person = people.FirstOrDefault(p => p.UserId == _person.UserId);
+        if (_withPin && _person?.PinReady != true) UseWay(pin: true, keepError: true);
+    }
+
+    private Task PickAsync(SavedUserDto person)
+    {
+        if (_managing) return ForgetAsync(person);
+        Choose(person);
+        return Task.CompletedTask;
+    }
+
+    private void Choose(SavedUserDto person)
+    {
+        _person = person;
+        _withPin = false;
+        UseWay(pin: person.HasPin);
+    }
+
+    private void UseWay(bool pin, bool keepError = false)
+    {
+        if (!keepError) _error = null;
+        _saved.Secret = string.Empty;
+        _withPin = pin && _person?.PinReady == true;
+        _note = !pin || _withPin ? null
+            : _person?.HasPin == true ? "Sign in with your password this time; after that your PIN works again."
+            : "You haven't set a PIN yet. Sign in with your password, then turn it on in Account settings.";
+        _focusSecret = true;
+    }
+
+    private void ShowPeople()
+    {
+        _person = null;
+        _showForm = _managing = false;
+        _error = _note = null;
+    }
+
+    private async Task ForgetAsync(SavedUserDto person) => _people = await Session.ForgetSavedUserAsync(person.UserId);
+
+    private async Task SavedSignInAsync()
+    {
+        if (_person == null) return;
+        var withPin = _withPin;
+        var secret = _saved.Secret;
+        _busy = true;
+        _error = null;
+        try
+        {
+            _error = withPin
+                ? await Session.SignInWithPinAsync(_person, secret)
+                : await Session.SignInAsync(_person.SignInName, secret, saveUser: true);
+            // After too many wrong PINs the password box takes over.
+            if (_error != null && withPin) ShowRefreshed(await Session.RefreshSavedUsersAsync());
+        }
+        finally
+        {
+            _busy = false;
+            _saved.Secret = string.Empty;
+            _focusSecret = _error != null;
+        }
+        if (_error == null) Nav.NavigateTo(LocalReturnUrl(ReturnUrl), forceLoad: true);
+    }
+
     private async Task SignInAsync()
     {
         _busy = true;
         _error = null;
         try
         {
-            _error = await Session.SignInAsync(_input.Email, _input.Password);
+            _error = await Session.SignInAsync(_input.Email, _input.Password, _input.SaveUser);
         }
         finally
         {
@@ -79,5 +259,14 @@
 
         [Required(ErrorMessage = "Enter your password.")]
         public string Password { get; set; } = string.Empty;
+
+        // Shows this person on this device's saved-users screen.
+        public bool SaveUser { get; set; } = true;
+    }
+
+    private sealed class SavedInput
+    {
+        [Required(ErrorMessage = "Enter your PIN or password.")]
+        public string Secret { get; set; } = string.Empty;
     }
 }

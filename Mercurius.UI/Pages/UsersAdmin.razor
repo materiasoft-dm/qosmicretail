@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = ModuleRegistry.Pages.ADMIN_USERS_MANAGEMENT)]
 @using Mercurius.Client.Pages.Dialogs
 @inject UsersApiClient Api
+@inject CurrentUserState CurrentUser
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
@@ -32,7 +33,8 @@
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Name">
-                @($"{context.FirstName} {context.LastName}".Trim())
+                <PersonAvatar Name="@FullName(context)" PhotoUrl="@context.PhotoUrl" Class="me-2" />
+                @FullName(context)
                 @if (context.IsCurrentUser)
                 {
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ms-1">You</MudChip>
@@ -53,6 +55,7 @@
             </MudTd>
             <MudTd DataLabel="Actions">
                 <BusyButton Size="Size.Small" Variant="Variant.Outlined" Class="me-1" OnClick="@(() => EditRolesAsync(context))">Roles</BusyButton>
+                <BusyButton Size="Size.Small" Variant="Variant.Outlined" Class="me-1" OnClick="@(() => EditPhotoAsync(context))">Photo</BusyButton>
                 <BusyButton Size="Size.Small" Variant="Variant.Outlined" Class="me-1" OnClick="@(() => ResetPasswordAsync(context))">Reset password</BusyButton>
                 @if (!context.IsCurrentUser)
                 {
@@ -126,6 +129,23 @@
             Snackbar.Add("Roles updated.", Severity.Success);
             await LoadAsync();
         }
+    }
+
+    private static string FullName(UserListItemDto user) => $"{user.FirstName} {user.LastName}".Trim();
+
+    private async Task EditPhotoAsync(UserListItemDto user)
+    {
+        var parameters = new DialogParameters<UserPhotoDialog>
+        {
+            { d => d.UserId, user.Id },
+            { d => d.Name, FullName(user) },
+            { d => d.PhotoUrl, user.PhotoUrl }
+        };
+        var dialog = await DialogService.ShowAsync<UserPhotoDialog>("Photo", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        await dialog.Result;
+        await LoadAsync();   // saved as soon as it's chosen, however the dialog is closed
+        if (user.IsCurrentUser) CurrentUser.SetPhoto(_result?.Items.FirstOrDefault(u => u.Id == user.Id)?.PhotoUrl);
     }
 
     private async Task ResetPasswordAsync(UserListItemDto user)

@@ -1,3 +1,4 @@
+using Mercurius.Shared.Account;
 using System.Net.Http.Json;
 using Mercurius.Shared.Admin;
 using Mercurius.Shared.Common;
@@ -65,6 +66,10 @@ namespace Mercurius.Client.Services
             var response = await _http.PostAsJsonAsync($"api/users/{id}/password", new ResetUserPasswordRequest { NewPassword = newPassword, RequirePasswordChange = requirePasswordChange });
             return response.IsSuccessStatusCode ? (true, null) : (false, await ApiErrors.ReadAsync(response, "The password couldn't be reset."));
         }
+
+        /// <param name="jpeg">null removes the photo.</param>
+        public Task<(UserPhotoDto? Saved, string? Error)> SavePhotoAsync(string id, byte[]? jpeg) =>
+            PhotoUpload.SaveAsync(_http, $"api/users/{id}/photo", jpeg);
     }
 
     public class LogsApiClient
