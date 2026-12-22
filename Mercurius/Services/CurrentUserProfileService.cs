@@ -35,10 +35,10 @@ namespace Mercurius.Services
             }
 
             int.TryParse(user.FindFirstValue(MercuriusClaimTypes.TenantId), out var tenantId);
-            string? tenantName = null;
+            Tenant? tenant = null;
             if (tenantId > 0)
             {
-                tenantName = (await _unitOfWork.Repository<Tenant>().GetByIdAsync(tenantId, ct))?.Name;
+                tenant = await _unitOfWork.Repository<Tenant>().GetByIdAsync(tenantId, ct);
             }
 
             // Same resolution as the old header: the user's saved branch, else the first one.
@@ -55,7 +55,9 @@ namespace Mercurius.Services
                 Roles = user.FindAll(ClaimTypes.Role).Select(c => c.Value).ToList(),
                 Pages = user.FindAll(MercuriusClaimTypes.AccessPages).Select(c => c.Value).ToList(),
                 TenantId = tenantId,
-                TenantName = tenantName,
+                TenantName = tenant?.Name,
+                WelcomeBackground = tenant?.WelcomeBackground,
+                WelcomePhotoUrl = tenant?.WelcomePhotoFilename == null ? null : ProductImageStore.Url(tenantId, tenant.WelcomePhotoFilename),
                 IsPlatformAdmin = user.HasClaim(MercuriusClaimTypes.IsPlatformAdmin, "true"),
                 CurrentLocationId = current?.Id,
                 CurrentLocationName = current?.Name,

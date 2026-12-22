@@ -1,0 +1,135 @@
+@page "/appearance"
+@attribute [Authorize(Policy = ModuleRegistry.Pages.CONFIG_APPEARANCE)]
+@inject AppearanceApiClient Api
+@inject IAppHost Host
+@inject ISnackbar Snackbar
+
+<PageTitle>Appearance</PageTitle>
+
+<div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-4">
+    <MudText Typo="Typo.h4">Appearance</MudText>
+    <MudButton Variant="Variant.Text" Href="settings" StartIcon="@Icons.Material.Filled.ArrowBack">Settings</MudButton>
+</div>
+
+@if (_settings is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudPaper Class="pa-4" Elevation="2" Style="max-width:900px;">
+        <MudText Typo="Typo.h6" Class="mb-1">Password screen background</MudText>
+        <MudText Typo="Typo.body2" Class="mb-4">
+            Shown behind "Choose your own password", the first thing staff see after signing in with a temporary password.
+        </MudText>
+
+        <div class="appearance-preview mb-4" data-testid="background-preview">
+            <WelcomeBackdrop Background="@_selected" PhotoSrc="@PhotoSrc" />
+            <div class="appearance-sample" aria-hidden="true">
+                <b>Choose your own password</b>
+                <span></span><span></span><span></span>
+                <i></i>
+            </div>
+        </div>
+
+        <div class="appearance-choices" role="radiogroup" aria-label="Background">
+            @foreach (var (key, label) in WelcomeBackgrounds.ReadyMade)
+            {
+                @Choice(key, label)
+            }
+            @if (PhotoSrc != null)
+            {
+                @Choice(WelcomeBackgrounds.Photo, "Your photo")
+            }
+        </div>
+
+        <div class="d-flex align-center flex-wrap gap-3 mt-4">
+            <BusyButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!Changed)" OnClick="SaveAsync" id="saveBackground">Use this background</BusyButton>
+            <MudFileUpload T="IBrowserFile" FilesChanged="OnPhotoSelected" Accept=".png,.jpg,.jpeg,.webp">
+                <CustomContent>
+                    <BusyButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.PhotoCamera" OnClick="@context.OpenFilePickerAsync">
+                        @(PhotoSrc == null ? "Upload your own photo" : "Change photo")
+                    </BusyButton>
+                </CustomContent>
+                <SelectedTemplate></SelectedTemplate>
+            </MudFileUpload>
+        </div>
+        @if (_error != null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>
+        }
+    </MudPaper>
+}
+
+@code {
+    // Large enough to fill a till's screen; phone photos are shrunk to this in the browser first.
+    private const int MaxPhotoWidth = 2400, MaxPhotoHeight = 1600;
+
+    private AppearanceSettingsDto? _settings;
+    private string _selected = WelcomeBackgrounds.Default;
+    private string? _savedPhotoSrc, _pendingPhotoSrc, _error;
+    private byte[]? _pendingPhoto;
+
+    private string? PhotoSrc => _pendingPhotoSrc ?? _savedPhotoSrc;
+    private bool Changed => _settings != null && (_selected != _settings.Background || (_selected == WelcomeBackgrounds.Photo && _pendingPhoto != null));
+
+    protected override async Task OnInitializedAsync() => await ShowAsync(await Api.GetAsync());
+
+    private async Task ShowAsync(AppearanceSettingsDto settings)
+    {
+        _savedPhotoSrc = await Host.ImageSourceAsync(settings.PhotoUrl);
+        _selected = settings.Background;
+        _settings = settings;
+    }
+
+    private void Select(string key) { _selected = key; _error = null; }
+
+    private async Task OnPhotoSelected(IBrowserFile? file)
+    {
+        if (file == null) return;
+        _error = null;
+        try
+        {
+            var image = await file.RequestImageFileAsync("image/jpeg", MaxPhotoWidth, MaxPhotoHeight);
+            await using var stream = image.OpenReadStream(AppearanceApiClient.MaxPhotoBytes);
+            using var buffer = new MemoryStream();
+            await stream.CopyToAsync(buffer);
+            if (buffer.Length == 0) throw new IOException("Not an image.");
+            _pendingPhoto = buffer.ToArray();
+            _pendingPhotoSrc = $"data:image/jpeg;base64,{Convert.ToBase64String(_pendingPhoto)}";
+            _selected = WelcomeBackgrounds.Photo;
+        }
+        catch (Exception ex) when (ex is IOException or JSException)
+        {
+            _error = "That photo couldn't be read. Choose a JPG, PNG or WebP picture.";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = null;
+        try
+        {
+            var (saved, error) = _selected == WelcomeBackgrounds.Photo && _pendingPhoto != null
+                ? await Api.UploadPhotoAsync(_pendingPhoto)
+                : await Api.SaveBackgroundAsync(_selected);
+            if (saved == null) { _error = error; return; }
+            if (_selected == WelcomeBackgrounds.Photo) { _pendingPhoto = null; _pendingPhotoSrc = null; }
+            await ShowAsync(saved);
+            Snackbar.Add("Background saved.", Severity.Success);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _error = "Changing the background needs a connection. Try again when you're back online.";
+        }
+    }
+
+    private RenderFragment Choice(string key, string label) => __builder =>
+    {
+        <button type="button" role="radio" aria-checked="@(_selected == key ? "true" : "false")" class="appearance-choice"
+                data-background="@key" @onclick="() => Select(key)">
+            <span class="appearance-thumb"><WelcomeBackdrop Background="@key" PhotoSrc="@PhotoSrc" /></span>
+            <span>@label</span>
+        </button>
+    };
+}

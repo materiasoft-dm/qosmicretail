@@ -1,0 +1,68 @@
+/* One block per WelcomeBackgrounds key: a base gradient plus three soft lights that drift slowly.
+   Sizes are in % so the small previews in Settings look like the full screen. */
+.backdrop {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    background: #f5f6f8;
+}
+
+    .backdrop img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+.glow {
+    position: absolute;
+    width: 70%;
+    height: 90%;
+    border-radius: 50%;
+    animation: backdrop-drift 24s ease-in-out infinite alternate;
+}
+
+.glow-1 { left: -20%; top: -35%; }
+.glow-2 { right: -20%; top: 0; animation-duration: 31s; animation-direction: alternate-reverse; }
+.glow-3 { left: 15%; bottom: -50%; animation-duration: 38s; }
+
+@keyframes backdrop-drift {
+    from { transform: translate(0, 0) scale(1); }
+    to { transform: translate(12%, 10%) scale(1.15); }
+}
+
+.backdrop-plain .glow,
+.backdrop-pharmacy .glow {
+    display: none;
+}
+
+.backdrop-pharmacy {
+    background:
+        linear-gradient(135deg, rgba(6, 78, 59, 0.35) 0%, rgba(4, 120, 87, 0.15) 50%, rgba(6, 46, 36, 0.4) 100%),
+        url('/_content/Mercurius.UI/images/login-bg.svg') center 70% / cover no-repeat,
+        linear-gradient(135deg, #064e3b 0%, #047857 50%, #062e24 100%);
+}
+
+.backdrop-aurora { background: linear-gradient(160deg, #04261f 0%, #0a3d3a 55%, #10264d 100%); }
+.backdrop-aurora .glow-1 { background: radial-gradient(closest-side, rgba(52, 211, 153, 0.75), transparent); }
+.backdrop-aurora .glow-2 { background: radial-gradient(closest-side, rgba(34, 211, 238, 0.55), transparent); }
+.backdrop-aurora .glow-3 { background: radial-gradient(closest-side, rgba(129, 140, 248, 0.6), transparent); }
+
+.backdrop-ocean { background: linear-gradient(180deg, #7dd3fc 0%, #0ea5e9 45%, #0c4a6e 100%); }
+.backdrop-ocean .glow-1 { background: radial-gradient(closest-side, rgba(255, 255, 255, 0.65), transparent); }
+.backdrop-ocean .glow-2 { background: radial-gradient(closest-side, rgba(45, 212, 191, 0.65), transparent); }
+.backdrop-ocean .glow-3 { background: radial-gradient(closest-side, rgba(30, 64, 175, 0.55), transparent); }
+
+.backdrop-sunset { background: linear-gradient(160deg, #fbbf24 0%, #f97316 40%, #be185d 100%); }
+.backdrop-sunset .glow-1 { background: radial-gradient(closest-side, rgba(254, 240, 138, 0.8), transparent); }
+.backdrop-sunset .glow-2 { background: radial-gradient(closest-side, rgba(251, 113, 133, 0.7), transparent); }
+.backdrop-sunset .glow-3 { background: radial-gradient(closest-side, rgba(126, 34, 206, 0.6), transparent); }
+
+.backdrop-midnight { background: linear-gradient(160deg, #020617 0%, #111c3a 60%, #1e1b4b 100%); }
+.backdrop-midnight .glow-1 { background: radial-gradient(closest-side, rgba(59, 130, 246, 0.4), transparent); }
+.backdrop-midnight .glow-2 { background: radial-gradient(closest-side, rgba(139, 92, 246, 0.45), transparent); }
+.backdrop-midnight .glow-3 { background: radial-gradient(closest-side, rgba(16, 185, 129, 0.3), transparent); }
+
+@media (prefers-reduced-motion: reduce) {
+    .glow { animation: none; }
+}

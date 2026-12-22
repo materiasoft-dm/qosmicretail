@@ -27,6 +27,14 @@ namespace Mercurius.Repo.Models
         [StringLength(30)]
         public string? SignInName { get; set; }
 
+        // Background of its "Choose your own password" screen: a WelcomeBackgrounds key (Mercurius.Shared).
+        // Null: the default. The photo is a file name in this business's ProductImageStore folder.
+        [StringLength(50)]
+        public string? WelcomeBackground { get; set; }
+
+        [StringLength(100)]
+        public string? WelcomePhotoFilename { get; set; }
+
         public bool IsActive { get; set; } = true;
 
         public DateTime CreatedDate { get; set; }
