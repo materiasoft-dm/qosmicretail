@@ -22,7 +22,7 @@ public class StaffPasswordTests : BlazorTestBase
     {
         var stamp = Guid.NewGuid().ToString("N")[..8];
         var email = $"staff-{stamp}@example.com";
-        const string temporary = "Welcome@2026";
+        const string temporary = "password123" /* prefilled */;
         const string chosen = "MyOwn#Pass9";
 
         // Admin adds the staff member with a temporary password ("ask them to change it" is ticked by default).
@@ -33,8 +33,8 @@ public class StaffPasswordTests : BlazorTestBase
         await FillFieldAsync(Exact("Email"), email);
         await FillFieldAsync(Exact("First name"), "Ana");
         await FillFieldAsync(Exact("Last name (optional)"), $"Staff {stamp}");
-        await FillFieldAsync(Exact("Temporary password"), temporary);
-        await FillFieldAsync(Exact("Confirm password"), temporary);
+        await Assertions.Expect(Exact("Temporary password")).ToHaveValueAsync(temporary);
+        await Assertions.Expect(Exact("Temporary password")).ToHaveAttributeAsync("type", "text");
         await dialog.GetByText("User", new LocatorGetByTextOptions { Exact = true }).ClickAsync();
         await dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Add user" }).ClickAsync();
         var row = Page.Locator(".mud-table-body tr.mud-table-row").Filter(new LocatorFilterOptions { HasTextString = email });
@@ -43,6 +43,13 @@ public class StaffPasswordTests : BlazorTestBase
         {
             await Page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(ShotDir, "users-list.png") });
         }
+
+        // As a password they'd keep, it breaks the rules and is refused.
+        var kept = await Page.APIRequest.PostAsync("/api/users", new APIRequestContextOptions
+        {
+            DataObject = new { email = $"kept-{stamp}@example.com", firstName = "Kept", password = temporary, requirePasswordChange = false }
+        });
+        Assert.Equal(400, kept.Status);
 
         // First sign-in: only the change-password screen, and the API refuses everything else.
         await Context.ClearCookiesAsync();
@@ -95,8 +102,7 @@ public class StaffPasswordTests : BlazorTestBase
         await Assertions.Expect(row).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(row).Not.ToContainTextAsync("Temporary password");
         await row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Reset password" }).ClickAsync();
-        await FillFieldAsync(Exact("New password"), temporary);
-        await FillFieldAsync(Exact("Confirm new password"), temporary);
+        await Assertions.Expect(Exact("Temporary password")).ToHaveValueAsync(temporary);
         await dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Reset password" }).ClickAsync();
         await Assertions.Expect(row).ToContainTextAsync("Temporary password", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
 

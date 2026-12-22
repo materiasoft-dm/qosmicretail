@@ -559,7 +559,9 @@ tills selling the last unit, a double-clicked refund or wholesale payment).
   `must_change_password` claim; while it's there `MustChangePasswordMiddleware` answers 403 to every API except
   `api/account/me`, `api/account/change-password` and `api/auth/*`, and `MainLayout` shows only
   `Layout/ForcedPasswordChange` (no sidebar, no outbox sync). Changing the password clears it (web: cookie reissued;
-  app: `IAppHost.RenewSignInAsync` signs in again, since the stamp change ends its token). Online only. Tests:
+  app: `IAppHost.RenewSignInAsync` signs in again, since the stamp change ends its token). The forms show the temporary
+  password and prefill `TemporaryPassword.Default` (DM's choice), which `UsersApiController` accepts despite the password
+  rules only while it must be changed. Online only. Tests:
   `StaffPasswordTests`.
 - Non-development requests outside `/api` are redirected to HTTPS (`/api` is left alone so apps built for
   http:// keep working). The mobile app targets `https://` (`ApiConfig.LiveBaseUrl`) — apps need a new

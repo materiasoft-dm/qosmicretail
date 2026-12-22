@@ -82,7 +82,6 @@ public class UsernameSignInTests : BlazorTestBase
         await FillFieldAsync(Page.GetByRole(AriaRole.Textbox, new PageGetByRoleOptions { Name = "Username" }), "Ghen");
         await FillFieldAsync(Exact("First name"), "Ghen");
         await FillFieldAsync(Exact("Temporary password"), Temporary);
-        await FillFieldAsync(Exact("Confirm password"), Temporary);
         await dialog.GetByText("Administrator", new LocatorGetByTextOptions { Exact = true }).ClickAsync();
         await Assertions.Expect(dialog).ToContainTextAsync($@"They sign in as {business}\ghen");
         await ShootAsync("add-user.png");

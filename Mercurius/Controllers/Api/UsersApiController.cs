@@ -159,7 +159,17 @@ namespace Mercurius.Controllers.Api
             var roleNames = await ResolveRoleNamesAsync(request.RoleIds);
             if (!CallerIsPlatformAdmin && roleNames.Contains(DatabaseAdministratorRole)) return DatabaseRolePlatformAdminOnly();
 
-            var result = await _userManager.CreateAsync(user, request.Password ?? string.Empty);
+            IdentityResult result;
+            if (IsDefaultTemporary(request.Password, user.MustChangePassword))
+            {
+                // Without the password argument Identity doesn't apply the password rules.
+                user.PasswordHash = _userManager.PasswordHasher.HashPassword(user, TemporaryPassword.Default);
+                result = await _userManager.CreateAsync(user);
+            }
+            else
+            {
+                result = await _userManager.CreateAsync(user, request.Password ?? string.Empty);
+            }
             if (!result.Succeeded) return BadRequest(new { error = Describe(result) });
 
             foreach (var roleName in roleNames)
@@ -224,8 +234,18 @@ namespace Mercurius.Controllers.Api
 
             // Never on your own account: you'd be asked to change the password you just chose.
             user.MustChangePassword = request.RequirePasswordChange && user.Id != _userManager.GetUserId(User);
-            var token = await _userManager.GeneratePasswordResetTokenAsync(user);
-            var result = await _userManager.ResetPasswordAsync(user, token, request.NewPassword ?? string.Empty);
+            IdentityResult result;
+            if (IsDefaultTemporary(request.NewPassword, user.MustChangePassword))
+            {
+                user.PasswordHash = _userManager.PasswordHasher.HashPassword(user, TemporaryPassword.Default);
+                // Saves the user too, and signs out their other sessions like ResetPasswordAsync does.
+                result = await _userManager.UpdateSecurityStampAsync(user);
+            }
+            else
+            {
+                var token = await _userManager.GeneratePasswordResetTokenAsync(user);
+                result = await _userManager.ResetPasswordAsync(user, token, request.NewPassword ?? string.Empty);
+            }
             if (!result.Succeeded) return BadRequest(new { error = Describe(result) });
 
             await _userManager.SetLockoutEndDateAsync(user, null);
@@ -257,6 +277,9 @@ namespace Mercurius.Controllers.Api
 
         private ObjectResult PlatformAdminOnly() =>
             StatusCode(StatusCodes.Status403Forbidden, new { error = "Only a platform admin can change a platform admin's account." });
+
+        // The prefilled temporary password is exempt from the password rules, but only while it has to be changed.
+        private static bool IsDefaultTemporary(string? password, bool mustChange) => mustChange && password == TemporaryPassword.Default;
 
         private static string Describe(IdentityResult result) =>
             string.Join(" ", result.Errors.Select(e => e.Description));
