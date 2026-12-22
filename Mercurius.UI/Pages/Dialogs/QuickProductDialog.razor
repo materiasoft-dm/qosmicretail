@@ -3,7 +3,7 @@
    an item while ordering (PURCHASE_ORDERS_ADD_ITEM) sees just the name. Returns a CreatedProduct. Online only, like the full Add Product form: the order line needs the new item's id. *@
 @inject ProductsApiClient Api
 
-<MudDialog Class="touch-form">
+<MudDialog>
     <DialogContent>
         <MudGrid Spacing="2">
             <MudItem xs="12"><MudTextField @bind-Value="_model.Name" Label="Item name" Required="true" Variant="Variant.Outlined" AutoFocus="true" /></MudItem>

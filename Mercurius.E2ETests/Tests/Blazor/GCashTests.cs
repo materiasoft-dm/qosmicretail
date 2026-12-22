@@ -231,8 +231,7 @@ public class GCashTests : BlazorTestBase
         var deposit = (await GetAsync("/api/gcash?utcOffsetMinutes=0")).GetProperty("movements").EnumerateArray().First(m => m.GetProperty("type").GetString() == "BankDeposit");
         Assert.Equal(403, (await Context.APIRequest.DeleteAsync($"/api/gcash/entries/{deposit.GetProperty("entryId").GetInt32()}")).Status);
         await GotoAppAsync("gcash/deposits");
-        await Assertions.Expect(Page.GetByTestId("deposits-total")).ToContainTextAsync("₱500.00", Slow);
-        await Assertions.Expect(Page.GetByTestId("deposit-row")).ToContainTextAsync("Staff Tester");
+        await Assertions.Expect(Page.GetByTestId("deposit-row").Filter(new LocatorFilterOptions { HasTextString = "Staff Tester" })).ToContainTextAsync("₱500.00", Slow);
         await ShotAsync("phone-deposits");
         var refused = await Context.APIRequest.PostAsync("/api/gcash/entries",
             new APIRequestContextOptions { DataObject = new { syncId = Guid.NewGuid(), account = "GCash", kind = "Check", amount = 1 } });

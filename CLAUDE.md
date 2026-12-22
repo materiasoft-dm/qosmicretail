@@ -483,7 +483,7 @@ changed a label — don't reintroduce either.
   sync adds new products are named as a warning in its activity list.
 - **Dashboard "Quick order"** (`QuickOrderWidget`, `QuickOrderDialog`, needs `PURCHASE_ORDERS_CREATE`): one item onto a draft
   (`POST api/purchase-orders/{id}/items`) or onto a new draft.
-- All online only, like creating an order. Phone forms use the `touch-form` class (16 px fields, so iPhone doesn't zoom in).
+- All online only, like creating an order.
   Tests: `BlazorPurchaseOrderTests`.
 
 ### Monthly stock count (Inventory → Monthly Stock Count, `/stock-count`, `StockCountApiController`)
@@ -793,6 +793,8 @@ pages; add a rule there if you rename a route.
   save, or a change waiting on the offline timeout, never looks like a dead button, and a double click can't
   send it twice). A page that already tracks `_busy`/`_saving` passes `Busy="_busy"`. Link buttons (`Href`)
   stay `MudButton`. Don't add new `MudButton`s with `OnClick`.
+- **Fields are 16 px on phones and tablets** (one rule in app.css): iPhone zooms the page into any field with smaller text, date pickers
+  and selects included, and leaves it zoomed. Don't give a field smaller text there.
 - **Lists scroll, no pagers** (`Layout/InfiniteScroll.razor`, `Services/InfiniteScrolling.cs`): a server-paged MudTable
   keeps its one-page `LoadPageAsync` and goes through `InfiniteServerData<T>`
   (`ServerData="@((s, t) => _rows.LoadAsync(s, t, LoadPageAsync))"`, 50 rows a page, appended; any other reload starts

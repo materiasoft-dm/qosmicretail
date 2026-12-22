@@ -33,7 +33,7 @@ else if (_lockedStatus != null)
 }
 else
 {
-    <div class="po-form touch-form">
+    <div class="po-form">
         <div class="po-head">
             <MudIconButton Icon="@Icons.Material.Filled.ArrowBack" OnClick="Cancel" Disabled="_busy" aria-label="Back without saving" Edge="Edge.Start" />
             <MudText Typo="Typo.h4">@(IsNew ? "New Purchase Order" : _isDraft ? $"Draft {_orderNumber}" : $"Edit {_orderNumber}")</MudText>

@@ -565,10 +565,14 @@ code {
 .signin-link:hover { text-decoration: underline; color: #065f46; }
 .signin-note { margin: 0 0 1rem; text-align: center; color: #78716c; font-size: 0.85rem; }
 
-/* iPhone zooms the page into any field whose text is under 16px. Forms made for phones opt out of that. */
-@media (max-width: 700px) {
-    .touch-form input, .touch-form textarea, .touch-form .mud-select-input { font-size: 16px !important; }
+/* iPhone zooms the page into any field whose text is under 16px and leaves it zoomed, date pickers and selects
+   included. So on phones and tablets every field is 16px. */
+@media (max-width: 700px), (pointer: coarse) {
+    input, textarea, select, .mud-select-input { font-size: 16px !important; }
 }
+
+/* No zoom on a quick double tap either (e.g. stepping through a calendar's months). Pinching still zooms. */
+html { touch-action: manipulation; }
 
 /* Dashboard Sales overview: Day / Week / Month / Year in the card's title row. */
 .widget-card .sales-period-select {

@@ -1,7 +1,7 @@
 @* The amount of a GCash cash-in, cash-out or fee on the Sell page. The fee follows the fee table until someone types another. *@
 <MudDialog>
     <DialogContent>
-        <div class="touch-form">
+        <div>
             <MudNumericField T="decimal?" Value="_amount" ValueChanged="OnAmountChanged" Immediate="true" AutoFocus="true" Label="@AmountLabel"
                              Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" Class="mb-3"
                              Adornment="Adornment.Start" AdornmentText="₱" />

@@ -94,6 +94,20 @@ main {
     position: relative;
 }
 
+.account-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 39;
+    border: 0;
+    background: transparent;
+    cursor: default;
+}
+
+/* Above the sidebar's bar on tablets, so the backdrop covers that too. */
+.topbar.account-open {
+    z-index: 1061;
+}
+
 .account-menu-panel {
     position: absolute;
     top: calc(100% + 0.35rem);

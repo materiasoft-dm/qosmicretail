@@ -35,7 +35,7 @@
     </div>
 
     <main>
-        <header class="topbar">
+        <header class="topbar @(_accountOpen ? "account-open" : "")">
             <div class="topbar-context">
                 @if (!string.IsNullOrEmpty(CurrentUser.User.TenantName))
                 {
@@ -53,7 +53,7 @@
                     <MudButton Href="sell" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                                StartIcon="@Icons.Material.Filled.PointOfSale" Class="d-none d-sm-inline-flex">New sale</MudButton>
                 </AuthorizeView>
-                <div class="account-menu">
+                <div class="account-menu" @onkeydown="OnAccountKey">
                     <button type="button" class="user-chip" id="userMenu" aria-haspopup="menu"
                             aria-expanded="@(_accountOpen ? "true" : "false")" @onclick="ToggleAccount">
                         <PersonAvatar Name="@DisplayName" PhotoUrl="@CurrentUser.User.PhotoUrl" />
@@ -65,6 +65,9 @@
                     </button>
                     @if (_accountOpen)
                     {
+                        @* Covers the rest of the screen, so a tap anywhere else closes the menu. A button, because
+                           Safari on iPhone doesn't reliably send taps on plain elements. *@
+                        <button type="button" class="account-menu-backdrop" id="accountMenuBackdrop" tabindex="-1" aria-label="Close menu" @onclick="CloseAccount"></button>
                         @* Hand-rolled like the sidebar's branch switcher: this used to be a MudMenu
                            whose activator never opened (aria-expanded stayed false and the popover
                            stayed empty), which made "Account settings" and "Log out" unreachable. *@
@@ -203,6 +206,10 @@
 
     private void ToggleAccount() => _accountOpen = !_accountOpen;
     private void CloseAccount() => _accountOpen = false;
+    private void OnAccountKey(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") CloseAccount();
+    }
 
     private Mercurius.Client.Services.IAppWindow? AppWindow =>
         Services.GetService(typeof(Mercurius.Client.Services.IAppWindow)) as Mercurius.Client.Services.IAppWindow;
