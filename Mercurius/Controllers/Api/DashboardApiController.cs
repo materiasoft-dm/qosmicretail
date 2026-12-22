@@ -371,7 +371,7 @@ namespace Mercurius.Controllers.Api
             if (string.IsNullOrEmpty(userId)) return Unauthorized();
 
             var saved = await _unitOfWork.Repository<UserDashboardLayout>().FindAsync(l => l.UserId == userId, ct);
-            var ordered = saved.OrderBy(l => l.Y).ThenBy(l => l.X).ToList();
+            var ordered = CurrentRows(saved).OrderBy(l => l.Y).ThenBy(l => l.X).ToList();
             return Ok(ordered.Select((l, index) => new DashboardWidgetLayoutDto
             {
                 WidgetId = l.WidgetId,
@@ -389,25 +389,28 @@ namespace Mercurius.Controllers.Api
 
             var known = Widgets.Select(w => w.Widget).ToHashSet();
             var repo = _unitOfWork.Repository<UserDashboardLayout>();
-            foreach (var existing in await repo.FindAsync(l => l.UserId == userId, ct))
+            // Each widget's row is updated in place, never deleted and added again: a repository delete
+            // only sets IsActive = false, which in this table means "hidden by the user".
+            var rows = CurrentRows(await repo.FindAsync(l => l.UserId == userId, ct)).ToDictionary(l => l.WidgetId);
+            foreach (var item in layout.Where(l => known.Contains(l.WidgetId)).DistinctBy(l => l.WidgetId))
             {
-                await repo.DeleteAsync(existing.Id, ct);
-            }
-            foreach (var item in layout.Where(l => known.Contains(l.WidgetId)).OrderBy(l => l.Order))
-            {
-                await repo.AddAsync(new UserDashboardLayout
-                {
-                    UserId = userId,
-                    WidgetId = item.WidgetId,
-                    X = 0,
-                    Y = item.Order,
-                    Width = item.FullWidth ? FullWidth : HalfWidth,
-                    Height = 1,
-                    IsActive = !item.Hidden
-                }, ct);
+                var isNew = !rows.TryGetValue(item.WidgetId, out var row);
+                row ??= new UserDashboardLayout { UserId = userId, WidgetId = item.WidgetId };
+                row.X = 0;
+                row.Y = item.Order;
+                row.Width = item.FullWidth ? FullWidth : HalfWidth;
+                row.Height = 1;
+                row.IsActive = !item.Hidden;
+                if (isNew) await repo.AddAsync(row, ct);
+                else await repo.UpdateAsync(row, ct);
             }
             await _unitOfWork.SaveChangesAsync(ct);
             return Ok();
         }
+
+        // One row per widget. Until 2026-12 every save left the previous save's rows behind with
+        // IsActive = false, so a widget can have several; an active one is always from the latest save.
+        private static IEnumerable<UserDashboardLayout> CurrentRows(IEnumerable<UserDashboardLayout> saved) =>
+            saved.GroupBy(l => l.WidgetId).Select(g => g.OrderByDescending(l => l.IsActive).ThenBy(l => l.Id).First());
     }
 }

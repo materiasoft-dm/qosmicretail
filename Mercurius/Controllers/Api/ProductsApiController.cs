@@ -407,7 +407,7 @@ namespace Mercurius.Controllers.Api
                 .ToList();
 
             var values = productId.HasValue
-                ? _unitOfWork.Query<ProductField>().Where(pf => pf.ProductId == productId.Value)
+                ? _unitOfWork.Query<ProductField>().Where(pf => pf.ProductId == productId.Value && pf.IsActive) // an edit leaves the old values behind, inactive
                     .ToList().GroupBy(pf => pf.CategoryFieldId).ToDictionary(g => g.Key, g => g.First().Value)
                 : new Dictionary<int, string>();
 

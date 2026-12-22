@@ -220,4 +220,44 @@ public class DashboardTests : BlazorTestBase
         }
         await AssertNoBlazorErrorAsync();
     }
+
+    // Saving used to leave the previous save's rows behind as "hidden", and those could win on the next
+    // visit: after a few saves the dashboard came back empty.
+    [Fact]
+    public async Task Dashboard_Layout_SurvivesSavingMoreThanOnce()
+    {
+        await LoginAsAdminAsync();
+        await GotoAppAsync("");
+
+        var stock = Page.Locator("[data-widget='StockWarningWidget']");
+        var cards = Page.Locator("[data-widget]");
+        await Assertions.Expect(stock).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        var count = await cards.CountAsync();
+
+        async Task SaveAndReopenAsync()
+        {
+            await Page.GetByRole(AriaRole.Button, new() { Name = "Save layout" }).ClickAsync();
+            await Assertions.Expect(Page.Locator("#customizeDashboard")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+            await GotoAppAsync("");
+            await Assertions.Expect(Page.Locator("#customizeDashboard")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        }
+
+        for (var round = 0; round < 2; round++)
+        {
+            await Page.Locator("#customizeDashboard").ClickAsync();
+            await stock.GetByRole(AriaRole.Button, new() { Name = "Hide" }).ClickAsync();
+            await SaveAndReopenAsync();
+            await Assertions.Expect(cards).ToHaveCountAsync(count - 1);
+            await Assertions.Expect(stock).ToHaveCountAsync(0);
+
+            await Page.Locator("#customizeDashboard").ClickAsync();
+            await Page.Locator("#addWidget").ClickAsync();
+            await Page.Locator("[data-widget-option='StockWarningWidget']").GetByRole(AriaRole.Button, new() { Name = "Add Stock watch" }).ClickAsync();
+            await Assertions.Expect(stock).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+            await SaveAndReopenAsync();
+            await Assertions.Expect(cards).ToHaveCountAsync(count);
+            await Assertions.Expect(cards.Last).ToHaveAttributeAsync("data-widget", "StockWarningWidget");
+        }
+        await AssertNoBlazorErrorAsync();
+    }
 }

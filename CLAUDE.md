@@ -803,6 +803,10 @@ Gotchas hit while building it:
 
 "Delete" actions should set `IsActive = false` via `UpdateAsync`, not remove the row via `DeleteAsync` — this is the established convention for master-data APIs (e.g. `SuppliersApiController`, where deactivating is a `PUT` with `IsActive = false`). Some older controllers still hard-delete; when touching them, bring them in line rather than adding new hard-deletes. A model being soft-deletable requires an `IsActive` column — not every entity has one (e.g. `Color`, `Size`, `Location` currently don't).
 
+`IRepository.DeleteAsync` does this by itself: an entity with an `IsActive` column is only deactivated. So "delete the old
+rows and add new ones" leaves the old rows behind. Update rows in place, or filter on `IsActive` when reading.
+(`UserDashboardLayout.IsActive` means "shown", so replaced rows came back as hidden and emptied the dashboard.)
+
 ### Startup seeding
 
 `Program.cs`'s `SeedDataAsync` runs on every startup (idempotent — checks before creating): a one-time split of the old shared roles into per-tenant copies (`TenantRoles.SplitLegacyRolesAsync`, a no-op once done), the platform `Database Administrator` role, each tenant's fixed roles (`Administrator`, `Manager`, `User`), every non-database `ModuleRegistry.Modules` claim on each tenant's `Administrator` (removing any database claim it still has), the database claims on `Database Administrator` (Database Backups, Server Logs), a default `Address`/`ContactInformation`/`Location`, the admin user from `SeedAdmin:Email`/`SeedAdmin:Password` config, pharmacy reference data (`PharmacySeedData`: product categories, per-category custom fields, dosage forms), and `InvoiceStatuses` (from the `StatusCollection.InvoiceStatus` enum — `Invoice.StatusId`/`InvoiceItem.StatusId` are required FKs to this table; it was missing entirely until this was added, which meant creating any invoice on a freshly created database failed with a FOREIGN KEY constraint violation).

@@ -85,6 +85,37 @@ public class BlazorProductsTests : BlazorTestBase
     }
 
     /// <summary>
+    /// An edit leaves the previous custom field values behind (deactivated); the page must show the new one.
+    /// </summary>
+    [Fact]
+    public async Task EditProduct_CustomField_KeepsTheNewValue()
+    {
+        await LoginAsAdminAsync();
+        var stamp = Stamp();
+        await GotoAppAsync("products/new");
+        await FillFieldAsync("Item name", $"Blazor Field {stamp}");
+        await FillFieldAsync("SKU", $"FLD-{stamp}");
+        await FillFieldAsync("Cost price", "10");
+        await SelectOptionAsync("Category", "Baby Care");
+        await FillFieldAsync("Material", "Cotton");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create product" }).ClickAsync();
+        await Page.WaitForURLAsync(new Regex(@"/products/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+        var details = new Uri(Page.Url).AbsolutePath.TrimStart('/');
+
+        await GotoAppAsync($"{details}/edit");
+        await Assertions.Expect(Field("Material")).ToHaveValueAsync("Cotton", new LocatorAssertionsToHaveValueOptions { Timeout = UiTimeoutMs });
+        await FillFieldAsync("Material", "Bamboo");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save changes" }).ClickAsync();
+        await Page.WaitForURLAsync(new Regex(@"/products/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+
+        await GotoAppAsync(details);
+        var content = Page.Locator("article.content");
+        await Assertions.Expect(content).ToContainTextAsync("Bamboo", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(content).Not.ToContainTextAsync("Cotton");
+        await AssertNoBlazorErrorAsync();
+    }
+
+    /// <summary>
     /// The Products search also matches the category name, starts again from page 1, and is kept in the
     /// address so opening a product and going back returns to the same results.
     /// </summary>
