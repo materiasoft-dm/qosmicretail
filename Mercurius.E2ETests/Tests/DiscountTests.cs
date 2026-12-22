@@ -210,6 +210,59 @@ public class DiscountTests : BlazorTestBase
     }
 
     [Fact]
+    public async Task Tax_ShowsTheVatInsideSales_OnReportsAndPrintout_UntilSwitchedOff()
+    {
+        await LoginAsAdminAsync();
+        var name = $"VAT {Guid.NewGuid():N}"[..12];
+        await AddDiscountAsync(name, true, 20);
+        var product = await CreateTestProductAsync("E2E Vat");
+        var productId = int.Parse(Page.Url.Split('/')[^1]);
+        await GotoAppAsync("sell");
+        await AddToTicketAsync(product);
+        await GiveDiscountAsync($"{name} (20%)");
+        await Charge.ClickAsync();
+        await Dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Charge Card" }).ClickAsync();
+        await ExpectClosedAsync();
+
+        // ₱8 was charged after the discount: 8 × 12 / 112 = ₱0.86.
+        await GotoAppAsync($"reports/item-sales?productId={productId}");
+        var slow = new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs };
+        var vatTile = Page.Locator("#itemSalesSummary .rep-tile").Filter(new LocatorFilterOptions { HasTextString = "VAT (12%) included" });
+        await Assertions.Expect(vatTile).ToContainTextAsync("₱0.86", slow);
+        await Assertions.Expect(vatTile).ToContainTextAsync("₱7.14 without VAT");
+        await Assertions.Expect(Page.Locator("#itemSalesTable td[data-label='VAT (12%)']")).ToHaveTextAsync("₱0.86");
+        await Context.AddInitScriptAsync("window.print = () => {}");
+        var printout = await Page.RunAndWaitForPopupAsync(() => Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Print" }).ClickAsync());
+        await Assertions.Expect(printout.Locator("body")).ToContainTextAsync("VAT (12%)");
+        await Assertions.Expect(printout.Locator("tbody tr").First).ToContainTextAsync("0.867.14");
+        if (!printout.IsClosed) await printout.CloseAsync();
+        await GotoAppAsync("reports/top-items");
+        await Assertions.Expect(Page.Locator("#topItemsTable tr").Filter(new LocatorFilterOptions { HasTextString = product })
+            .Locator("td[data-label='VAT (12%)']")).ToHaveTextAsync("₱0.86", new LocatorAssertionsToHaveTextOptions { Timeout = UiTimeoutMs });
+
+        try
+        {
+            await GotoAppAsync("settings");
+            await Page.Locator("article.content a[href='tax']").First.ClickAsync();
+            await Page.WaitForURLAsync("**/tax");
+            await Page.Locator(".mud-switch").ClickAsync();
+            await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save" }).ClickAsync();
+            await Assertions.Expect(Page.Locator(".mud-snackbar")).ToContainTextAsync("saved", slow);
+            await GotoAppAsync($"reports/item-sales?productId={productId}");
+            await Assertions.Expect(Page.Locator("#itemSalesSummary")).ToContainTextAsync("₱8.00", slow);
+            await Assertions.Expect(Page.Locator("article.content")).Not.ToContainTextAsync("VAT (");
+        }
+        finally
+        {
+            // The database is shared by every test.
+            await Context.APIRequest.PutAsync("/api/admin/tax", new APIRequestContextOptions { DataObject = new { vatRate = 12, showVat = true } });
+        }
+        var refused = await Context.APIRequest.PutAsync("/api/admin/tax", new APIRequestContextOptions { DataObject = new { vatRate = 120, showVat = true } });
+        Assert.Equal(400, refused.Status);
+        await AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
     public async Task Sell_DiscountSwitchedOffMeanwhile_TicketIsUpdatedBeforeCharging()
     {
         await LoginAsAdminAsync();

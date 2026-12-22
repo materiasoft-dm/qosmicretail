@@ -349,6 +349,16 @@ namespace Mercurius.Tests.Sales
         }
 
         [Theory]
+        [InlineData(112, 12, 12)]
+        [InlineData(23, 12, 2.46)]   // 2.4642...
+        [InlineData(0, 12, 0)]
+        [InlineData(112, 0, 0)]      // VAT not shown
+        public void Vat_IsWorkedOutFromTheVatInclusiveAmount(double amount, double rate, double expected)
+        {
+            Assert.Equal((decimal)expected, Mercurius.Shared.Reports.Vat.Included((decimal)amount, (decimal)rate));
+        }
+
+        [Theory]
         [InlineData(5, new[] { 10.0, 10.0, 10.0 }, new[] { 1.67, 1.66, 1.67 })]
         [InlineData(50, new[] { 20.0, 7.5 }, new[] { 20.0, 7.5 })]      // never below zero
         [InlineData(0.01, new[] { 1.0, 1.0 }, new[] { 0.01, 0.0 })]

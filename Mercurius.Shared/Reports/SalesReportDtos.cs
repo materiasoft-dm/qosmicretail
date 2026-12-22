@@ -16,6 +16,8 @@ namespace Mercurius.Shared.Reports
         public decimal? CurrentSalePrice { get; set; }
         // False when the user may not see cost prices: CostTotal is then null on every line.
         public bool ShowsCost { get; set; }
+        // VAT inside the amounts, in percent (Vat.Included). 0: VAT isn't shown.
+        public decimal VatRate { get; set; }
         public List<ItemSaleLineDto> Lines { get; set; } = new();
     }
 
@@ -44,6 +46,8 @@ namespace Mercurius.Shared.Reports
     public class TopItemsReportDto
     {
         public bool ShowsCost { get; set; }
+        // VAT inside the amounts, in percent (Vat.Included). 0: VAT isn't shown.
+        public decimal VatRate { get; set; }
         public List<TopItemRowDto> Rows { get; set; } = new();
     }
 

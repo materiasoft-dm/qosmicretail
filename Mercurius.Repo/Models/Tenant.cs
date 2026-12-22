@@ -35,6 +35,11 @@ namespace Mercurius.Repo.Models
         [StringLength(100)]
         public string? WelcomePhotoFilename { get; set; }
 
+        // VAT already inside its prices, in percent, and whether to show it (Mercurius.Shared Vat). Display
+        // only: it's worked out from what was charged, never added to it.
+        public decimal VatRate { get; set; } = 12m;
+        public bool ShowVat { get; set; } = true;
+
         public bool IsActive { get; set; } = true;
 
         public DateTime CreatedDate { get; set; }

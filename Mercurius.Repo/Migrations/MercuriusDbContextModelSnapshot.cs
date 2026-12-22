@@ -1759,8 +1759,15 @@ namespace Mercurius.Repo.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("ShowVat")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("SignInName")
                         .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
+                    b.Property<decimal>("VatRate")
+                        .HasPrecision(18, 4)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("WelcomeBackground")

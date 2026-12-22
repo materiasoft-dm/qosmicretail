@@ -50,6 +50,7 @@ namespace Mercurius.Client
             services.AddScoped<LoyverseApiClient>();
             services.AddScoped<ReceiptReaderApiClient>();
             services.AddScoped<AppearanceApiClient>();
+            services.AddScoped<TaxApiClient>();
             services.AddScoped<ReceiptNamesApiClient>();
             services.AddScoped<AdjustmentsApiClient>();
             services.AddScoped<StockCountApiClient>();

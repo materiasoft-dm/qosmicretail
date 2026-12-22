@@ -80,6 +80,11 @@ else if (_report != null)
         <ReportTile Label="Items sold" Value="@all.Count.ToString("#,0")" Sub="different items" />
         <ReportTile Label="Units sold" Value="@Qty(all.Sum(r => r.NetQuantity))" />
         <ReportTile Label="Net sales" Value="@Money.Format(totalNet)" Sub="@(all.Sum(r => r.Refunds) > 0 ? $"after {Money.Format(all.Sum(r => r.Refunds))} refunded" : null)" />
+        @if (_report.VatRate > 0)
+        {
+            var vat = Vat.Included(totalNet, _report.VatRate);
+            <ReportTile Label="@($"{Vat.Label(_report.VatRate)} included")" Value="@Money.Format(vat)" Sub="@($"{Money.Format(totalNet - vat)} without VAT")" />
+        }
         @if (_report.ShowsCost)
         {
             var profit = all.Sum(r => r.Profit ?? 0);
@@ -106,6 +111,10 @@ else if (_report != null)
                         <th class="@SortClass("units")" @onclick="@(() => _sort = "units")">Units sold</th>
                         <th class="@SortClass("receipts")" @onclick="@(() => _sort = "receipts")">Sales</th>
                         <th class="@SortClass("sales")" @onclick="@(() => _sort = "sales")">Net sales</th>
+                        @if (_report.VatRate > 0)
+                        {
+                            <th class="rep-num">@Vat.Label(_report.VatRate)</th>
+                        }
                         <th class="rep-num">Share</th>
                         @if (_report.ShowsCost)
                         {
@@ -135,6 +144,10 @@ else if (_report != null)
                             </td>
                             <td data-label="Sales" class="rep-num">@row.SalesCount.ToString("#,0")</td>
                             <td data-label="Net sales" class="rep-num rep-strong">@Money.Format(row.NetSales)</td>
+                            @if (_report.VatRate > 0)
+                            {
+                                <td data-label="@Vat.Label(_report.VatRate)" class="rep-num">@Money.Format(Vat.Included(row.NetSales, _report.VatRate))</td>
+                            }
                             <td data-label="Share" class="rep-num">
                                 <div class="rep-share"><div class="rep-share-bar"><div style="@($"width:{(double)share * 100:0.#}%")"></div></div>@share.ToString("P1")</div>
                             </td>
@@ -261,7 +274,10 @@ else if (_report != null)
         var all = Filtered();
         var totalNet = all.Sum(r => r.NetSales);
         var showCost = _report?.ShowsCost == true;
-        var columns = new List<string> { "Rank", "Item", "SKU", "Category", "Units sold", "Units refunded", "Net units", "Sales", "Gross sales", "Refunds", "Net sales", "Share %" };
+        var vatRate = _report?.VatRate ?? 0;
+        var columns = new List<string> { "Rank", "Item", "SKU", "Category", "Units sold", "Units refunded", "Net units", "Sales", "Gross sales", "Refunds", "Net sales" };
+        if (vatRate > 0) columns.AddRange(new[] { Vat.Label(vatRate), "Net without VAT" });
+        columns.Add("Share %");
         if (showCost) columns.AddRange(new[] { "Cost", "Gross profit" });
         columns.Add("In stock");
         var rows = Ranked(all).Select((r, i) =>
@@ -269,9 +285,14 @@ else if (_report != null)
             var line = new List<string>
             {
                 (i + 1).ToString(), r.Name, r.ProductCode, r.CategoryName, Qty(r.QuantitySold), Qty(r.QuantityRefunded), Qty(r.NetQuantity),
-                r.SalesCount.ToString(), r.Sales.ToString("0.00"), r.Refunds.ToString("0.00"), r.NetSales.ToString("0.00"),
-                totalNet > 0 ? (r.NetSales / totalNet * 100).ToString("0.0") : "0"
+                r.SalesCount.ToString(), r.Sales.ToString("0.00"), r.Refunds.ToString("0.00"), r.NetSales.ToString("0.00")
             };
+            if (vatRate > 0)
+            {
+                var vat = Vat.Included(r.NetSales, vatRate);
+                line.AddRange(new[] { vat.ToString("0.00"), (r.NetSales - vat).ToString("0.00") });
+            }
+            line.Add(totalNet > 0 ? (r.NetSales / totalNet * 100).ToString("0.0") : "0");
             if (showCost) line.AddRange(new[] { (r.NetCost ?? 0).ToString("0.00"), (r.Profit ?? 0).ToString("0.00") });
             line.Add(Qty(r.CurrentStock));
             return line;
@@ -296,6 +317,13 @@ else if (_report != null)
             new { label = "Units sold", value = Qty(all.Sum(r => r.NetQuantity)) },
             new { label = "Net sales", value = Money.Format(all.Sum(r => r.NetSales)) }
         };
+        if (_report?.VatRate > 0)
+        {
+            var net = all.Sum(r => r.NetSales);
+            var vat = Vat.Included(net, _report.VatRate);
+            summary.Add(new { label = $"{Vat.Label(_report.VatRate)} included", value = Money.Format(vat) });
+            summary.Add(new { label = "Net without VAT", value = Money.Format(net - vat) });
+        }
         if (_report?.ShowsCost == true) summary.Add(new { label = "Gross profit", value = Money.Format(all.Sum(r => r.Profit ?? 0)) });
         var opened = await JS.InvokeAsync<bool>("mercuriusPrint.printReport", new
         {

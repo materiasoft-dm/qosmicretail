@@ -530,9 +530,18 @@ opened online once is served from the saved copy. Test: `DashboardTests.Dashboar
   ("Senior (20%)"), `DiscountId`. **Any sales figure must use `CustomTotalPrice ?? SalePrice × Quantity`** (0 is a real
   value: a 100% discount), and a refund gives back that divided by the quantity.
 - Loyverse sales carry the discounted amount but no name, so they show as "Discount".
-- VAT isn't handled: Senior/PWD is a plain percentage off the price (DM hasn't said whether the shop is VAT-registered).
+- A discount is a plain percentage off the VAT-inclusive price: Senior/PWD VAT exemption (price ÷ 1.12, then 20% off) isn't handled.
 - Offline: `SyncService` keeps `api/sales/discounts` saved along with the till catalog. Migrations `AddDiscounts`,
   `AddInvoiceItemDiscount`. Tests: `DiscountTests`, `SellingTests`.
+
+### VAT (Settings → Tax, `/tax`, `TaxApiController` at `api/admin/tax`, permission `CONFIG_TAX`)
+
+The business is VAT-registered and its prices are VAT-inclusive, so VAT is **display only**: `Vat.Included` (Mercurius.Shared) works it
+out of what was charged after discounts and refunds (`net × rate / (100 + rate)`); never add it to a price. `Tenant.VatRate` (12)
+and `Tenant.ShowVat` (on) are per business. Item sales and Top-selling items show it on screen, CSV and print; the server sends
+`VatRate` in the report (0 = hidden), so a saved copy opened offline shows it too. Changing the rate restates past dates as well.
+Every sale is treated as VATable: VAT-exempt medicines and Senior/PWD sales aren't told apart. The setting is online only.
+Migration `AddTenantVat`. Tests: `DiscountTests.Tax_*`, `SellingTests.Vat_*`.
 
 ### Concurrent updates (`IVersioned`, `ConcurrencyRetry`)
 

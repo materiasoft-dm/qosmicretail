@@ -245,6 +245,22 @@ namespace Mercurius.Client.Services
                 : (null, await ApiErrors.ReadAsync(response, "The background couldn't be saved."));
     }
 
+    /// <summary>Settings → Tax (online only, admin).</summary>
+    public class TaxApiClient
+    {
+        private readonly HttpClient _http;
+        public TaxApiClient(HttpClient http) => _http = http;
+
+        public async Task<Mercurius.Shared.Reports.TaxSettingsDto> GetAsync() =>
+            await _http.GetFromJsonAsync<Mercurius.Shared.Reports.TaxSettingsDto>("api/admin/tax") ?? new();
+
+        public async Task<string?> SaveAsync(Mercurius.Shared.Reports.TaxSettingsDto settings)
+        {
+            var response = await _http.PutAsJsonAsync("api/admin/tax", settings);
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The VAT setting couldn't be saved.");
+        }
+    }
+
     /// <summary>Settings → Receipt names (online only, admin).</summary>
     public class ReceiptNamesApiClient
     {
