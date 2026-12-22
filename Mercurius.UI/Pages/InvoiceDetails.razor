@@ -31,7 +31,6 @@ else if (_invoice is null)
 }
 else
 {
-    var discount = _invoice.Subtotal - _invoice.Total;
     var paid = _invoice.PaidAmount ?? 0m;
     var change = paid - _invoice.Total;
     var units = _invoice.Items.Sum(i => i.QuantitySold);
@@ -106,6 +105,10 @@ else
                                 @if (!string.IsNullOrWhiteSpace(line.ProductCode))
                                 {
                                     <div class="inv-sub">@line.ProductCode</div>
+                                }
+                                @if (line.DiscountName != null)
+                                {
+                                    <div class="inv-sub" data-testid="line-discount">@line.DiscountName</div>
                                 }
                                 <div class="inv-sub c-mobile-qty">
                                     @Qty(line.QuantitySold) × @Money.Format(line.UnitPrice)
@@ -197,9 +200,9 @@ else
                 <h2 class="inv-side-title">Payment</h2>
                 <dl class="inv-sum">
                     <dt>Subtotal</dt><dd>@Money.Format(_invoice.Subtotal)</dd>
-                    @if (discount > 0)
+                    @foreach (var d in Discounts(_invoice))
                     {
-                        <dt>Discount</dt><dd class="inv-pos">−@Money.Format(discount)</dd>
+                        <dt>@d.Name</dt><dd class="inv-pos">−@Money.Format(d.Amount)</dd>
                     }
                 </dl>
                 <div class="inv-sum-total">
@@ -256,6 +259,13 @@ else
 }
 
 @code {
+    // One row per discount given; "Discount" when the sale doesn't say which (Loyverse, older sales).
+    private static List<(string Name, decimal Amount)> Discounts(InvoiceDetailDto invoice) => invoice.Items
+        .GroupBy(i => i.DiscountName ?? "Discount")
+        .Select(g => (Name: g.Key, Amount: g.Sum(i => i.SalePrice * i.QuantitySold - i.LineTotal)))
+        .Where(d => d.Amount > 0)
+        .ToList();
+
     [Parameter] public int Id { get; set; }
 
     private InvoiceDetailDto? _invoice;

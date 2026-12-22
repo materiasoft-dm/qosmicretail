@@ -132,7 +132,15 @@ else if (_report != null)
                             <td data-label="Receipt"><a href="@($"invoices/{l.InvoiceId}")">@l.InvoiceNumber</a>@(l.IsWholesale ? " (wholesale)" : "")</td>
                             <td data-label="Qty" class="rep-num">@Qty(l.Quantity)</td>
                             <td data-label="Unit price" class="rep-num">@Money.Format(l.UnitPrice)</td>
-                            <td data-label="Total" class="rep-num rep-strong">@Money.Format(l.Total)</td>
+                            <td data-label="Total" class="rep-num rep-strong">
+                                <div>
+                                    @Money.Format(l.Total)
+                                    @if (l.Discount > 0)
+                                    {
+                                        <div class="rep-discount">−@Money.Format(l.Discount) @(l.DiscountName ?? "discount")</div>
+                                    }
+                                </div>
+                            </td>
                             <td data-label="Refunded" class="rep-num">@(l.RefundedQuantity > 0 ? $"{Qty(l.RefundedQuantity)} · {Money.Format(l.RefundedAmount)}" : "—")</td>
                             <td data-label="Sold via" class="rep-hide-sm">@JoinParts(l.Channel, l.Cashier)</td>
                             <td data-label="Customer" class="rep-hide-sm">@(l.Customer ?? "—")</td>
@@ -271,11 +279,11 @@ else if (_report != null)
 
     private (List<string> Columns, List<List<string>> Rows) ExportTable()
     {
-        var columns = new List<string> { "Date", "Receipt", "Quantity", "Unit price", "Total", "Refunded qty", "Refunded amount", "Net", "Sold via", "Cashier", "Customer" };
+        var columns = new List<string> { "Date", "Receipt", "Quantity", "Unit price", "Discount", "Discount name", "Total", "Refunded qty", "Refunded amount", "Net", "Sold via", "Cashier", "Customer" };
         var rows = (_report?.Lines ?? new()).Select(l => new List<string>
         {
             LocalTime.FormatDateTime(l.DateUtc), l.InvoiceNumber + (l.IsWholesale ? " (wholesale)" : ""), Qty(l.Quantity),
-            l.UnitPrice.ToString("0.00"), l.Total.ToString("0.00"), Qty(l.RefundedQuantity), l.RefundedAmount.ToString("0.00"),
+            l.UnitPrice.ToString("0.00"), l.Discount.ToString("0.00"), l.DiscountName ?? "", l.Total.ToString("0.00"), Qty(l.RefundedQuantity), l.RefundedAmount.ToString("0.00"),
             (l.Total - l.RefundedAmount).ToString("0.00"), l.Channel ?? "", l.Cashier ?? "", l.Customer ?? ""
         }).ToList();
         return (columns, rows);
@@ -307,7 +315,7 @@ else if (_report != null)
                 new { label = "Receipts", value = _report.Lines.Select(l => l.InvoiceId).Distinct().Count().ToString() }
             },
             columns,
-            rightAligned = new[] { 2, 3, 4, 5, 6, 7 },
+            rightAligned = new[] { 2, 3, 4, 6, 7, 8, 9 },
             rows
         });
         if (!opened) Snackbar.Add("Allow pop-ups for this site to print the report.", Severity.Warning);

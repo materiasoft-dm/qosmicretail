@@ -132,6 +132,7 @@ namespace Mercurius.Controllers.Api
                     StatusId = i.StatusId,
                     StatusName = statusName,
                     PaidAmount = i.PaidAmount,
+                    TotalAmount = linesByInvoice[i.Id].Sum(l => l.CustomTotalPrice ?? l.SalePrice * l.Quantity),
                     HasRefund = i.HasRefund,
                     Lines = linesByInvoice[i.Id].Select(l => new InvoiceListLineDto
                     {
@@ -301,7 +302,8 @@ namespace Mercurius.Controllers.Api
                     QuantityRefunded = refundedQty,
                     SalePrice = ii.SalePrice,
                     UnitPrice = UnitPrice(ii),
-                    LineTotal = ii.CustomTotalPrice ?? ii.SalePrice * ii.Quantity
+                    LineTotal = ii.CustomTotalPrice ?? ii.SalePrice * ii.Quantity,
+                    DiscountName = ii.DiscountName
                 };
             }).ToList();
             var itemsById = items.ToDictionary(ii => ii.Id);

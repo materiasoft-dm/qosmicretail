@@ -807,6 +807,13 @@ namespace Mercurius.Repo.Migrations
                         .HasPrecision(18, 4)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("DiscountId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DiscountName")
+                        .HasMaxLength(150)
+                        .HasColumnType("TEXT");
+
                     b.Property<int>("InvoiceId")
                         .HasColumnType("INTEGER");
 

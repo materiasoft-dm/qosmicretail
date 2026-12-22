@@ -99,7 +99,7 @@ namespace Mercurius.Controllers.Api
                 var itemsByInvoice = items.GroupBy(ii => ii.InvoiceId).ToDictionary(g => g.Key, g => g.ToList());
 
                 decimal SumLineTotal(IEnumerable<InvoiceItem> lines) =>
-                    lines.Sum(x => x.CustomTotalPrice.HasValue && x.CustomTotalPrice.Value > 0 ? x.CustomTotalPrice.Value : x.SalePrice * x.Quantity);
+                    lines.Sum(x => x.CustomTotalPrice ?? x.SalePrice * x.Quantity);
                 decimal SumCost(IEnumerable<InvoiceItem> lines) => lines.Sum(x => x.CostPrice * x.Quantity);
                 IEnumerable<InvoiceItem> ItemsBetween(DateTime start, DateTime end) =>
                     invoices.Where(i => i.InvoiceDate >= start && i.InvoiceDate <= end)
@@ -131,7 +131,7 @@ namespace Mercurius.Controllers.Api
                     : _unitOfWork.Query<InvoiceItem>().Where(ii => trendIds.Contains(ii.InvoiceId))
                         .Select(ii => new { ii.InvoiceId, ii.CustomTotalPrice, ii.SalePrice, ii.Quantity })
                         .ToList()
-                        .Select(x => (InvoiceId: x.InvoiceId, Total: x.CustomTotalPrice.HasValue && x.CustomTotalPrice.Value > 0 ? x.CustomTotalPrice.Value : x.SalePrice * x.Quantity))
+                        .Select(x => (InvoiceId: x.InvoiceId, Total: x.CustomTotalPrice ?? x.SalePrice * x.Quantity))
                         .ToList();
                 var dayOf = trendInvoices.ToDictionary(i => i.Id, i => (i.InvoiceDate + offset).Date);
                 var byDay = lineTotals.GroupBy(l => dayOf[l.InvoiceId]).ToDictionary(g => g.Key, g => g.Sum(l => l.Total));
@@ -359,7 +359,7 @@ namespace Mercurius.Controllers.Api
         private sealed record DayLine(int Id, int InvoiceId, int ProductId, decimal Quantity, decimal SalePrice, decimal? CustomTotalPrice, decimal CostPrice)
         {
             // Same rule as the rest of the dashboard: a discounted line keeps what was charged.
-            public decimal Total => CustomTotalPrice is > 0 ? CustomTotalPrice.Value : SalePrice * Quantity;
+            public decimal Total => CustomTotalPrice ?? SalePrice * Quantity;
         }
 
         // The user's own arrangement of their dashboard. Stored in UserDashboardLayout (the classic

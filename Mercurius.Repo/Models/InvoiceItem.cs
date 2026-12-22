@@ -29,6 +29,13 @@ public string Remarks { get; set; }
     public int StatusId { get; set; }
 public decimal? CustomTotalPrice { get; set; }
 
+    // The discount the till gave on this line: its name and rate as they were at the sale, e.g.
+    // "Senior Citizen (20%)". What the customer paid is in CustomTotalPrice, so the amount taken off is
+    // SalePrice × Quantity − CustomTotalPrice. DiscountId is null if the discount isn't on record any more.
+    [StringLength(150)]
+    public string? DiscountName { get; set; }
+    public int? DiscountId { get; set; }
+
     // True on every line of a wholesale order (WholesaleApiController), whose invoice also has
     // SourceChannel "Wholesale". WholeSaleId is a leftover from an older version and is unused.
     public bool IsWholeSale { get; set; }

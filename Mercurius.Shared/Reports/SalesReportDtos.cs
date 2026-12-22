@@ -28,6 +28,9 @@ namespace Mercurius.Shared.Reports
         public decimal UnitPrice { get; set; }
         // What the customer was charged for the line (a discounted line keeps what was charged).
         public decimal Total { get; set; }
+        // What was taken off the list price (already out of Total), and which discount, when the sale says.
+        public decimal Discount { get; set; }
+        public string? DiscountName { get; set; }
         public decimal RefundedQuantity { get; set; }
         public decimal RefundedAmount { get; set; }
         public decimal? CostTotal { get; set; }

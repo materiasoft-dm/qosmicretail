@@ -52,6 +52,7 @@
             <MudTh>Customer</MudTh>
             <MudTh>Items</MudTh>
             <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="status" SortDirectionChanged="OnHeaderSort">Status</MudTableSortLabel></MudTh>
+            <MudTh Style="text-align:right;">Total</MudTh>
             <MudTh Style="text-align:right;"><MudTableSortLabel T="InvoiceListItemDto" SortLabel="paid" SortDirectionChanged="OnHeaderSort">Paid amount</MudTableSortLabel></MudTh>
             <MudTh></MudTh>
             <MudTh Class="inv-card-cell"></MudTh>
@@ -74,6 +75,7 @@
                     </MudTooltip>
                 }
             </MudTd>
+            <MudTd DataLabel="Total" Class="inv-col" Style="text-align:right;">@Money.Format(context.TotalAmount)</MudTd>
             <MudTd DataLabel="Paid amount" Class="inv-col" Style="text-align:right;">@(context.PaidAmount.HasValue ? Money.Format(context.PaidAmount.Value) : "-")</MudTd>
             <MudTd Class="inv-col" @onclick:stopPropagation="true">
                 <MudButton Size="Size.Small" Href="@($"invoices/{context.Id}")">View</MudButton>
@@ -106,7 +108,7 @@
                             }
                         </div>
                     </div>
-                    <div class="inv-card-amount">@(context.PaidAmount.HasValue ? Money.Format(context.PaidAmount.Value) : "-")</div>
+                    <div class="inv-card-amount">@Money.Format(context.TotalAmount ?? context.PaidAmount)</div>
                 </div>
             </MudTd>
         </RowTemplate>

@@ -20,6 +20,8 @@ namespace Mercurius.Shared.Sales
         public int CustomerId { get; set; }
         public string? Notes { get; set; }
         public List<CartLineRequest> Items { get; set; } = new();
+        // A product can be in at most one of these.
+        public List<SaleDiscountRequest> Discounts { get; set; } = new();
         public string PaymentMethod { get; set; } = "Cash";
         public decimal AmountReceived { get; set; }
     }
@@ -33,11 +35,13 @@ namespace Mercurius.Shared.Sales
     }
 
     // 409 body from checkout when the ticket's prices are out of date (a batch ran out, or the
-    // price changed since the page loaded). Nothing was saved.
+    // price changed since the page loaded) or a discount on it was changed or switched off. Nothing was saved.
     public class CheckoutPriceChangeDto
     {
         public string Error { get; set; } = string.Empty;
         public List<CartLinePriceDto> Prices { get; set; } = new();
+        // The discounts available now, when one on the ticket is out of date; otherwise null.
+        public List<DiscountOptionDto>? Discounts { get; set; }
     }
 
     public class CartLinePriceDto

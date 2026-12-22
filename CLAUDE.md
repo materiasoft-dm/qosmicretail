@@ -516,12 +516,23 @@ profit = net sales minus cost (refunded cost added back). Checked against the re
 ₱11,272.20, profit ₱2,924.62, same items and hourly bars as Loyverse). DM didn't want average sale. Offline: a day
 opened online once is served from the saved copy. Test: `DashboardTests.Dashboard_SalesOverview_StepsBackThroughDays`.
 
-### Discounts (Settings → Discounts, `/discounts`, `DiscountsApiController`)
+### Discounts (Settings → Discounts, `/discounts`; "Add discount" on the Sell page)
 
-The discounts a business offers: name (unique per business), percentage or fixed peso amount (`Discount.IsPercentage`,
-`Value`), active or not; never deleted. Permission `CONFIG_DISCOUNTS`. **Setup only: the till does not apply them
-yet** (applying them on a sale waits for DM's go-ahead). Checks shared by form and server: `DiscountRules`. An edit sends
-the `Version` it loaded; a stale one is refused (409). Online only. Migration `AddDiscounts`. Tests: `DiscountTests`.
+- **Setup** (`DiscountsApiController`, permission `CONFIG_DISCOUNTS`, online only): name (unique per business), percentage or
+  fixed peso amount (`Discount.IsPercentage`, `Value`), active or not; never deleted. Checks shared by form and server:
+  `DiscountRules`. An edit sends the `Version` it loaded; a stale one is refused (409).
+- **On a sale** (`TicketDiscountDialog`; anyone who can sell; web till only, not wholesale): on the whole sale (items added
+  later get it too) or chosen items; an item has at most one, its own winning over the whole sale's. A fixed amount is taken
+  **once** and shared between its lines. `SaleDiscounts.Split` (Mercurius.Shared) does the arithmetic for both ticket and
+  server; don't work it out anywhere else. Checkout refuses a discount changed or switched off since (409 with the current
+  ones, same as a price change); an offline sale keeps the discount it was given.
+- **Stored** on each line: `InvoiceItem.CustomTotalPrice` = what was charged, `DiscountName` = name and rate at the time
+  ("Senior (20%)"), `DiscountId`. **Any sales figure must use `CustomTotalPrice ?? SalePrice × Quantity`** (0 is a real
+  value: a 100% discount), and a refund gives back that divided by the quantity.
+- Loyverse sales carry the discounted amount but no name, so they show as "Discount".
+- VAT isn't handled: Senior/PWD is a plain percentage off the price (DM hasn't said whether the shop is VAT-registered).
+- Offline: `SyncService` keeps `api/sales/discounts` saved along with the till catalog. Migrations `AddDiscounts`,
+  `AddInvoiceItemDiscount`. Tests: `DiscountTests`, `SellingTests`.
 
 ### Concurrent updates (`IVersioned`, `ConcurrencyRetry`)
 

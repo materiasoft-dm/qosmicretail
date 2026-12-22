@@ -1,0 +1,104 @@
+@* "Add discount" on the Sell page: pick a discount, then the whole sale or chosen items. Closes with a Choice. *@
+<MudDialog>
+    <DialogContent>
+        <div id="ticketDiscountDialog">
+            @if (Options.Count == 0)
+            {
+                <MudText>No discounts are set up yet.</MudText>
+                @if (CanSetUp)
+                {
+                    <MudText Class="mt-2"><a href="discounts">Add one in Settings → Discounts</a></MudText>
+                }
+                else
+                {
+                    <MudText Color="Color.Secondary" Class="mt-2">Ask an administrator to add one in Settings → Discounts.</MudText>
+                }
+            }
+            else
+            {
+                <MudRadioGroup T="int" @bind-Value="_discountId" data-testid="ticket-discounts">
+                    @foreach (var d in Options)
+                    {
+                        <div><MudRadio T="int" Value="d.Id" Color="Color.Primary">@d.Label</MudRadio></div>
+                    }
+                </MudRadioGroup>
+                <MudDivider Class="my-3" />
+                <MudRadioGroup T="bool" @bind-Value="_wholeSale" data-testid="ticket-discount-scope">
+                    <MudRadio T="bool" Value="true" Color="Color.Primary">Whole sale</MudRadio>
+                    <MudRadio T="bool" Value="false" Color="Color.Primary">Chosen items</MudRadio>
+                </MudRadioGroup>
+                @if (!_wholeSale)
+                {
+                    <div style="max-height:35vh; overflow-y:auto;" data-testid="ticket-discount-items">
+                        @foreach (var line in Lines)
+                        {
+                            <div>
+                                <MudCheckBox T="bool" Value="@_chosen.Contains(line.ProductId)" ValueChanged="@(on => Choose(line.ProductId, on))" Color="Color.Primary">
+                                    @line.Name · @Money.Format(line.Total)
+                                    @if (line.Discount != null)
+                                    {
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary" Inline="true"> has @line.Discount</MudText>
+                                    }
+                                </MudCheckBox>
+                            </div>
+                        }
+                    </div>
+                }
+                @if (Preview() is decimal off)
+                {
+                    <MudText Class="fw-bold mt-3" data-testid="ticket-discount-preview">−@Money.Format(off)</MudText>
+                }
+                @if (Replaces())
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">An item can have one discount, so this replaces the one already there.</MudText>
+                }
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => MudDialog.Cancel())">Cancel</BusyButton>
+        @if (Options.Count > 0)
+        {
+            <BusyButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(Preview() == null)" OnClick="Apply">Apply</BusyButton>
+        }
+    </DialogActions>
+</MudDialog>
+
+@code {
+    public record Line(int ProductId, string Name, decimal Total, string? Discount);
+    public record Choice(DiscountOptionDto Discount, bool WholeSale, HashSet<int> ProductIds);
+
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public List<DiscountOptionDto> Options { get; set; } = new();
+    [Parameter] public List<Line> Lines { get; set; } = new();
+    [Parameter] public bool CanSetUp { get; set; }
+
+    private int _discountId;
+    private bool _wholeSale = true;
+    private readonly HashSet<int> _chosen = new();
+
+    private DiscountOptionDto? Picked => Options.FirstOrDefault(d => d.Id == _discountId);
+    private List<Line> Target => _wholeSale ? Lines : Lines.Where(l => _chosen.Contains(l.ProductId)).ToList();
+
+    protected override void OnInitialized()
+    {
+        if (Options.Count == 1) _discountId = Options[0].Id;
+    }
+
+    private void Choose(int productId, bool on)
+    {
+        if (on) _chosen.Add(productId); else _chosen.Remove(productId);
+    }
+
+    // What it takes off, or null while something is still to be picked.
+    private decimal? Preview() => Picked is { } d && Target is { Count: > 0 } target
+        ? SaleDiscounts.Split(d.IsPercentage, d.Value, target.Select(l => l.Total).ToList()).Sum()
+        : null;
+
+    private bool Replaces() => Picked != null && Target.Any(l => l.Discount != null);
+
+    private void Apply()
+    {
+        if (Picked is { } discount) MudDialog.Close(DialogResult.Ok(new Choice(discount, _wholeSale, _chosen)));
+    }
+}
