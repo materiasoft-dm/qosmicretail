@@ -152,7 +152,7 @@ public class DashboardTests : BlazorTestBase
         var overview = Page.Locator("[data-widget='MonthlyTargetWidget']");
         await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.ToString("dddd, MMMM d, yyyy"), new LocatorAssertionsToHaveTextOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(overview.Locator(".day-next")).ToBeDisabledAsync();
-        await Assertions.Expect(overview.Locator("#dayItems")).Not.ToContainTextAsync(name);
+        await Assertions.Expect(overview).Not.ToContainTextAsync(name); // no items list at all when today has no sales
 
         await overview.Locator(".day-prev").ClickAsync();
         await overview.Locator(".day-prev").ClickAsync();
@@ -163,7 +163,7 @@ public class DashboardTests : BlazorTestBase
         await Assertions.Expect(overview.Locator("#dayProfit")).ToBeVisibleAsync();
         await Assertions.Expect(overview.Locator(".hour-col")).ToHaveCountAsync(24);
 
-        await overview.GetByText("Back to today").ClickAsync();
+        await overview.Locator(".day-today").ClickAsync();
         await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.ToString("dddd, MMMM d, yyyy"));
         await Assertions.Expect(overview.Locator(".day-next")).ToBeDisabledAsync();
         await AssertNoBlazorErrorAsync();
