@@ -371,6 +371,7 @@ namespace Mercurius.Client.Services
                         await _store.SetCatalogOwnerAsync(owner.ToString(System.Globalization.CultureInfo.InvariantCulture));
                     }
                     _catalogPulledUtc = DateTime.UtcNow;
+                    await SaveDiscountsAsync();
                 }
                 Status = Status with { AuthRequired = false };
                 return true;
@@ -378,6 +379,22 @@ namespace Mercurius.Client.Services
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
             {
                 return false;
+            }
+        }
+
+        // Reading the till's discounts is enough to have them offline: the service worker (web) and
+        // SavedResponsesHandler (app) keep the answer for the Sell page.
+        private async Task SaveDiscountsAsync()
+        {
+            try
+            {
+                using var request = NewRequest(HttpMethod.Get, "api/sales/discounts");
+                using var timeout = new CancellationTokenSource(RequestTimeout);
+                using var response = await _http.SendAsync(request, timeout.Token);
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                // The last saved list stays.
             }
         }
 

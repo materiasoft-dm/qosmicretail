@@ -5,6 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mercurius.Common;
 using Mercurius.Common.Constants;
+using Mercurius.Repo.Models;
+using Mercurius.Repo.Repositories;
 using Mercurius.Services;
 using Mercurius.Shared.Products;
 using Mercurius.Shared.Reports;
@@ -23,14 +25,22 @@ namespace Mercurius.Controllers.Api
     {
         private readonly ProductHistoryService _history;
         private readonly SalesReports _reports;
+        private readonly IUnitOfWork _unitOfWork;
 
-        public SalesReportsApiController(ProductHistoryService history, SalesReports reports)
+        public SalesReportsApiController(ProductHistoryService history, SalesReports reports, IUnitOfWork unitOfWork)
         {
             _history = history;
             _reports = reports;
+            _unitOfWork = unitOfWork;
         }
 
         private bool ShowCost => User.HasClaim(MercuriusClaimTypes.AccessPages, ModuleRegistry.Pages.PRODUCTS_INDEX_SHOW_COST);
+
+        private int TenantId => int.TryParse(User.FindFirstValue(MercuriusClaimTypes.TenantId), out var id) ? id : -1;
+
+        // Sent with each report, so a saved copy opened offline still shows VAT.
+        private async Task<decimal> VatRateAsync(CancellationToken ct) =>
+            await _unitOfWork.Repository<Tenant>().GetByIdAsync(TenantId, ct) is { ShowVat: true } tenant ? tenant.VatRate : 0;
 
         internal static (DateTime? FromUtc, DateTime? ToUtcExclusive) Range(DateTime? from, DateTime? to, int? utcOffsetMinutes)
         {
@@ -51,8 +61,7 @@ namespace Mercurius.Controllers.Api
             var (fromUtc, toUtc) = Range(from, to, utcOffsetMinutes);
             var kindSet = (kinds ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .Where(k => ProductHistoryKinds.All.Contains(k)).ToHashSet();
-            var tenantId = int.TryParse(User.FindFirstValue(MercuriusClaimTypes.TenantId), out var tid) ? tid : -1;
-            var result = await _history.GetAsync(new ProductHistoryService.Request(id, tenantId, kindSet, fromUtc, toUtc,
+            var result = await _history.GetAsync(new ProductHistoryService.Request(id, TenantId, kindSet, fromUtc, toUtc,
                 Math.Max(0, skip), Math.Clamp(take, 1, 200), ShowCost), ct);
             return result == null ? NotFound() : Ok(result);
         }
@@ -64,7 +73,9 @@ namespace Mercurius.Controllers.Api
         {
             var (fromUtc, toUtc) = Range(from, to, utcOffsetMinutes);
             var result = await _reports.ItemSalesAsync(productId, fromUtc!.Value, toUtc!.Value, ShowCost, ct);
-            return result == null ? NotFound() : Ok(result);
+            if (result == null) return NotFound();
+            result.VatRate = await VatRateAsync(ct);
+            return Ok(result);
         }
 
         [HttpGet("api/reports/top-items")]
@@ -73,7 +84,9 @@ namespace Mercurius.Controllers.Api
             CancellationToken ct = default)
         {
             var (fromUtc, toUtc) = Range(from, to, utcOffsetMinutes);
-            return Ok(await _reports.TopItemsAsync(fromUtc!.Value, toUtc!.Value, ShowCost, ct));
+            var result = await _reports.TopItemsAsync(fromUtc!.Value, toUtc!.Value, ShowCost, ct);
+            result.VatRate = await VatRateAsync(ct);
+            return Ok(result);
         }
     }
 }

@@ -239,6 +239,135 @@ namespace Mercurius.Tests.Sales
             Assert.Equal(4m, _context.MedicineBatches.Single(b => b.Id == batch.Id).RemainingQuantity);
         }
 
+        private async Task<Discount> AddDiscountAsync(string name, bool isPercentage, decimal value, bool isActive = true)
+        {
+            var discount = new Discount { Name = name, IsPercentage = isPercentage, Value = value, IsActive = isActive };
+            await _unitOfWork.Repository<Discount>().AddAsync(discount);
+            await _unitOfWork.SaveChangesAsync();
+            return discount;
+        }
+
+        private static SaleDiscountRequest On(Discount d, params Product[] products) => new()
+        {
+            DiscountId = d.Id, Name = d.Name, IsPercentage = d.IsPercentage, Value = d.Value, ProductIds = products.Select(p => p.Id).ToList()
+        };
+
+        private static CheckoutRequest Ticket(IEnumerable<(Product Product, int Quantity)> lines, params SaleDiscountRequest[] discounts) => new()
+        {
+            SyncId = Guid.NewGuid(),
+            PaymentMethod = "Cash",
+            AmountReceived = 1000m,
+            Items = lines.Select(l => new CartLineRequest { ProductId = l.Product.Id, Quantity = l.Quantity, UnitPrice = l.Product.CurrentSalePrice }).ToList(),
+            Discounts = discounts.ToList()
+        };
+
+        [Fact]
+        public async Task Checkout_Discounts_ComeOffTheirItemsAndAreKeptOnTheSale()
+        {
+            var a = await AddProductAsync(stock: 10, price: 10m);
+            var b = await AddProductAsync(stock: 10, price: 33.33m);
+            var c = await AddProductAsync(stock: 10, price: 7m);
+            var senior = await AddDiscountAsync("Senior", true, 20m);
+            var promo = await AddDiscountAsync("Promo", false, 5m);
+            var request = Ticket(new[] { (a, 2), (b, 1), (c, 1) }, On(senior, b), On(promo, a, c));
+
+            var sale = Assert.IsType<CheckoutResultDto>(Assert.IsType<OkObjectResult>(await SalesController().Checkout(request)).Value);
+
+            var items = _context.InvoiceItems.ToList();
+            Assert.Equal(26.66m, items.Single(i => i.ProductId == b.Id).CustomTotalPrice);       // 33.33 - 6.67
+            Assert.Equal("Senior (20%)", items.Single(i => i.ProductId == b.Id).DiscountName);
+            Assert.Equal(16.30m, items.Single(i => i.ProductId == a.Id).CustomTotalPrice);       // 5 shared 20 : 7
+            Assert.Equal(5.70m, items.Single(i => i.ProductId == c.Id).CustomTotalPrice);
+            Assert.Equal("Promo (₱5.00)", items.Single(i => i.ProductId == c.Id).DiscountName);
+            Assert.Equal(48.66m, sale.Total);
+            Assert.Equal(951.34m, sale.Change);
+
+            // Sent again after a lost answer: the same sale, with the discounted total.
+            var again = Assert.IsType<CheckoutResultDto>(Assert.IsType<OkObjectResult>(await SalesController().Checkout(request)).Value);
+            Assert.Equal(sale.InvoiceId, again.InvoiceId);
+            Assert.Equal(48.66m, again.Total);
+        }
+
+        [Fact]
+        public async Task Checkout_DiscountChangedOrSwitchedOff_IsTurnedBackWithTheCurrentOnes()
+        {
+            var product = await AddProductAsync(stock: 10, price: 10m);
+            var off = await AddDiscountAsync("Old promo", true, 5m, isActive: false);
+            var senior = await AddDiscountAsync("Senior", true, 20m);
+            var outdated = On(senior, product);
+            outdated.Value = 50m;
+
+            foreach (var discount in new[] { On(off, product), outdated })
+            {
+                var body = Assert.IsType<CheckoutPriceChangeDto>(Assert.IsType<ConflictObjectResult>(
+                    await SalesController().Checkout(Ticket(new[] { (product, 1) }, discount))).Value);
+                Assert.Equal(20m, Assert.Single(body.Discounts!).Value);
+            }
+            Assert.Empty(_context.Invoices);
+        }
+
+        [Fact]
+        public async Task OfflineSale_KeepsTheDiscountTheCustomerGot_EvenIfItChangedSince()
+        {
+            var product = await AddProductAsync(stock: 10, price: 10m);
+            var promo = await AddDiscountAsync("Promo", true, 10m, isActive: false);
+            var ticket = Ticket(new[] { (product, 3) }, On(promo, product));
+
+            Assert.IsType<OkObjectResult>(await SalesController().SyncOfflineSale(new OfflineSaleRequest
+            {
+                SyncId = ticket.SyncId, Items = ticket.Items, Discounts = ticket.Discounts, AmountReceived = 27m, CreatedAtUtc = DateTime.UtcNow.AddHours(-1)
+            }));
+
+            Assert.Equal(27m, _context.InvoiceItems.Single().CustomTotalPrice);
+            Assert.Equal("Promo (10%)", _context.InvoiceItems.Single().DiscountName);
+        }
+
+        [Fact]
+        public async Task Checkout_TwoDiscountsOnOneItem_IsRefused()
+        {
+            var product = await AddProductAsync(stock: 10, price: 10m);
+            var senior = await AddDiscountAsync("Senior", true, 20m);
+            var promo = await AddDiscountAsync("Promo", false, 5m);
+
+            Assert.IsType<BadRequestObjectResult>(await SalesController().Checkout(
+                Ticket(new[] { (product, 1) }, On(senior, product), On(promo, product))));
+            Assert.Empty(_context.Invoices);
+        }
+
+        [Fact]
+        public async Task FullyDiscountedLine_CountsAsZero_InTheSalesReports()
+        {
+            var product = await AddProductAsync(stock: 10, price: 10m);
+            var free = await AddDiscountAsync("Staff", true, 100m);
+            Assert.IsType<OkObjectResult>(await SalesController().Checkout(Ticket(new[] { (product, 2) }, On(free, product))));
+
+            var report = await new SalesReports(_unitOfWork).ItemSalesAsync(product.Id, DateTime.UtcNow.AddDays(-1), DateTime.UtcNow.AddDays(1), false, default);
+
+            var line = Assert.Single(report!.Lines);
+            Assert.Equal(0m, line.Total);
+            Assert.Equal(20m, line.Discount);
+        }
+
+        [Theory]
+        [InlineData(112, 12, 12)]
+        [InlineData(23, 12, 2.46)]   // 2.4642...
+        [InlineData(0, 12, 0)]
+        [InlineData(112, 0, 0)]      // VAT not shown
+        public void Vat_IsWorkedOutFromTheVatInclusiveAmount(double amount, double rate, double expected)
+        {
+            Assert.Equal((decimal)expected, Mercurius.Shared.Reports.Vat.Included((decimal)amount, (decimal)rate));
+        }
+
+        [Theory]
+        [InlineData(5, new[] { 10.0, 10.0, 10.0 }, new[] { 1.67, 1.66, 1.67 })]
+        [InlineData(50, new[] { 20.0, 7.5 }, new[] { 20.0, 7.5 })]      // never below zero
+        [InlineData(0.01, new[] { 1.0, 1.0 }, new[] { 0.01, 0.0 })]
+        public void FixedAmount_IsTakenOnce_AndSharesAddUp(double amount, double[] totals, double[] expected)
+        {
+            var split = SaleDiscounts.Split(false, (decimal)amount, totals.Select(t => (decimal)t).ToList());
+            Assert.Equal(expected.Select(e => (decimal)e), split);
+        }
+
         [Theory]
         [InlineData("Card", null, "Card")]
         [InlineData(" cash ", null, "Cash")]

@@ -1,0 +1,59 @@
+@page "/tax"
+@attribute [Authorize(Policy = ModuleRegistry.Pages.CONFIG_TAX)]
+@inject TaxApiClient Api
+@inject ISnackbar Snackbar
+
+<PageTitle>Tax</PageTitle>
+
+<div class="d-flex justify-space-between align-center flex-wrap gap-2 mb-4">
+    <MudText Typo="Typo.h4">Tax</MudText>
+    <MudButton Variant="Variant.Text" Href="settings" StartIcon="@Icons.Material.Filled.ArrowBack">Settings</MudButton>
+</div>
+
+@if (_settings is null)
+{
+    <MudProgressLinear Indeterminate="true" />
+}
+else
+{
+    <MudPaper Class="pa-4" Elevation="2" Style="max-width:560px;">
+        <MudText Typo="Typo.h6" Class="mb-1">VAT on the sales reports</MudText>
+        <MudText Typo="Typo.body2" Class="mb-4">
+            Your prices already include VAT. The reports work out how much of what you charged is VAT. Your prices don't change.
+        </MudText>
+        <MudSwitch T="bool" @bind-Value="_settings.ShowVat" Color="Color.Primary" Label="Show VAT" Class="mb-3" />
+        <MudNumericField T="decimal?" @bind-Value="_settings.VatRate" Label="VAT percentage" Variant="Variant.Outlined" HideSpinButtons="true"
+                         Adornment="Adornment.End" AdornmentText="%" InputMode="@(InputMode.@decimal)"
+                         Disabled="@(!_settings.ShowVat)" HelperText="@Example" Style="max-width:260px;" />
+        @if (_error != null)
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>
+        }
+        <BusyButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-4" OnClick="SaveAsync">Save</BusyButton>
+    </MudPaper>
+}
+
+@code {
+    private TaxSettingsDto? _settings;
+    private string? _error;
+
+    private string? Example => _settings is not { ShowVat: true } || Vat.Problem(_settings.VatRate) != null ? null
+        : $"A {Money.Format(112)} sale includes {Money.Format(Vat.Included(112, _settings.VatRate!.Value))} VAT.";
+
+    protected override async Task OnInitializedAsync() => _settings = await Api.GetAsync();
+
+    private async Task SaveAsync()
+    {
+        _error = Vat.Problem(_settings!.VatRate);
+        if (_error != null) return;
+        try
+        {
+            _error = await Api.SaveAsync(_settings);
+            if (_error == null) Snackbar.Add("VAT setting saved.", Severity.Success);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _error = "Changing the VAT setting needs a connection. Try again when you're back online.";
+        }
+    }
+}

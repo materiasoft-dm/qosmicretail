@@ -116,6 +116,7 @@
                 <MudChip T="string" Size="Size.Small">@CartTotalItems() items</MudChip>
             </div>
 
+            @{ var taken = Deductions(); }
             @if (_cart.Count == 0)
             {
                 <div class="text-center py-5">
@@ -128,6 +129,7 @@
                 <div style="max-height:45vh; overflow-y:auto;">
                     @foreach (var line in _cart)
                     {
+                        var off = taken.GetValueOrDefault(line.ProductId);
                         @* Tapping the line (anywhere but its buttons) opens the item: details, quantity, price per item and total. *@
                         <div class="ticket-line d-flex justify-content-between align-items-center py-2 border-bottom" role="button" tabindex="0"
                              aria-label="@($"Open {line.Name}")" @onclick="@(() => OpenTicketItemAsync(line))" @onkeydown="@(e => OnTicketLineKeyDown(e, line))">
@@ -141,7 +143,11 @@
                                 </div>
                             </div>
                             <div class="text-end flex-shrink-0" @onclick:stopPropagation="true">
-                                <MudText Class="fw-bold">@Money.Format(line.Price * line.Quantity)</MudText>
+                                <MudText Class="fw-bold ticket-line-total">@Money.Format(line.Price * line.Quantity - off)</MudText>
+                                @if (off > 0)
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary"><s>@Money.Format(line.Price * line.Quantity)</s></MudText>
+                                }
                                 <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Error" aria-label="Remove line" OnClick="@(() => RemoveLine(line.ProductId))" />
                             </div>
                         </div>
@@ -149,7 +155,32 @@
                 </div>
             }
 
+            @if (_cart.Count > 0)
+            {
+                <BusyButton Size="Size.Small" StartIcon="@Icons.Material.Filled.LocalOffer" Class="mt-2" OnClick="OpenDiscountAsync" data-testid="add-discount">Add discount</BusyButton>
+            }
             <MudDivider Class="my-3" />
+            @if (_discounts.Count > 0)
+            {
+                <div class="d-flex justify-content-between mb-1">
+                    <MudText Typo="Typo.body2">Subtotal</MudText>
+                    <MudText Typo="Typo.body2" data-testid="ticket-subtotal">@Money.Format(Subtotal())</MudText>
+                </div>
+                @foreach (var d in _discounts)
+                {
+                    var on = LinesOf(d);
+                    <div class="d-flex justify-content-between align-items-center mb-1" data-testid="ticket-discount">
+                        <div class="ticket-line-main">
+                            <MudText Typo="Typo.body2">@d.Discount.Label</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">@(d.WholeSale && on.Count == _cart.Count ? "Whole sale" : string.Join(", ", on.Select(l => l.Name)))</MudText>
+                        </div>
+                        <div class="d-flex align-items-center flex-shrink-0">
+                            <MudText Typo="Typo.body2" Color="Color.Success">−@Money.Format(on.Sum(l => taken.GetValueOrDefault(l.ProductId)))</MudText>
+                            <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Color="Color.Error" aria-label="@($"Remove {d.Discount.Name}")" OnClick="@(() => _discounts.Remove(d))" />
+                        </div>
+                    </div>
+                }
+            }
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <MudText Class="fw-bold">Total</MudText>
                 <MudText Typo="Typo.h5" Color="Color.Primary" Class="fw-bold">@Money.Format(CartTotal())</MudText>
@@ -165,6 +196,8 @@
 </MudGrid>
 
 @code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
     private List<ProductListItemDto> _products = new();
     private List<ProductCategoryDto> _categories = new();
     private bool _loading = true;
@@ -177,6 +210,12 @@
     private class CartLine { public int ProductId; public string Name = ""; public decimal Price; public int Quantity; public decimal Stock; public decimal LowStockCount; public string? Category; public string? ProductCode; public string? Barcode; }
     private List<CartLine> _cart = new();
     private CustomerOptionDto? _customer;
+
+    // A discount on the ticket: on the whole sale (items added later get it too) or on chosen products.
+    // An item has one at most, and a discount on the item itself wins over the whole sale's.
+    private class TicketDiscount { public DiscountOptionDto Discount = new(); public bool WholeSale; public HashSet<int> ProductIds = new(); }
+    private readonly List<TicketDiscount> _discounts = new();
+    private List<DiscountOptionDto> _discountOptions = new();
     private string _notes = string.Empty;
 
     private bool _usingOfflineCatalog;
@@ -201,6 +240,7 @@
             // Categories are a convenience (filtering) — selling still works without them, so
             // don't block the page on a failed fetch while offline.
         }
+        await LoadDiscountOptionsAsync();
         Sync.Changed += OnSyncChanged;
         _pendingSaleCount = Sync.Status.Pending;
         await LoadProductsAsync();
@@ -321,7 +361,69 @@
 
     private int CartQtyFor(int productId) => _cart.FirstOrDefault(l => l.ProductId == productId)?.Quantity ?? 0;
     private int CartTotalItems() => _cart.Sum(l => l.Quantity);
-    private decimal CartTotal() => _cart.Sum(l => l.Price * l.Quantity);
+    private decimal Subtotal() => _cart.Sum(l => l.Price * l.Quantity);
+    private decimal CartTotal() => Subtotal() - Deductions().Values.Sum();
+
+    private TicketDiscount? DiscountOf(int productId) =>
+        _discounts.FirstOrDefault(d => !d.WholeSale && d.ProductIds.Contains(productId)) ?? _discounts.FirstOrDefault(d => d.WholeSale);
+
+    private List<CartLine> LinesOf(TicketDiscount discount) => _cart.Where(l => DiscountOf(l.ProductId) == discount).ToList();
+
+    // What comes off each product on the ticket. The server works it out the same way (SaleDiscounts.Split).
+    private Dictionary<int, decimal> Deductions()
+    {
+        var result = new Dictionary<int, decimal>();
+        foreach (var d in _discounts)
+        {
+            var lines = LinesOf(d);
+            var amounts = SaleDiscounts.Split(d.Discount.IsPercentage, d.Discount.Value, lines.Select(l => l.Price * l.Quantity).ToList());
+            for (var i = 0; i < lines.Count; i++) result[lines[i].ProductId] = amounts[i];
+        }
+        return result;
+    }
+
+    private async Task LoadDiscountOptionsAsync()
+    {
+        try
+        {
+            _discountOptions = await SalesApi.GetDiscountsAsync(); // offline: the last saved list
+        }
+        catch
+        {
+            // Selling works without them; the list is tried again when "Add discount" is opened.
+        }
+    }
+
+    private async Task OpenDiscountAsync()
+    {
+        if (_discountOptions.Count == 0) await LoadDiscountOptionsAsync();
+        var parameters = new DialogParameters<TicketDiscountDialog>
+        {
+            { d => d.Options, _discountOptions },
+            { d => d.Lines, _cart.Select(l => new TicketDiscountDialog.Line(l.ProductId, l.Name, l.Price * l.Quantity, DiscountOf(l.ProductId)?.Discount.Label)).ToList() },
+            { d => d.CanSetUp, (await AuthState).User.Can(ModuleRegistry.Pages.CONFIG_DISCOUNTS) }
+        };
+        var dialog = await DialogService.ShowAsync<TicketDiscountDialog>("Add discount", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
+        if (await dialog.Result is not { Canceled: false, Data: TicketDiscountDialog.Choice choice }) return;
+
+        if (choice.WholeSale)
+        {
+            _discounts.Clear();
+        }
+        else
+        {
+            foreach (var d in _discounts) d.ProductIds.ExceptWith(choice.ProductIds);
+            DropEmptyDiscounts();
+        }
+        _discounts.Add(new TicketDiscount { Discount = choice.Discount, WholeSale = choice.WholeSale, ProductIds = choice.ProductIds });
+        DropEmptyDiscounts();
+    }
+
+    private void DropEmptyDiscounts()
+    {
+        foreach (var d in _discounts.Where(d => LinesOf(d).Count == 0).ToList()) _discounts.Remove(d);
+    }
 
     private void AddToCart(ProductListItemDto p)
     {
@@ -335,10 +437,19 @@
     {
         var idx = _cart.FindIndex(x => x.ProductId == productId);
         if (idx < 0) return;
-        if (_cart[idx].Quantity > 1) _cart[idx].Quantity--; else _cart.RemoveAt(idx);
+        if (_cart[idx].Quantity > 1) _cart[idx].Quantity--; else RemoveLine(productId);
     }
-    private void RemoveLine(int productId) => _cart.RemoveAll(l => l.ProductId == productId);
-    private void ClearCart() => _cart.Clear();
+    private void RemoveLine(int productId)
+    {
+        _cart.RemoveAll(l => l.ProductId == productId);
+        foreach (var d in _discounts) d.ProductIds.Remove(productId);
+        DropEmptyDiscounts();
+    }
+    private void ClearCart()
+    {
+        _cart.Clear();
+        _discounts.Clear();
+    }
 
     private async Task OnTicketLineKeyDown(KeyboardEventArgs e, CartLine line)
     {
@@ -351,6 +462,7 @@
         {
             { d => d.Quantity, line.Quantity },
             { d => d.UnitPrice, line.Price },
+            { d => d.DiscountLabel, DiscountOf(line.ProductId)?.Discount.Label },
             { d => d.Category, line.Category },
             { d => d.ProductCode, line.ProductCode },
             { d => d.Barcode, line.Barcode },
@@ -373,7 +485,13 @@
             { d => d.Total, CartTotal() },
             { d => d.CustomerId, _customer?.Id ?? 0 },
             { d => d.Notes, _notes },
-            { d => d.Items, _cart.Select(l => new CartLineRequest { ProductId = l.ProductId, Quantity = l.Quantity, UnitPrice = l.Price }).ToList() }
+            { d => d.Items, _cart.Select(l => new CartLineRequest { ProductId = l.ProductId, Quantity = l.Quantity, UnitPrice = l.Price }).ToList() },
+            { d => d.Discounts, _discounts.Select(d => new SaleDiscountRequest
+                {
+                    DiscountId = d.Discount.Id, Name = d.Discount.Name, IsPercentage = d.Discount.IsPercentage, Value = d.Discount.Value,
+                    ProductIds = LinesOf(d).Select(l => l.ProductId).ToList()
+                }).ToList() },
+            { d => d.DiscountTotal, Deductions().Values.Sum() }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true };
         var dialog = await DialogService.ShowAsync<PaymentDialog>("Payment", parameters, options);
@@ -385,13 +503,20 @@
                 var line = _cart.FirstOrDefault(l => l.ProductId == price.ProductId);
                 if (line != null) line.Price = price.UnitPrice;
             }
+            if (priceChange.Discounts is { } current)
+            {
+                // Ticket discounts take their current rate; one that was switched off comes off the ticket.
+                _discountOptions = current;
+                _discounts.RemoveAll(d => current.All(c => c.Id != d.Discount.Id));
+                foreach (var d in _discounts) d.Discount = current.First(c => c.Id == d.Discount.Id);
+            }
             Snackbar.Add(priceChange.Error, Severity.Warning, o => o.RequireInteraction = true);
             await LoadProductsAsync();
             return;
         }
         if (result is { Canceled: false })
         {
-            _cart.Clear();
+            ClearCart();
             _notes = string.Empty;
             _customer = null;
             var outcome = result.Data as SaleOutcome;

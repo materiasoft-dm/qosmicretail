@@ -8,6 +8,7 @@ using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
+using Mercurius.Shared.Configuration;
 using Mercurius.Shared.Sales;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -47,6 +48,19 @@ namespace Mercurius.Controllers.Api
                 .Select(c => new CustomerOptionDto { Id = c.Id, Name = ((c.FirstName ?? "") + " " + (c.LastName ?? "")).Trim() }).ToList();
             return Ok(items);
         }
+
+        // The discounts a cashier can apply. Anyone who can sell may use them; setting them up is Settings → Discounts.
+        [HttpGet("discounts")]
+        public ActionResult<List<DiscountOptionDto>> GetDiscounts(CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Ok(ActiveDiscounts());
+        }
+
+        private List<DiscountOptionDto> ActiveDiscounts() =>
+            _unitOfWork.Query<Discount>().Where(d => d.IsActive).OrderBy(d => d.Name)
+                .Select(d => new DiscountOptionDto { Id = d.Id, Name = d.Name, IsPercentage = d.IsPercentage, Value = d.Value })
+                .ToList();
 
         [HttpGet("offline-catalog")]
         public ActionResult<List<OfflineProductDto>> GetOfflineCatalog(CancellationToken ct = default)
@@ -112,7 +126,7 @@ namespace Mercurius.Controllers.Api
             var invoice = (await _unitOfWork.Repository<Invoice>().FindAsync(i => i.SyncId == syncId, ct)).FirstOrDefault();
             if (invoice == null) return null;
             var items = await _unitOfWork.Repository<InvoiceItem>().FindAsync(ii => ii.InvoiceId == invoice.Id, ct);
-            var total = items.Sum(ii => ii.SalePrice * ii.Quantity);
+            var total = items.Sum(ii => ii.CustomTotalPrice ?? ii.SalePrice * ii.Quantity);
             var paidByCard = PaymentMethods.Normalize(invoice.PaymentMethod, invoice.Notes) == PaymentMethods.Card;
             return new CheckoutResultDto
             {
@@ -136,6 +150,17 @@ namespace Mercurius.Controllers.Api
             if (request.Items.Any(i => i.Quantity <= 0))
             {
                 return BadRequest(new { error = "Every item needs a quantity of at least 1." });
+            }
+
+            // Older saved sales and other clients send no discounts.
+            var discounts = (request.Discounts ?? new()).Where(d => d.ProductIds is { Count: > 0 }).ToList();
+            foreach (var d in discounts)
+            {
+                if (DiscountRules.Check(d.Name, d.IsPercentage, d.Value) is string discountError) return BadRequest(new { error = discountError });
+            }
+            if (discounts.SelectMany(d => d.ProductIds.Distinct()).GroupBy(id => id).Any(g => g.Count() > 1))
+            {
+                return BadRequest(new { error = "An item can only have one discount." });
             }
 
             Customer? customer = null;
@@ -176,14 +201,34 @@ namespace Mercurius.Controllers.Api
             }
 
             var stale = lines.Where(l => !keepTicketPrices && l.Line.UnitPrice is decimal shown && shown != l.Quote.SalePrice).ToList();
-            if (stale.Count > 0)
+
+            // The same for discounts: one that was changed or switched off since the ticket was made.
+            var discountIds = discounts.Select(d => d.DiscountId).ToList();
+            var known = discountIds.Count == 0 ? new Dictionary<int, Discount>()
+                : (await _unitOfWork.Repository<Discount>().FindAsync(d => discountIds.Contains(d.Id), ct)).ToDictionary(d => d.Id);
+            var staleDiscounts = keepTicketPrices ? new List<SaleDiscountRequest>()
+                : discounts.Where(d => !known.TryGetValue(d.DiscountId, out var now) || !now.IsActive
+                    || now.IsPercentage != d.IsPercentage || now.Value != d.Value).ToList();
+            if (stale.Count > 0 || staleDiscounts.Count > 0)
             {
-                var names = string.Join(", ", stale.Select(l => l.Product.Name));
+                var names = string.Join(", ", stale.Select(l => l.Product.Name).Concat(staleDiscounts.Select(d => d.Name)));
                 return Conflict(new CheckoutPriceChangeDto
                 {
-                    Error = $"The price changed for {names}. The ticket has been updated; check the new total and charge again.",
+                    Error = stale.Count > 0
+                        ? $"The price changed for {names}. The ticket has been updated; check the new total and charge again."
+                        : $"The discount changed: {names}. The ticket has been updated; check the new total and charge again.",
+                    Discounts = staleDiscounts.Count > 0 ? ActiveDiscounts() : null,
                     Prices = lines.Select(l => new CartLinePriceDto { ProductId = l.Product.Id, UnitPrice = l.Quote.SalePrice }).ToList()
                 });
+            }
+
+            // What comes off each line, worked out exactly as the ticket did.
+            var taken = new (decimal Amount, SaleDiscountRequest? Discount)[lines.Count];
+            foreach (var d in discounts)
+            {
+                var index = Enumerable.Range(0, lines.Count).Where(i => d.ProductIds.Contains(lines[i].Product.Id)).ToList();
+                var amounts = SaleDiscounts.Split(d.IsPercentage, d.Value, index.Select(i => lines[i].Charged * lines[i].Line.Quantity).ToList());
+                for (var n = 0; n < index.Count; n++) taken[index[n]] = (amounts[n], d);
             }
 
             var locationId = await Mercurius.Services.CurrentLocation.GetIdAsync(_unitOfWork, User);
@@ -216,10 +261,19 @@ namespace Mercurius.Controllers.Api
                 await _unitOfWork.Repository<Invoice>().AddAsync(invoice, ct);
                 await _unitOfWork.SaveChangesAsync(ct);
 
-                foreach (var (line, product, quote, charged) in lines)
+                for (var i = 0; i < lines.Count; i++)
                 {
-                    await _saleRecorder.RecordLineAsync(_unitOfWork, invoice, product, line.Quantity, quote, charged, soldBy, ct: ct);
-                    grandTotal += charged * line.Quantity;
+                    var (line, product, quote, charged) = lines[i];
+                    var item = await _saleRecorder.RecordLineAsync(_unitOfWork, invoice, product, line.Quantity, quote, charged, soldBy, ct: ct);
+                    var lineTotal = charged * line.Quantity;
+                    if (taken[i].Discount is { } discount)
+                    {
+                        lineTotal -= taken[i].Amount;
+                        item.CustomTotalPrice = lineTotal;
+                        item.DiscountName = SaleDiscounts.Label(discount.Name.Trim(), discount.IsPercentage, discount.Value);
+                        item.DiscountId = known.ContainsKey(discount.DiscountId) ? discount.DiscountId : null;
+                    }
+                    grandTotal += lineTotal;
                 }
                 await _unitOfWork.SaveChangesAsync(ct);
                 await _saleRecorder.RefreshPricesAsync(_unitOfWork, productIds, ct);

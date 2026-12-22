@@ -11,6 +11,10 @@
         <div class="text-center mb-4">
             <MudText Typo="Typo.h4" Class="fw-bold">@Money.Format(Total)</MudText>
             <MudText Color="Color.Secondary">Total amount due</MudText>
+            @if (DiscountTotal > 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Success" data-testid="payment-discount">after @Money.Format(DiscountTotal) discount</MudText>
+            }
         </div>
         <MudNumericField T="decimal?" Value="_cashReceived" ValueChanged="OnCashReceivedChanged" Immediate="true" Min="0" Format="N2"
                          Label="Cash received" Variant="Variant.Outlined" Class="mb-1" />
@@ -41,6 +45,9 @@
     [Parameter] public int CustomerId { get; set; }
     [Parameter] public string Notes { get; set; } = string.Empty;
     [Parameter] public List<CartLineRequest> Items { get; set; } = new();
+    // Already taken off Total.
+    [Parameter] public List<SaleDiscountRequest> Discounts { get; set; } = new();
+    [Parameter] public decimal DiscountTotal { get; set; }
 
     // One id for this sale across every attempt: a retry after a lost response, or the same sale
     // replayed from the offline queue, is recognised by the server instead of charged twice.
@@ -117,7 +124,8 @@
                 Notes = Notes,
                 PaymentMethod = method,
                 AmountReceived = amountReceived,
-                Items = Items
+                Items = Items,
+                Discounts = Discounts
             };
 
             bool success;
@@ -168,7 +176,8 @@
             Notes = request.Notes,
             PaymentMethod = request.PaymentMethod,
             AmountReceived = request.AmountReceived,
-            Items = request.Items
+            Items = request.Items,
+            Discounts = request.Discounts
         };
         await Sync.QueueSaleAsync(offlineSale, Total);
         foreach (var line in request.Items)

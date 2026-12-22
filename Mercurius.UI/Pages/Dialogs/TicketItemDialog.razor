@@ -37,6 +37,10 @@
                     <span>@SafeQuantity × @Money.Format(UnitPrice)</span>
                     <MudText Typo="Typo.h6" Color="Color.Primary" Class="fw-bold" id="ticketItemLineTotal">@Money.Format(UnitPrice * SafeQuantity)</MudText>
                 </div>
+                @if (DiscountLabel != null)
+                {
+                    <MudText Typo="Typo.caption" Color="Color.Success" id="ticketItemDiscount">@DiscountLabel is taken off on the ticket.</MudText>
+                }
                 @if (SafeQuantity != Quantity)
                 {
                     <MudText Typo="Typo.caption" Color="Color.Secondary" id="ticketItemWas">
@@ -66,6 +70,7 @@
 
     [Parameter] public int Quantity { get; set; } = 1;
     [Parameter] public decimal UnitPrice { get; set; }
+    [Parameter] public string? DiscountLabel { get; set; }
     [Parameter] public string? Category { get; set; }
     [Parameter] public string? ProductCode { get; set; }
     [Parameter] public string? Barcode { get; set; }

@@ -85,7 +85,7 @@ namespace Mercurius.Services
                 where item.ProductId == r.ProductId && invoice.InvoiceDate >= since && invoice.InvoiceDate < until
                 select new
                 {
-                    item.Id, item.Quantity, item.SalePrice, item.CustomTotalPrice, item.CostPrice, item.IsWholeSale,
+                    item.Id, item.Quantity, item.SalePrice, item.CustomTotalPrice, item.DiscountName, item.CostPrice, item.IsWholeSale,
                     InvoiceId = invoice.Id, invoice.InvoiceNumber, invoice.InvoiceDate, invoice.StatusId, invoice.SourceChannel,
                     invoice.SourceDeviceName, invoice.CreatedBy, invoice.CustomerId
                 }).ToListAsync(ct);
@@ -100,7 +100,7 @@ namespace Mercurius.Services
                     DateUtc = s.InvoiceDate,
                     Title = s.IsWholeSale ? "Sold (wholesale)" : "Sold",
                     Detail = Join(s.InvoiceNumber, ChannelText(s.SourceChannel, s.SourceDeviceName),
-                        $"{Qty(s.Quantity)} × {Money(s.Quantity == 0 ? s.SalePrice : total / s.Quantity)}"),
+                        $"{Qty(s.Quantity)} × {Money(s.Quantity == 0 ? s.SalePrice : total / s.Quantity)}", s.DiscountName),
                     StockChange = -s.Quantity,
                     Amount = total,
                     AmountLabel = "Charged",
@@ -354,7 +354,7 @@ namespace Mercurius.Services
         }
 
         internal static decimal LineTotal(decimal quantity, decimal salePrice, decimal? customTotal) =>
-            customTotal.HasValue && customTotal.Value > 0 ? customTotal.Value : salePrice * quantity;
+            customTotal ?? salePrice * quantity;
 
         private static List<(string Field, string? Old, string? New)> ParseChanges(string? json)
         {

@@ -150,21 +150,21 @@ public class DashboardTests : BlazorTestBase
 
         await GotoAppAsync("");
         var overview = Page.Locator("[data-widget='MonthlyTargetWidget']");
-        await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.ToString("dddd, MMMM d"), new LocatorAssertionsToHaveTextOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.ToString("dddd, MMMM d, yyyy"), new LocatorAssertionsToHaveTextOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(overview.Locator(".day-next")).ToBeDisabledAsync();
-        await Assertions.Expect(overview.Locator("#dayItems")).Not.ToContainTextAsync(name);
+        await Assertions.Expect(overview).Not.ToContainTextAsync(name); // no items list at all when today has no sales
 
         await overview.Locator(".day-prev").ClickAsync();
         await overview.Locator(".day-prev").ClickAsync();
-        await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.AddDays(-2).ToString("dddd, MMMM d"));
+        await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.AddDays(-2).ToString("dddd, MMMM d, yyyy"));
         var line = overview.Locator("#dayItems li", new() { HasText = name });
         await Assertions.Expect(line).ToContainTextAsync("x 7", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(line).ToContainTextAsync("₱777.00");
         await Assertions.Expect(overview.Locator("#dayProfit")).ToBeVisibleAsync();
         await Assertions.Expect(overview.Locator(".hour-col")).ToHaveCountAsync(24);
 
-        await overview.GetByText("Back to today").ClickAsync();
-        await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.ToString("dddd, MMMM d"));
+        await overview.Locator(".day-today").ClickAsync();
+        await Assertions.Expect(overview.Locator("#dayDate")).ToHaveTextAsync(DateTime.Now.ToString("dddd, MMMM d, yyyy"));
         await Assertions.Expect(overview.Locator(".day-next")).ToBeDisabledAsync();
         await AssertNoBlazorErrorAsync();
     }

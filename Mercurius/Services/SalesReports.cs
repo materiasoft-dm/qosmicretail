@@ -27,7 +27,7 @@ namespace Mercurius.Services
 
         private sealed record Line(int ItemId, int InvoiceId, int ProductId, decimal Quantity, decimal SalePrice, decimal? CustomTotalPrice,
             decimal CostPrice, bool IsWholeSale, DateTime InvoiceDate, string? InvoiceNumber, string? SourceChannel, string? SourceDeviceName,
-            Guid CreatedBy, int? CustomerId)
+            Guid CreatedBy, int? CustomerId, string? DiscountName)
         {
             public decimal Total => ProductHistoryService.LineTotal(Quantity, SalePrice, CustomTotalPrice);
             public decimal RefundValue(decimal refunded) => Quantity == 0 ? 0 : Math.Round(Total / Quantity * refunded, 2);
@@ -47,7 +47,7 @@ namespace Mercurius.Services
                 join invoice in invoices on item.InvoiceId equals invoice.Id
                 select new Line(item.Id, invoice.Id, item.ProductId, item.Quantity, item.SalePrice, item.CustomTotalPrice, item.CostPrice,
                     item.IsWholeSale, invoice.InvoiceDate, invoice.InvoiceNumber, invoice.SourceChannel, invoice.SourceDeviceName,
-                    invoice.CreatedBy, invoice.CustomerId)).ToListAsync(ct);
+                    invoice.CreatedBy, invoice.CustomerId, item.DiscountName)).ToListAsync(ct);
 
             // Refunded quantity per sale line, from active refunds of those sales.
             var refundLines = _unitOfWork.Query<InvoiceItemRefund>();
@@ -102,6 +102,8 @@ namespace Mercurius.Services
                         Quantity = l.Quantity,
                         UnitPrice = l.Quantity == 0 ? l.SalePrice : Math.Round(l.Total / l.Quantity, 2),
                         Total = l.Total,
+                        Discount = Math.Max(0, l.SalePrice * l.Quantity - l.Total),
+                        DiscountName = l.DiscountName,
                         RefundedQuantity = refundedQty,
                         RefundedAmount = l.RefundValue(refundedQty),
                         CostTotal = showCost ? l.CostPrice * l.Quantity : null,

@@ -494,6 +494,7 @@ code {
 .rep-table th.rep-sorted { color: var(--mud-palette-primary); }
 .rep-table .rep-num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rep-table .rep-strong { font-weight: 600; }
+.rep-table .rep-discount { font-weight: 400; font-size: 0.75rem; color: var(--mud-palette-text-secondary); }
 .rep-table a { color: var(--mud-palette-primary); text-decoration: none; }
 
 .rep-rank-sm { display: none; }

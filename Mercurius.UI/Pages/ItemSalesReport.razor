@@ -71,6 +71,11 @@ else if (_report != null)
     <div class="rep-tiles mb-4" id="itemSalesSummary">
         <ReportTile Label="Units sold" Value="@Qty(units)" Sub="@(lines.Sum(l => l.RefundedQuantity) > 0 ? $"{Qty(lines.Sum(l => l.Quantity))} sold, {Qty(lines.Sum(l => l.RefundedQuantity))} refunded" : null)" />
         <ReportTile Label="Net sales" Value="@Money.Format(net)" Sub="@(refunds > 0 ? $"after {Money.Format(refunds)} refunded" : null)" />
+        @if (_report.VatRate > 0)
+        {
+            var vat = Vat.Included(net, _report.VatRate);
+            <ReportTile Label="@($"{Vat.Label(_report.VatRate)} included")" Value="@Money.Format(vat)" Sub="@($"{Money.Format(net - vat)} without VAT")" />
+        }
         <ReportTile Label="Sales" Value="@lines.Select(l => l.InvoiceId).Distinct().Count().ToString("#,0")" Sub="receipts with this item" />
         <ReportTile Label="Average price" Value="@(units > 0 ? Money.Format(net / units) : "—")" Sub="per unit" />
         @if (_report.ShowsCost)
@@ -120,6 +125,10 @@ else if (_report != null)
                         <th class="rep-num">Unit price</th>
                         <th class="rep-num">Total</th>
                         <th class="rep-num">Refunded</th>
+                        @if (_report.VatRate > 0)
+                        {
+                            <th class="rep-num">@Vat.Label(_report.VatRate)</th>
+                        }
                         <th class="rep-hide-sm">Sold via</th>
                         <th class="rep-hide-sm">Customer</th>
                     </tr>
@@ -132,8 +141,20 @@ else if (_report != null)
                             <td data-label="Receipt"><a href="@($"invoices/{l.InvoiceId}")">@l.InvoiceNumber</a>@(l.IsWholesale ? " (wholesale)" : "")</td>
                             <td data-label="Qty" class="rep-num">@Qty(l.Quantity)</td>
                             <td data-label="Unit price" class="rep-num">@Money.Format(l.UnitPrice)</td>
-                            <td data-label="Total" class="rep-num rep-strong">@Money.Format(l.Total)</td>
+                            <td data-label="Total" class="rep-num rep-strong">
+                                <div>
+                                    @Money.Format(l.Total)
+                                    @if (l.Discount > 0)
+                                    {
+                                        <div class="rep-discount">−@Money.Format(l.Discount) @(l.DiscountName ?? "discount")</div>
+                                    }
+                                </div>
+                            </td>
                             <td data-label="Refunded" class="rep-num">@(l.RefundedQuantity > 0 ? $"{Qty(l.RefundedQuantity)} · {Money.Format(l.RefundedAmount)}" : "—")</td>
+                            @if (_report.VatRate > 0)
+                            {
+                                <td data-label="@Vat.Label(_report.VatRate)" class="rep-num">@Money.Format(LineVat(l))</td>
+                            }
                             <td data-label="Sold via" class="rep-hide-sm">@JoinParts(l.Channel, l.Cashier)</td>
                             <td data-label="Customer" class="rep-hide-sm">@(l.Customer ?? "—")</td>
                         </tr>
@@ -265,18 +286,30 @@ else if (_report != null)
         return result;
     }
 
+    // The VAT in what the sale finally earned, after refunds.
+    private decimal LineVat(ItemSaleLineDto l) => Vat.Included(l.Total - l.RefundedAmount, _report?.VatRate ?? 0);
+
     private static string Qty(decimal value) => value.ToString("#,0.##");
     private static string JoinParts(params string?[] parts) =>
         string.Join(" · ", parts.Where(p => !string.IsNullOrWhiteSpace(p))) is { Length: > 0 } s ? s : "—";
 
     private (List<string> Columns, List<List<string>> Rows) ExportTable()
     {
-        var columns = new List<string> { "Date", "Receipt", "Quantity", "Unit price", "Total", "Refunded qty", "Refunded amount", "Net", "Sold via", "Cashier", "Customer" };
-        var rows = (_report?.Lines ?? new()).Select(l => new List<string>
+        var showVat = _report?.VatRate > 0;
+        var columns = new List<string> { "Date", "Receipt", "Quantity", "Unit price", "Discount", "Discount name", "Total", "Refunded qty", "Refunded amount", "Net" };
+        if (showVat) columns.AddRange(new[] { Vat.Label(_report!.VatRate), "Net without VAT" });
+        columns.AddRange(new[] { "Sold via", "Cashier", "Customer" });
+        var rows = (_report?.Lines ?? new()).Select(l =>
         {
-            LocalTime.FormatDateTime(l.DateUtc), l.InvoiceNumber + (l.IsWholesale ? " (wholesale)" : ""), Qty(l.Quantity),
-            l.UnitPrice.ToString("0.00"), l.Total.ToString("0.00"), Qty(l.RefundedQuantity), l.RefundedAmount.ToString("0.00"),
-            (l.Total - l.RefundedAmount).ToString("0.00"), l.Channel ?? "", l.Cashier ?? "", l.Customer ?? ""
+            var line = new List<string>
+            {
+                LocalTime.FormatDateTime(l.DateUtc), l.InvoiceNumber + (l.IsWholesale ? " (wholesale)" : ""), Qty(l.Quantity),
+                l.UnitPrice.ToString("0.00"), l.Discount.ToString("0.00"), l.DiscountName ?? "", l.Total.ToString("0.00"), Qty(l.RefundedQuantity), l.RefundedAmount.ToString("0.00"),
+                (l.Total - l.RefundedAmount).ToString("0.00")
+            };
+            if (showVat) line.AddRange(new[] { LineVat(l).ToString("0.00"), (l.Total - l.RefundedAmount - LineVat(l)).ToString("0.00") });
+            line.AddRange(new[] { l.Channel ?? "", l.Cashier ?? "", l.Customer ?? "" });
+            return line;
         }).ToList();
         return (columns, rows);
     }
@@ -294,20 +327,27 @@ else if (_report != null)
         var (columns, rows) = ExportTable();
         var units = _report.Lines.Sum(l => l.Quantity - l.RefundedQuantity);
         var net = _report.Lines.Sum(l => l.Total - l.RefundedAmount);
+        var summary = new List<object>
+        {
+            new { label = "Units sold", value = Qty(units) },
+            new { label = "Net sales", value = Money.Format(net) },
+            new { label = "Refunded", value = Money.Format(_report.Lines.Sum(l => l.RefundedAmount)) },
+            new { label = "Receipts", value = _report.Lines.Select(l => l.InvoiceId).Distinct().Count().ToString() }
+        };
+        if (_report.VatRate > 0)
+        {
+            var vat = Vat.Included(net, _report.VatRate);
+            summary.Insert(2, new { label = $"{Vat.Label(_report.VatRate)} included", value = Money.Format(vat) });
+            summary.Insert(3, new { label = "Net without VAT", value = Money.Format(net - vat) });
+        }
         var opened = await JS.InvokeAsync<bool>("mercuriusPrint.printReport", new
         {
             title = $"Sales of {_report.Name}",
             subtitle = string.Join(" · ", new[] { CurrentUser.User.TenantName, _report.ProductCode, DateRangePresets.Describe(_from, _to), $"Printed {DateTime.Now:yyyy-MM-dd HH:mm}" }
                 .Where(p => !string.IsNullOrEmpty(p))),
-            summary = new[]
-            {
-                new { label = "Units sold", value = Qty(units) },
-                new { label = "Net sales", value = Money.Format(net) },
-                new { label = "Refunded", value = Money.Format(_report.Lines.Sum(l => l.RefundedAmount)) },
-                new { label = "Receipts", value = _report.Lines.Select(l => l.InvoiceId).Distinct().Count().ToString() }
-            },
+            summary,
             columns,
-            rightAligned = new[] { 2, 3, 4, 5, 6, 7 },
+            rightAligned = new[] { 2, 3, 4, 6, 7, 8, 9 }.Concat(_report.VatRate > 0 ? new[] { 10, 11 } : Array.Empty<int>()),
             rows
         });
         if (!opened) Snackbar.Add("Allow pop-ups for this site to print the report.", Severity.Warning);

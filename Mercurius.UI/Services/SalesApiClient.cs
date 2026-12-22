@@ -11,6 +11,9 @@ namespace Mercurius.Client.Services
         public async Task<List<CustomerOptionDto>> GetCustomersAsync(string? search, CancellationToken ct = default) =>
             await _http.GetFromJsonAsync<List<CustomerOptionDto>>("api/sales/customers?search=" + Uri.EscapeDataString(search ?? string.Empty), ct) ?? new();
 
+        public async Task<List<DiscountOptionDto>> GetDiscountsAsync() =>
+            await _http.GetFromJsonAsync<List<DiscountOptionDto>>("api/sales/discounts") ?? new();
+
         // Throws HttpRequestException only when the server couldn't be reached — the caller's cue
         // to queue the sale offline. Anything the server answered comes back as Success/Error;
         // PriceChange is set (and nothing was charged) when the ticket's prices were out of date.

@@ -9,7 +9,10 @@ namespace Mercurius.Shared.Invoices
         public string CustomerName { get; set; } = string.Empty;
         public int StatusId { get; set; }
         public string StatusName { get; set; } = string.Empty;
+        // What the customer handed over (cash can be more than the sale).
         public decimal? PaidAmount { get; set; }
+        // What the sale came to after discounts. Null in rows a device saved before this existed.
+        public decimal? TotalAmount { get; set; }
         public bool HasRefund { get; set; }
         // What was sold, one entry per line in the order rung up, so the list can show it without opening the invoice.
         public List<InvoiceListLineDto> Lines { get; set; } = new();
@@ -39,6 +42,8 @@ namespace Mercurius.Shared.Invoices
         // line's total at that price. Equal to SalePrice / SalePrice × qty when nothing was discounted.
         public decimal UnitPrice { get; set; }
         public decimal LineTotal { get; set; }
+        // The discount given at the till, e.g. "Senior Citizen (20%)"; null when none or not recorded.
+        public string? DiscountName { get; set; }
         public decimal QuantityRemaining => QuantitySold - QuantityRefunded;
     }
 
