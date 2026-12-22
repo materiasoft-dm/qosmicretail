@@ -689,6 +689,9 @@ pages; add a rule there if you rename a route.
   (`/products/new` vs `/products/{id}/edit`, same for POs) check in code instead. Buttons for
   actions the role can't perform are hidden via `user.Can(...)` (`Access.cs`). The UI checks are
   cosmetic; the API is what enforces.
+- **Roles without the dashboard** (`HOME_PAGE`, "Open the dashboard"): the page and `api/dashboard` need it, and the
+  sidebar link is hidden without it. "/" is where every sign-in lands, so `Home.razor` sends such a user to
+  `user.StartPage()` (`Access.cs`: Sell, else the first page the role has, else Settings) instead of "no access".
 - **Links**: in-app links are relative (`products/5`) and resolve against `<base href="/">`.
   Anything served by the server itself (images, QR codes, file downloads such as `/Downloads/Windows`,
   `/api/admin/backups/...`, `/api/logs/.../download`) must be an absolute `/...` path with a full

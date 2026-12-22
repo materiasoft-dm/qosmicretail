@@ -18,7 +18,7 @@ namespace Mercurius.Controllers.Api
     // plus the user's own widget layout.
     [ApiController]
     [Route("api/dashboard")]
-    [Authorize]
+    [Authorize(Policy = ModuleRegistry.Pages.HOME_PAGE)]
     public class DashboardApiController : ControllerBase
     {
         private const int FullWidth = 12;

@@ -7,6 +7,7 @@
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
 @inject LocationsApiClient LocationsApi
+@inject NavigationManager Nav
 @using Mercurius.Client.Pages.Dialogs
 
 <PageTitle>Dashboard</PageTitle>
@@ -314,6 +315,13 @@ else
     protected override async Task OnInitializedAsync()
     {
         _user = (await AuthState).User;
+        if (!_user.Can(ModuleRegistry.Pages.HOME_PAGE))
+        {
+            // Every sign-in, the logo and the installed app open "/", so a role without the dashboard
+            // is sent to its first page rather than shown "no access".
+            Nav.NavigateTo(_user.StartPage(), replace: true);
+            return;
+        }
         if (!RendererInfo.IsInteractive) return; // prerendering: show the skeleton; the browser loads the data
 
         var dataTask = Api.GetAsync();

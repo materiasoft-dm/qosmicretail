@@ -139,6 +139,51 @@ public class RolesManagerTests : BlazorTestBase
         await Assertions.Expect(row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Edit permissions" })).ToHaveCountAsync(0);
     }
 
+    /// <summary>
+    /// A role without "Open the dashboard" signs in to its first page (Sell here), has no Dashboard
+    /// link, is sent on when it opens "/" or taps the logo, and can't read the dashboard's figures.
+    /// </summary>
+    [Fact]
+    public async Task RoleWithoutDashboard_StartsOnSell_AndCannotOpenTheDashboard()
+    {
+        const string password = "Staff#Pass12";
+        var stamp = Guid.NewGuid().ToString("N")[..8];
+        await LoginAsAdminAsync();
+        var created = await Page.APIRequest.PostAsync("/api/roles", new APIRequestContextOptions
+        {
+            DataObject = new { name = $"E2E Staff {stamp}", pages = new[] { "Create New Sale", "Product List Page", "Shipment List" } }
+        });
+        Assert.True(created.Ok, await created.TextAsync());
+        var roleId = (await created.JsonAsync())!.Value.GetProperty("id").GetString();
+        var email = $"staff-{stamp}@example.com";
+        var user = await Page.APIRequest.PostAsync("/api/users", new APIRequestContextOptions
+        {
+            DataObject = new { email, firstName = "Staff", lastName = "Tester", password, roleIds = new[] { roleId }, requirePasswordChange = false }
+        });
+        Assert.True(user.Ok, await user.TextAsync());
+
+        await Context.ClearCookiesAsync();
+        await LoginAsync(email, password);
+        await Page.WaitForURLAsync("**/sell", new PageWaitForURLOptions { Timeout = BootTimeoutMs });
+        await WaitForInteractiveAsync();
+        await Assertions.Expect(Page.Locator(".sidebar .nav-link", new PageLocatorOptions { HasTextString = "Dashboard" })).ToHaveCountAsync(0);
+        await Assertions.Expect(Page.Locator(".sidebar .nav-link", new PageLocatorOptions { HasTextString = "Sell" })).ToHaveCountAsync(1);
+
+        // Inside the app (the logo) and by address.
+        await GotoAppAsync("products");
+        await Page.Locator("a.brand").First.ClickAsync();
+        await Page.WaitForURLAsync("**/sell", new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+        await Page.GotoAsync("/");
+        await Page.WaitForURLAsync("**/sell", new PageWaitForURLOptions { Timeout = BootTimeoutMs });
+        await WaitForInteractiveAsync();
+        await AssertNoBlazorErrorAsync();
+        var shots = Environment.GetEnvironmentVariable("E2E_SCREENSHOT_DIR");
+        if (!string.IsNullOrEmpty(shots)) await Page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(shots, "staff-start.png") });
+
+        Assert.Equal(403, (await Page.APIRequest.GetAsync("/api/dashboard")).Status);
+        Assert.Equal(403, (await Page.APIRequest.GetAsync("/api/dashboard/day")).Status);
+    }
+
     private ILocator Group(string label) => Page.Locator($".perm-root > [data-node='{label}']");
 
     private ILocator Action(string group, string label) => Group(group).Locator($"[data-node='{label}']");

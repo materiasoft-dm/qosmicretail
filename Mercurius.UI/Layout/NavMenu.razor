@@ -55,9 +55,12 @@
         </div>
     }
 
-    <NavLink class="nav-link standalone" href="" Match="NavLinkMatch.All" @onclick="CloseMobile">
-        <i class="bi bi-speedometer2"></i> <span>Dashboard</span>
-    </NavLink>
+    @if (_user.Can(ModuleRegistry.Pages.HOME_PAGE))
+    {
+        <NavLink class="nav-link standalone" href="" Match="NavLinkMatch.All" @onclick="CloseMobile">
+            <i class="bi bi-speedometer2"></i> <span>Dashboard</span>
+        </NavLink>
+    }
 
     @if (_user.Can(ModuleRegistry.Pages.NEWSALE_CREATE))
     {
