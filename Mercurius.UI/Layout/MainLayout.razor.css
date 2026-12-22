@@ -365,15 +365,18 @@ main {
 
 /* The change-password screen for a temporary password (ForcedPasswordChange), in place of the app. */
 ::deep .forced-password {
+    position: relative;
+    width: 100%; /* .page is a row on wide screens: without it the card sits at the left edge */
     min-height: 100vh;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: 1rem;
-    background: var(--mc-bg, #f5f6f8);
 }
 
 ::deep .forced-password-card {
+    position: relative; /* in front of WelcomeBackdrop */
+    z-index: 1;
     width: 100%;
     max-width: 440px;
 }

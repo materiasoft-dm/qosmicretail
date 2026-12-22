@@ -9,6 +9,8 @@ namespace Mercurius.Services
     // serves a photo only to a signed-in user of that business. Product.ImageFilename keeps just the
     // file name; the folder comes from the product's TenantId.
     //
+    // The business's own password-screen photo (Tenant.WelcomePhotoFilename) is kept here too.
+    //
     // Photos uploaded before this lived together in wwwroot/ProductImages; MoveLegacyAsync (startup)
     // moves each into its product's business folder.
     public sealed class ProductImageStore
@@ -47,6 +49,21 @@ namespace Mercurius.Services
             if (tenantId <= 0 || !IsPlainName(fileName)) return null;
             var path = Path.Combine(TenantFolder(tenantId), fileName);
             return File.Exists(path) ? path : null;
+        }
+
+        // Removes a photo that was replaced. One that can't be removed is only wasted space.
+        public void Delete(int tenantId, string fileName)
+        {
+            var path = Find(tenantId, fileName);
+            if (path == null) return;
+            try
+            {
+                File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Could not delete replaced photo {File}", fileName);
+            }
         }
 
         public async Task MoveLegacyAsync(MercuriusDbContext db)

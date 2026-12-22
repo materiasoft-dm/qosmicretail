@@ -1,0 +1,22 @@
+@* The picture behind "Choose your own password" (and its previews in Settings → Appearance). Fills the
+   nearest positioned ancestor; content goes in front of it with its own z-index. *@
+<div class="backdrop backdrop-@(ShowPhoto ? WelcomeBackgrounds.Photo : WelcomeBackgrounds.Resolve(Background, false))" aria-hidden="true">
+    @if (ShowPhoto)
+    {
+        <img src="@PhotoSrc" alt="" />
+    }
+    else
+    {
+        <span class="glow glow-1"></span>
+        <span class="glow glow-2"></span>
+        <span class="glow glow-3"></span>
+    }
+</div>
+
+@code {
+    [Parameter] public string? Background { get; set; }
+    /// <summary>What an &lt;img&gt; can load (IAppHost.ImageSourceAsync), for the "photo" background.</summary>
+    [Parameter] public string? PhotoSrc { get; set; }
+
+    private bool ShowPhoto => Background == WelcomeBackgrounds.Photo && !string.IsNullOrEmpty(PhotoSrc);
+}

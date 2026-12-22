@@ -570,6 +570,11 @@ tills selling the last unit, a double-clicked refund or wholesale payment).
   password and prefill `TemporaryPassword.Default` (DM's choice), which `UsersApiController` accepts despite the password
   rules only while it must be changed. Online only. Tests:
   `StaffPasswordTests`.
+- **Password screen background** (Settings → Appearance, `/appearance`, `AppearanceApiController` at
+  `api/admin/appearance`, permission `CONFIG_APPEARANCE`, online only): per business, a ready-made background
+  (`WelcomeBackgrounds` keys, drawn by `Layout/WelcomeBackdrop`) or its own photo (kept in its `ProductImageStore`
+  folder). Stored on `Tenant` (`WelcomeBackground`, `WelcomePhotoFilename`), sent with `api/account/me`. Only behind
+  "Choose your own password": the sign-in page can't know the business yet. Tests: `AppearanceTests`.
 - Non-development requests outside `/api` are redirected to HTTPS (`/api` is left alone so apps built for
   http:// keep working). The mobile app targets `https://` (`ApiConfig.LiveBaseUrl`) — apps need a new
   release to use it.

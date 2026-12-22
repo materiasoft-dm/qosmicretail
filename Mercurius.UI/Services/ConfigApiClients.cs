@@ -216,6 +216,35 @@ namespace Mercurius.Client.Services
         public async Task RemoveKeyAsync(string provider) => await _http.DeleteAsync($"api/admin/receipt-reader/key/{provider}");
     }
 
+    /// <summary>Settings → Appearance (online only, admin).</summary>
+    public class AppearanceApiClient
+    {
+        public const long MaxPhotoBytes = 5 * 1024 * 1024;
+
+        private readonly HttpClient _http;
+        public AppearanceApiClient(HttpClient http) => _http = http;
+
+        public async Task<AppearanceSettingsDto> GetAsync() =>
+            await _http.GetFromJsonAsync<AppearanceSettingsDto>("api/admin/appearance") ?? new();
+
+        public async Task<(AppearanceSettingsDto? Saved, string? Error)> SaveBackgroundAsync(string background) =>
+            await ReadAsync(await _http.PutAsJsonAsync("api/admin/appearance/background", new SaveWelcomeBackgroundRequest { Background = background }));
+
+        public async Task<(AppearanceSettingsDto? Saved, string? Error)> UploadPhotoAsync(byte[] jpeg)
+        {
+            using var content = new MultipartFormDataContent();
+            var file = new ByteArrayContent(jpeg);
+            file.Headers.ContentType = new("image/jpeg");
+            content.Add(file, "file", "background.jpg");
+            return await ReadAsync(await _http.PostAsync("api/admin/appearance/photo", content));
+        }
+
+        private static async Task<(AppearanceSettingsDto?, string?)> ReadAsync(HttpResponseMessage response) =>
+            response.IsSuccessStatusCode
+                ? (await response.Content.ReadFromJsonAsync<AppearanceSettingsDto>(), null)
+                : (null, await ApiErrors.ReadAsync(response, "The background couldn't be saved."));
+    }
+
     /// <summary>Settings → Receipt names (online only, admin).</summary>
     public class ReceiptNamesApiClient
     {

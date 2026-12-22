@@ -49,6 +49,7 @@ namespace Mercurius.Client
             services.AddScoped<DiscountsApiClient>();
             services.AddScoped<LoyverseApiClient>();
             services.AddScoped<ReceiptReaderApiClient>();
+            services.AddScoped<AppearanceApiClient>();
             services.AddScoped<ReceiptNamesApiClient>();
             services.AddScoped<AdjustmentsApiClient>();
             services.AddScoped<StockCountApiClient>();

@@ -25,7 +25,8 @@
     @if (_mustChangePassword)
     {
         @* Still on the password an administrator gave them: nothing else until they choose their own. *@
-        <ForcedPasswordChange Name="@CurrentUser.User.FullName" Email="@CurrentUser.User.Email" />
+        <ForcedPasswordChange Name="@CurrentUser.User.FullName" Email="@CurrentUser.User.Email"
+                              Background="@CurrentUser.User.WelcomeBackground" PhotoUrl="@CurrentUser.User.WelcomePhotoUrl" />
     }
     else
     {

@@ -10,6 +10,9 @@ namespace Mercurius.Shared.Account
         public List<string> Pages { get; set; } = new();
         public int TenantId { get; set; }
         public string? TenantName { get; set; }
+        // Background of the "Choose your own password" screen (WelcomeBackgrounds), and its photo if it's one.
+        public string? WelcomeBackground { get; set; }
+        public string? WelcomePhotoUrl { get; set; }
         // May manage tenants (Platform Admin) — a flag on the user, never a role permission.
         public bool IsPlatformAdmin { get; set; }
         // The branch this user is working in (stock, sales and dashboards follow it), and the

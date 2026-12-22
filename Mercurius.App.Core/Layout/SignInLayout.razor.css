@@ -12,7 +12,7 @@
     -webkit-font-smoothing: antialiased;
 }
 
-/* Brand panel: the illustration (Mercurius.Client/wwwroot/images/login-bg.svg — capsules,
+/* Brand panel: the illustration (Mercurius.UI/wwwroot/images/login-bg.svg — capsules,
    molecules, medical crosses and a heartbeat line) under an emerald tint. The gradient shows
    while the image loads. */
 .auth-brand {
@@ -26,7 +26,7 @@
     color: #fff;
     background:
         linear-gradient(135deg, rgba(6, 78, 59, 0.55) 0%, rgba(4, 120, 87, 0.35) 50%, rgba(6, 46, 36, 0.6) 100%),
-        url('/_content/Mercurius.App.Core/images/login-bg.svg') center / cover no-repeat,
+        url('/_content/Mercurius.UI/images/login-bg.svg') center / cover no-repeat,
         linear-gradient(135deg, #064e3b 0%, #047857 50%, #062e24 100%);
 }
 
