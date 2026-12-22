@@ -89,7 +89,7 @@ namespace Mercurius.App.Core.Services
                     var problem = await response.Content.ReadFromJsonAsync<JsonElement>();
                     if (problem.TryGetProperty("error", out var error) && error.GetString() is { Length: > 0 } message)
                     {
-                        return message == "Invalid credentials." ? "That email and password don't match an account." : message;
+                        return message == "Invalid credentials." ? "That sign-in and password don't match an account." : message;
                     }
                 }
                 catch (JsonException) { }

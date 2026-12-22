@@ -15,6 +15,7 @@ namespace Mercurius.Controllers.Api
 {
     public class LoginRequest
     {
+        // An email, or business\username (the name stays Email for apps already installed).
         public string Email { get; set; } = "";
         public string Password { get; set; } = "";
         // Which app is signing in, for the audit trail ("Windows app"); older mobile builds send none.
@@ -82,14 +83,14 @@ namespace Mercurius.Controllers.Api
             var appLabel = char.ToUpperInvariant(appName[0]) + appName[1..];
             if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
             {
-                return BadRequest(new { error = "Email and password are required." });
+                return BadRequest(new { error = "Email or username, and password, are required." });
             }
 
             // Through the sign-in manager, like the web form, so the same rules apply: a wrong
             // password counts towards the 5-attempt lockout (Program.cs), a locked-out account is
             // refused, and so is a deactivated one (MercuriusSignInManager). This used to call
             // UserManager.CheckPasswordAsync, which does none of that — unlimited guessing.
-            var user = await _userManager.FindByEmailAsync(request.Email);
+            var user = await _signInManager.FindUserAsync(request.Email);
             var result = user == null
                 ? Microsoft.AspNetCore.Identity.SignInResult.Failed
                 : await _signInManager.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
@@ -108,15 +109,15 @@ namespace Mercurius.Controllers.Api
                             "Invalid credentials.");
                 await _auditLogger.LogAsync(action, summary,
                     new { email = request.Email, channel = "MobileApp" },
-                    new Mercurius.Services.Auditing.AuditActor(user?.Id, user?.Email ?? request.Email, user?.TenantId),
+                    new Mercurius.Services.Auditing.AuditActor(user?.Id, user?.GetSignInName() ?? request.Email, user?.TenantId),
                     entityType: user != null ? "MercuriusUser" : null, entityId: user?.Id);
                 return Unauthorized(new { error });
             }
 
             await _auditLogger.LogAsync(Mercurius.Services.Auditing.AuditActions.LoginSucceeded,
-                $"Signed in to the {appName} as {user.Email}",
-                new { email = user.Email, channel = "MobileApp" },
-                new Mercurius.Services.Auditing.AuditActor(user.Id, user.Email, user.TenantId),
+                $"Signed in to the {appName} as {user.GetSignInName()}",
+                new { email = user.GetSignInName(), channel = "MobileApp" },
+                new Mercurius.Services.Auditing.AuditActor(user.Id, user.GetSignInName(), user.TenantId),
                 entityType: "MercuriusUser", entityId: user.Id);
 
             var (token, expires) = await IssueTokenAsync(user);
@@ -126,7 +127,7 @@ namespace Mercurius.Controllers.Api
                 Token = token,
                 ExpiresAtUtc = expires,
                 UserId = user.Id,
-                Email = user.Email ?? "",
+                Email = user.GetSignInName(),
                 FullName = user.FullName
             });
         }
@@ -147,7 +148,7 @@ namespace Mercurius.Controllers.Api
                 Token = token,
                 ExpiresAtUtc = expires,
                 UserId = user.Id,
-                Email = user.Email ?? "",
+                Email = user.GetSignInName(),
                 FullName = user.FullName
             });
         }
@@ -162,7 +163,8 @@ namespace Mercurius.Controllers.Api
             var claims = new List<Claim>
             {
                 new Claim(ClaimTypes.NameIdentifier, user.Id),
-                new Claim(ClaimTypes.Email, user.Email ?? ""),
+                // Who shows in the audit trail and the app's account menu; business\username when there's no email.
+                new Claim(ClaimTypes.Email, user.GetSignInName()),
                 new Claim(ClaimTypes.Name, user.FullName),
                 // The tenant boundary — read by ICurrentTenantContext to drive
                 // MercuriusDbContext's global query filter for every sync/API call this token

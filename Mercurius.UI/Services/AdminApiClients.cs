@@ -39,6 +39,9 @@ namespace Mercurius.Client.Services
 
         public async Task<List<RoleDto>> GetRolesAsync() => await _http.GetFromJsonAsync<List<RoleDto>>("api/users/roles") ?? new();
 
+        public async Task<string?> GetBusinessSignInNameAsync() =>
+            (await _http.GetFromJsonAsync<BusinessSignInDto>("api/users/sign-in-name"))?.SignInName;
+
         public async Task<(bool Success, string? Error)> CreateAsync(CreateUserRequest request)
         {
             var response = await _http.PostAsJsonAsync("api/users", request);

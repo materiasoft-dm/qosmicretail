@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 using Mercurius.Repo.IdentityModel;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Shared.Account;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace Mercurius.Services.Admin
 {
@@ -43,6 +45,19 @@ namespace Mercurius.Services.Admin
             _tenantScope = tenantScope;
         }
 
+        // A sign-in name from the business's name, numbered if another business has it ("pnbmexico2").
+        // The platform admin can change it on the Tenants page.
+        private async Task<string?> FreeSignInNameAsync(string tenantName, CancellationToken ct)
+        {
+            var name = SignInNames.Suggest(tenantName);
+            if (name == null) return null;
+            var stem = name.Length > SignInNames.MaxLength - 4 ? name[..(SignInNames.MaxLength - 4)] : name;
+            var taken = (await _unitOfWork.Query<Tenant>().IgnoreQueryFilters()
+                .Where(t => t.SignInName != null && t.SignInName.StartsWith(stem)).Select(t => t.SignInName!).ToListAsync(ct)).ToHashSet();
+            for (var n = 2; taken.Contains(name); n++) name = stem + n;
+            return name;
+        }
+
         public async Task<TenantProvisioningResult> CreateAsync(string tenantName, string firstLocationName,
             string? tenantAddress, string? tenantContactNumber, string adminEmail, string adminPassword, CancellationToken ct,
             bool requirePasswordChange = false)
@@ -60,6 +75,7 @@ namespace Mercurius.Services.Admin
                     Name = tenantName.Trim(),
                     Address = string.IsNullOrWhiteSpace(tenantAddress) ? null : tenantAddress.Trim(),
                     ContactNumber = string.IsNullOrWhiteSpace(tenantContactNumber) ? null : tenantContactNumber.Trim(),
+                    SignInName = await FreeSignInNameAsync(tenantName, ct),
                     IsActive = true,
                     CreatedDate = DateTime.UtcNow
                 };

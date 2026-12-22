@@ -23,8 +23,8 @@
     <EditForm Model="Input" method="post" OnValidSubmit="SignInAsync" FormName="login">
         <DataAnnotationsValidator />
         <div class="auth-field">
-            <label for="email">Email</label>
-            <InputText id="email" @bind-Value="Input.Email" autocomplete="username" aria-required="true" placeholder="name@pharmacy.com" />
+            <label for="email">Email or username</label>
+            <InputText id="email" @bind-Value="Input.Email" autocomplete="username" aria-required="true" autocapitalize="none" spellcheck="false" placeholder="name@pharmacy.com or business\username" />
             <ValidationMessage For="() => Input.Email" />
         </div>
         <div class="auth-field">
@@ -93,15 +93,15 @@
         }
 
         await AuditAsync(AuditActions.LoginFailed, $"Failed web sign-in attempt for {Input.Email}");
-        _error = "That email and password don't match an account.";
+        _error = "That sign-in and password don't match an account.";
     }
 
     // The user isn't signed in yet at this point, so name the actor explicitly — or, for an
     // unknown email, record just what was typed.
     private async Task AuditAsync(string action, string summary)
     {
-        var user = await SignInManager.UserManager.FindByEmailAsync(Input.Email);
-        var actor = new AuditActor(user?.Id, user?.Email ?? Input.Email, user?.TenantId);
+        var user = await SignInManager.FindUserAsync(Input.Email);
+        var actor = new AuditActor(user?.Id, user?.GetSignInName() ?? Input.Email, user?.TenantId);
         await AuditLogger.LogAsync(action, summary, new { email = Input.Email, channel = "Web" }, actor,
             entityType: user != null ? "MercuriusUser" : null, entityId: user?.Id);
     }
@@ -114,8 +114,8 @@
 
     private sealed class LoginInput
     {
-        [Required(ErrorMessage = "Enter your email.")]
-        [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+        // An email, or business\username (SignInNames).
+        [Required(ErrorMessage = "Enter your email or username.")]
         public string Email { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Enter your password.")]

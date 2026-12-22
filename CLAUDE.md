@@ -541,6 +541,12 @@ tills selling the last unit, a double-clicked refund or wholesale payment).
   `MercuriusSignInManager.CheckPasswordSignInAsync`: wrong passwords count towards the 5-attempt /
   15-minute lockout, and a deactivated user (`MercuriusUser.IsActive = false`) is refused — only after
   the password is right, so "deactivated" can't be used to probe accounts.
+- **Usernames without an email** (`SignInNames` in Mercurius.Shared): staff can sign in as `business\username`
+  (`pnbmexico\ghen`; `/` works too, any case). `Tenant.SignInName` is the business half, unique across the system, made
+  from the business's name when a tenant is created and changed by the platform admin on Settings → Tenants (which renames
+  every username in that business; tenants from before have none until it's set). The whole string is the Identity
+  `UserName`, `Email` is null: show people with `MercuriusUser.GetSignInName()`, never `Email` alone, and look up what was
+  typed with `MercuriusSignInManager.FindUserAsync`. Last names are optional. Online only. Tests: `UsernameSignInTests`.
 - Deactivating (or resetting a password) changes the user's security stamp. Browser sessions are
   re-checked against it every 5 minutes; mobile JWTs carry it as the `sstamp` claim and
   `JwtBearer.OnTokenValidated` (Program.cs) rejects a token for an inactive user or a changed stamp.

@@ -32,7 +32,7 @@ public class StaffPasswordTests : BlazorTestBase
         var dialog = Page.Locator(".mud-dialog");
         await FillFieldAsync(Exact("Email"), email);
         await FillFieldAsync(Exact("First name"), "Ana");
-        await FillFieldAsync(Exact("Last name"), $"Staff {stamp}");
+        await FillFieldAsync(Exact("Last name (optional)"), $"Staff {stamp}");
         await FillFieldAsync(Exact("Temporary password"), temporary);
         await FillFieldAsync(Exact("Confirm password"), temporary);
         await dialog.GetByText("User", new LocatorGetByTextOptions { Exact = true }).ClickAsync();

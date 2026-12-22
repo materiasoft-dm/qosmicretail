@@ -1719,7 +1719,14 @@ namespace Mercurius.Repo.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SignInName")
+                        .HasMaxLength(30)
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("SignInName")
+                        .IsUnique();
 
                     b.ToTable("Tenants");
                 });

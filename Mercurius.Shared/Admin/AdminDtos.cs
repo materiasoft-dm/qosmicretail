@@ -53,9 +53,17 @@ namespace Mercurius.Shared.Admin
         public List<string> RoleIds { get; set; } = new();
     }
 
+    // The business half of its staff's business\username sign-in; null when none is set yet.
+    public class BusinessSignInDto
+    {
+        public string? SignInName { get; set; }
+    }
+
     // An admin adds a user to their own tenant and sets the first password.
     public class CreateUserRequest
     {
+        // One or the other: with a Username they sign in as business\username and have no email.
+        public string? Username { get; set; }
         public string Email { get; set; } = string.Empty;
         public string FirstName { get; set; } = string.Empty;
         public string LastName { get; set; } = string.Empty;

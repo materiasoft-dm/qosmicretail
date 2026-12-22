@@ -74,7 +74,7 @@ namespace Mercurius.Controllers.Api
             if (user == null) return Unauthorized();
             return Ok(new AccountProfileDto
             {
-                Email = user.Email ?? string.Empty,
+                Email = user.GetSignInName(),
                 FirstName = user.FirstName,
                 LastName = user.LastName,
                 PhoneNumber = user.PhoneNumber
@@ -87,13 +87,13 @@ namespace Mercurius.Controllers.Api
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null) return Unauthorized();
-            if (string.IsNullOrWhiteSpace(request.FirstName) || string.IsNullOrWhiteSpace(request.LastName))
+            if (string.IsNullOrWhiteSpace(request.FirstName))
             {
-                return BadRequest(new { error = "First and last name are required." });
+                return BadRequest(new { error = "First name is required." });
             }
 
             user.FirstName = request.FirstName.Trim();
-            user.LastName = request.LastName.Trim();
+            user.LastName = (request.LastName ?? string.Empty).Trim();
             user.PhoneNumber = string.IsNullOrWhiteSpace(request.PhoneNumber) ? null : request.PhoneNumber.Trim();
             var result = await _userManager.UpdateAsync(user);
             if (!result.Succeeded) return BadRequest(new { error = string.Join(" ", result.Errors.Select(e => e.Description)) });
@@ -127,7 +127,7 @@ namespace Mercurius.Controllers.Api
             // Changing the password rotates the security stamp; reissue this browser's cookie so the
             // user stays signed in here (other sessions are signed out when the stamp is next checked).
             await _signInManager.RefreshSignInAsync(user);
-            await _auditLogger.LogAsync(Mercurius.Services.Auditing.AuditActions.PasswordChanged, $"Changed own password: {user.Email}");
+            await _auditLogger.LogAsync(Mercurius.Services.Auditing.AuditActions.PasswordChanged, $"Changed own password: {user.GetSignInName()}");
             return Ok();
         }
     }

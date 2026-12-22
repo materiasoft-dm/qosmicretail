@@ -4,13 +4,16 @@ using System.Linq;
 using System.Threading.Tasks;
 using Mercurius.Common.Constants;
 using Mercurius.Repo.IdentityModel;
+using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services.Auditing;
+using Mercurius.Shared.Account;
 using Mercurius.Shared.Admin;
 using Mercurius.Shared.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Mercurius.Controllers.Api
 {
@@ -28,14 +31,16 @@ namespace Mercurius.Controllers.Api
         private readonly RoleManager<MercuriusRole> _roleManager;
         private readonly ICurrentTenantContext _tenant;
         private readonly IAuditLogger _auditLogger;
+        private readonly IUnitOfWork _unitOfWork;
 
         public UsersApiController(UserManager<MercuriusUser> userManager, RoleManager<MercuriusRole> roleManager,
-            ICurrentTenantContext tenant, IAuditLogger auditLogger)
+            ICurrentTenantContext tenant, IAuditLogger auditLogger, IUnitOfWork unitOfWork)
         {
             _userManager = userManager;
             _roleManager = roleManager;
             _tenant = tenant;
             _auditLogger = auditLogger;
+            _unitOfWork = unitOfWork;
         }
 
         // Database Administrator reaches every tenant's data, so a tenant's own user managers can
@@ -83,30 +88,70 @@ namespace Mercurius.Controllers.Api
             return Ok(items);
         }
 
+        // The business half of business\username, for the Add user form.
+        [HttpGet("sign-in-name")]
+        public async Task<ActionResult<BusinessSignInDto>> GetBusinessSignIn() =>
+            Ok(new BusinessSignInDto { SignInName = await BusinessSignInNameAsync() });
+
+        private Task<string?> BusinessSignInNameAsync()
+        {
+            var tenantId = _tenant.TenantId;
+            return _unitOfWork.Query<Tenant>().Where(t => t.Id == tenantId).Select(t => t.SignInName).FirstOrDefaultAsync();
+        }
+
         [HttpPost]
         public async Task<IActionResult> Create(CreateUserRequest request)
         {
-            var email = (request.Email ?? string.Empty).Trim();
-            if (email.Length == 0 || string.IsNullOrWhiteSpace(request.FirstName) || string.IsNullOrWhiteSpace(request.LastName))
+            if (string.IsNullOrWhiteSpace(request.FirstName))
             {
-                return BadRequest(new { error = "Email, first name and last name are required." });
+                return BadRequest(new { error = "First name is required." });
             }
-            if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email))
+
+            string signInName;
+            string? email = null;
+            if (!string.IsNullOrWhiteSpace(request.Username))
             {
-                return BadRequest(new { error = "Enter a valid email address." });
+                var username = SignInNames.Clean(request.Username);
+                if (!SignInNames.IsValidUsername(username))
+                {
+                    return BadRequest(new { error = $"A username is {SignInNames.UsernameRule}" });
+                }
+                var business = await BusinessSignInNameAsync();
+                if (business == null)
+                {
+                    return BadRequest(new { error = "This business has no sign-in name yet, so staff can't have usernames. Ask the Mercurius administrator to set it under Settings → Tenants." });
+                }
+                signInName = SignInNames.Combine(business, username);
+                if (await _userManager.FindByNameAsync(signInName) != null)
+                {
+                    return BadRequest(new { error = $"The username \"{username}\" is already used in this business." });
+                }
             }
-            if (await _userManager.FindByEmailAsync(email) != null || await _userManager.FindByNameAsync(email) != null)
+            else
             {
-                return BadRequest(new { error = "An account with that email already exists." });
+                email = (request.Email ?? string.Empty).Trim();
+                if (email.Length == 0)
+                {
+                    return BadRequest(new { error = "Enter a username or an email." });
+                }
+                if (!new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email))
+                {
+                    return BadRequest(new { error = "Enter a valid email address." });
+                }
+                if (await _userManager.FindByEmailAsync(email) != null || await _userManager.FindByNameAsync(email) != null)
+                {
+                    return BadRequest(new { error = "An account with that email already exists." });
+                }
+                signInName = email;
             }
 
             var user = new MercuriusUser
             {
-                UserName = email,
+                UserName = signInName,
                 Email = email,
-                EmailConfirmed = true,
+                EmailConfirmed = email != null,
                 FirstName = request.FirstName.Trim(),
-                LastName = request.LastName.Trim(),
+                LastName = (request.LastName ?? string.Empty).Trim(),
                 IsActive = true,
                 TenantId = _tenant.TenantId,
                 MustChangePassword = request.RequirePasswordChange
@@ -185,7 +230,7 @@ namespace Mercurius.Controllers.Api
 
             await _userManager.SetLockoutEndDateAsync(user, null);
             await _userManager.ResetAccessFailedCountAsync(user);
-            await _auditLogger.LogAsync(AuditActions.PasswordReset, $"Password reset for {user.Email}",
+            await _auditLogger.LogAsync(AuditActions.PasswordReset, $"Password reset for {user.GetSignInName()}",
                 entityType: nameof(MercuriusUser), entityId: user.Id);
             return Ok();
         }

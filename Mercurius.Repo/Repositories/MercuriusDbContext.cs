@@ -175,6 +175,7 @@ namespace Mercurius.Repo.Repositories
 
             // Mirrors LiteDbContext.EnsureCoreIndexes() 1:1.
 
+            builder.Entity<Tenant>().HasIndex(t => t.SignInName).IsUnique();
             builder.Entity<Product>().HasIndex(p => p.ProductCode);
             builder.Entity<Product>().HasIndex(p => p.Name);
             builder.Entity<Product>().HasIndex(p => p.IsActive);

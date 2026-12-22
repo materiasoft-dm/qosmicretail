@@ -21,6 +21,8 @@ namespace Mercurius.Shared.Admin
         public string Name { get; set; } = string.Empty;
         public string? Address { get; set; }
         public string? ContactNumber { get; set; }
+        // "pnbmexico" in pnbmexico\ghen; null when its staff only use emails.
+        public string? SignInName { get; set; }
         public bool IsActive { get; set; }
         public DateTime CreatedDate { get; set; }
         public int BranchCount { get; set; }
@@ -51,5 +53,7 @@ namespace Mercurius.Shared.Admin
         public string Name { get; set; } = string.Empty;
         public string? Address { get; set; }
         public string? ContactNumber { get; set; }
+        // Null (an older client) keeps the current one. Changing it renames every username in the business.
+        public string? SignInName { get; set; }
     }
 }

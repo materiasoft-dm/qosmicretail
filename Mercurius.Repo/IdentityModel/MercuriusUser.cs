@@ -20,8 +20,12 @@ namespace Mercurius.Repo.IdentityModel
         public string LastName { get; set; }
         public string FullName
         {
-            get => $"{LastName}, {FirstName}";
+            get => string.IsNullOrWhiteSpace(LastName) ? FirstName : $"{LastName}, {FirstName}";
         }
+
+        // What this person signs in with: their email, or business\username for staff added without one.
+        // (Methods rather than a property, so EF doesn't look at it.)
+        public string GetSignInName() => string.IsNullOrEmpty(Email) ? UserName ?? string.Empty : Email;
 
         // A user account lives inside exactly one tenant, set at creation and not switchable —
         // see MULTITENANCY_ARCHITECTURE.md §3.5. Switching pharmacies within that tenant is the

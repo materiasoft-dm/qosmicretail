@@ -22,6 +22,11 @@ namespace Mercurius.Repo.Models
         [StringLength(50)]
         public string? ContactNumber { get; set; }
 
+        // First half of its staff's "business\username" sign-in ("pnbmexico"), lower case and unique across
+        // the system. Null: its staff sign in with emails only. See Mercurius.Shared SignInNames.
+        [StringLength(30)]
+        public string? SignInName { get; set; }
+
         public bool IsActive { get; set; } = true;
 
         public DateTime CreatedDate { get; set; }

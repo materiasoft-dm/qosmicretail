@@ -1799,7 +1799,15 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<string>("SignInName")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("SignInName")
+                        .IsUnique()
+                        .HasFilter("[SignInName] IS NOT NULL");
 
                     b.ToTable("Tenants");
                 });

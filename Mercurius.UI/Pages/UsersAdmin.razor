@@ -25,7 +25,7 @@
     <MudTable Items="@(_more.Take(_result?.Items))" Loading="@(_result is null)" Hover="true" Dense="true">
         <HeaderContent>
             <MudTh>Name</MudTh>
-            <MudTh>Email</MudTh>
+            <MudTh>Signs in with</MudTh>
             <MudTh>Roles</MudTh>
             <MudTh>Status</MudTh>
             <MudTh>Actions</MudTh>
@@ -38,7 +38,7 @@
                     <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ms-1">You</MudChip>
                 }
             </MudTd>
-            <MudTd DataLabel="Email">@(string.IsNullOrEmpty(context.Email) ? context.UserName : context.Email)</MudTd>
+            <MudTd DataLabel="Signs in with">@(string.IsNullOrEmpty(context.Email) ? context.UserName : context.Email)</MudTd>
             <MudTd DataLabel="Roles">@(string.IsNullOrEmpty(context.Roles) ? "—" : context.Roles)</MudTd>
             <MudTd DataLabel="Status">
                 <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">@(context.IsActive ? "Active" : "Inactive")</MudChip>
@@ -96,7 +96,11 @@
 
     private async Task AddUserAsync()
     {
-        var parameters = new DialogParameters<UserDialog> { { d => d.Roles, await RolesAsync() } };
+        var parameters = new DialogParameters<UserDialog> 
+        {
+            { d => d.Roles, await RolesAsync() },
+            { d => d.BusinessSignInName, await Api.GetBusinessSignInNameAsync() }
+        };
         var dialog = await DialogService.ShowAsync<UserDialog>("Add user", parameters,
             new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         if (await dialog.Result is { Canceled: false })

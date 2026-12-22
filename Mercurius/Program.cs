@@ -142,6 +142,8 @@ builder.Services.AddIdentityCore<MercuriusUser>(options =>
     options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(15);
     options.Lockout.MaxFailedAccessAttempts = 5;
     options.Lockout.AllowedForNewUsers = true;
+    // Identity's default characters plus the backslash of "business\username" (SignInNames).
+    options.User.AllowedUserNameCharacters += "\\";
     options.Password.RequireDigit = true;
     options.Password.RequireLowercase = true;
     options.Password.RequireUppercase = true;

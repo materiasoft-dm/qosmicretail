@@ -23,8 +23,8 @@
     <EditForm Model="_input" OnValidSubmit="SignInAsync">
         <DataAnnotationsValidator />
         <div class="auth-field">
-            <label for="email">Email</label>
-            <InputText id="email" @bind-Value="_input.Email" autocomplete="username" aria-required="true" placeholder="name@pharmacy.com" />
+            <label for="email">Email or username</label>
+            <InputText id="email" @bind-Value="_input.Email" autocomplete="username" aria-required="true" autocapitalize="none" spellcheck="false" placeholder="name@pharmacy.com or business\username" />
             <ValidationMessage For="() => _input.Email" />
         </div>
         <div class="auth-field">
@@ -73,8 +73,8 @@
 
     private sealed class LoginInput
     {
-        [Required(ErrorMessage = "Enter your email.")]
-        [EmailAddress(ErrorMessage = "Enter a valid email address.")]
+        // An email, or business\username (SignInNames).
+        [Required(ErrorMessage = "Enter your email or username.")]
         public string Email { get; set; } = string.Empty;
 
         [Required(ErrorMessage = "Enter your password.")]

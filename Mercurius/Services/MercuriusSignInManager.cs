@@ -1,4 +1,5 @@
 using Mercurius.Repo.IdentityModel;
+using Mercurius.Shared.Account;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Options;
@@ -43,10 +44,25 @@ namespace Mercurius.Services
             return !user.IsActive || !await _tenantStatus.IsActiveAsync(user.TenantId) ? SignInResult.NotAllowed : result;
         }
 
-        // What to tell someone refused with NotAllowed (only ever after the right password).
-        public async Task<string> NotAllowedMessageAsync(string? email)
+        /// <summary>The account for what was typed at sign-in: an email, or business\username.</summary>
+        public async Task<MercuriusUser?> FindUserAsync(string? typed)
         {
-            var user = string.IsNullOrWhiteSpace(email) ? null : await UserManager.FindByEmailAsync(email);
+            var name = SignInNames.Normalize(typed);
+            if (name.Length == 0) return null;
+            return (name.Contains('@') ? await UserManager.FindByEmailAsync(name) : null)
+                ?? await UserManager.FindByNameAsync(name);
+        }
+
+        public override async Task<SignInResult> PasswordSignInAsync(string userName, string password, bool isPersistent, bool lockoutOnFailure)
+        {
+            var user = await FindUserAsync(userName);
+            return user == null ? SignInResult.Failed : await PasswordSignInAsync(user, password, isPersistent, lockoutOnFailure);
+        }
+
+        // What to tell someone refused with NotAllowed (only ever after the right password).
+        public async Task<string> NotAllowedMessageAsync(string? typed)
+        {
+            var user = await FindUserAsync(typed);
             return user != null && user.IsActive && !await _tenantStatus.IsActiveAsync(user.TenantId)
                 ? "This business's account is suspended. Contact the Mercurius administrator."
                 : "This account has been deactivated. Ask an administrator.";

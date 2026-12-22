@@ -22,7 +22,7 @@ else
                 <MudText Typo="Typo.h6" Class="mb-1">Your details</MudText>
                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">Signed in as @_profile.Email</MudText>
                 <MudTextField @bind-Value="_firstName" Label="First name" Variant="Variant.Outlined" Class="mb-3" />
-                <MudTextField @bind-Value="_lastName" Label="Last name" Variant="Variant.Outlined" Class="mb-3" />
+                <MudTextField @bind-Value="_lastName" Label="Last name (optional)" Variant="Variant.Outlined" Class="mb-3" />
                 <MudTextField @bind-Value="_phone" Label="Phone number" Variant="Variant.Outlined" Class="mb-3" />
                 @if (_profileError != null)
                 {

@@ -4,11 +4,33 @@
     <DialogContent>
         <MudGrid Spacing="2">
             <MudItem xs="12">
-                <MudTextField @bind-Value="_email" Label="Email" InputType="InputType.Email" Variant="Variant.Outlined" AutoFocus="true"
-                              HelperText="They sign in with this address." />
+                <MudRadioGroup T="bool" @bind-Value="_useUsername">
+                    <MudRadio T="bool" Value="true" Color="Color.Primary" Dense="true">Sign in with a username</MudRadio>
+                    <MudRadio T="bool" Value="false" Color="Color.Primary" Dense="true">Sign in with an email</MudRadio>
+                </MudRadioGroup>
+            </MudItem>
+            <MudItem xs="12">
+                @if (!_useUsername)
+                {
+                    <MudTextField @bind-Value="_email" Label="Email" InputType="InputType.Email" Variant="Variant.Outlined" AutoFocus="true"
+                                  HelperText="They sign in with this address." />
+                }
+                else if (BusinessSignInName == null)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" id="noBusinessSignInName">
+                        To use usernames, this business first needs a sign-in name. The Mercurius administrator sets it under Settings → Tenants.
+                    </MudAlert>
+                }
+                else
+                {
+                    <MudTextField @bind-Value="_username" Label="Username" Variant="Variant.Outlined" AutoFocus="true" Immediate="true"
+                                  MaxLength="@SignInNames.MaxLength" autocapitalize="none" spellcheck="false"
+                                  Adornment="Adornment.Start" AdornmentText="@(BusinessSignInName + SignInNames.Separator)"
+                                  HelperText="@UsernameHelp" HelperTextOnFocus="false" />
+                }
             </MudItem>
             <MudItem xs="12" sm="6"><MudTextField @bind-Value="_firstName" Label="First name" Variant="Variant.Outlined" /></MudItem>
-            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_lastName" Label="Last name" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" sm="6"><MudTextField @bind-Value="_lastName" Label="Last name (optional)" Variant="Variant.Outlined" /></MudItem>
             <MudItem xs="12" sm="6">
                 <MudTextField @bind-Value="_password" Label="@(_requireChange ? "Temporary password" : "Password")" Variant="Variant.Outlined"
                               InputType="@(_showPassword ? InputType.Text : InputType.Password)"
@@ -50,6 +72,18 @@
     [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
     [Parameter] public List<RoleDto> Roles { get; set; } = new();
 
+    // The business half of business\username; null when it has none yet.
+    [Parameter] public string? BusinessSignInName { get; set; }
+
+    private bool _useUsername;
+    private string _username = string.Empty;
+
+    protected override void OnInitialized() => _useUsername = BusinessSignInName != null;
+
+    private string UsernameHelp => string.IsNullOrWhiteSpace(_username)
+        ? "Letters and numbers, no spaces. No email needed."
+        : $"They sign in as {SignInNames.Combine(BusinessSignInName!, SignInNames.Clean(_username))}";
+
     private string _email = string.Empty, _firstName = string.Empty, _lastName = string.Empty;
     private string _password = string.Empty, _confirmPassword = string.Empty;
     private bool _showPassword;
@@ -66,9 +100,9 @@
     private async Task SaveAsync()
     {
         _error = null;
-        if (string.IsNullOrWhiteSpace(_email) || string.IsNullOrWhiteSpace(_firstName) || string.IsNullOrWhiteSpace(_lastName))
+        if (string.IsNullOrWhiteSpace(_useUsername ? _username : _email) || string.IsNullOrWhiteSpace(_firstName))
         {
-            _error = "Email, first name and last name are required.";
+            _error = _useUsername ? "Username and first name are required." : "Email and first name are required.";
             return;
         }
         if (_password != _confirmPassword)
@@ -82,7 +116,8 @@
         {
             var (success, error) = await Api.CreateAsync(new CreateUserRequest
             {
-                Email = _email.Trim(),
+                Username = _useUsername ? _username.Trim() : null,
+                Email = _useUsername ? string.Empty : _email.Trim(),
                 FirstName = _firstName.Trim(),
                 LastName = _lastName.Trim(),
                 Password = _password,

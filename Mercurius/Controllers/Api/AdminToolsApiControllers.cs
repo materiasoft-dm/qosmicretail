@@ -5,12 +5,15 @@ using System.Linq;
 using System.Net.Mail;
 using System.Threading;
 using System.Threading.Tasks;
+using Mercurius.Repo.IdentityModel;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
 using Mercurius.Services.Admin;
+using Mercurius.Shared.Account;
 using Mercurius.Shared.Admin;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -78,12 +81,15 @@ namespace Mercurius.Controllers.Api
         private readonly MercuriusDbContext _dbContext;
         private readonly TenantProvisioningService _provisioning;
         private readonly TenantStatus _tenantStatus;
+        private readonly UserManager<MercuriusUser> _userManager;
 
-        public PlatformAdminApiController(MercuriusDbContext dbContext, TenantProvisioningService provisioning, TenantStatus tenantStatus)
+        public PlatformAdminApiController(MercuriusDbContext dbContext, TenantProvisioningService provisioning, TenantStatus tenantStatus,
+            UserManager<MercuriusUser> userManager)
         {
             _dbContext = dbContext;
             _provisioning = provisioning;
             _tenantStatus = tenantStatus;
+            _userManager = userManager;
         }
 
         [HttpGet]
@@ -142,6 +148,12 @@ namespace Mercurius.Controllers.Api
             var tenant = await _dbContext.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == id, ct);
             if (tenant == null) return NotFound();
 
+            if (request.SignInName != null)
+            {
+                var signInError = await SetSignInNameAsync(tenant, SignInNames.Clean(request.SignInName), ct);
+                if (signInError != null) return BadRequest(new { error = signInError });
+            }
+
             tenant.Name = request.Name.Trim();
             tenant.Address = string.IsNullOrWhiteSpace(request.Address) ? null : request.Address.Trim();
             tenant.ContactNumber = string.IsNullOrWhiteSpace(request.ContactNumber) ? null : request.ContactNumber.Trim();
@@ -184,6 +196,41 @@ namespace Mercurius.Controllers.Api
             return Ok(ToDto(tenant, branches, users.Count));
         }
 
+        // Sets the business half of business\username. Existing usernames carry it, so they are renamed
+        // with it (saved together by the caller); passwords and open sessions aren't affected.
+        private async Task<string?> SetSignInNameAsync(Tenant tenant, string name, CancellationToken ct)
+        {
+            if (name == (tenant.SignInName ?? string.Empty)) return null;
+
+            var staff = new List<MercuriusUser>();
+            if (tenant.SignInName != null)
+            {
+                var oldPrefix = SignInNames.Combine(tenant.SignInName, string.Empty);
+                staff = (await _dbContext.Users.Where(u => u.TenantId == tenant.Id).ToListAsync(ct))
+                    .Where(u => u.UserName != null && u.UserName.StartsWith(oldPrefix, StringComparison.OrdinalIgnoreCase)).ToList();
+            }
+
+            if (name.Length == 0)
+            {
+                if (staff.Count > 0) return "Staff here sign in with usernames, so the sign-in name can be changed but not removed.";
+                tenant.SignInName = null;
+                return null;
+            }
+            if (!SignInNames.IsValidBusiness(name)) return $"The sign-in name is {SignInNames.BusinessRule}";
+            if (await _dbContext.Tenants.IgnoreQueryFilters().AnyAsync(t => t.SignInName == name && t.Id != tenant.Id, ct))
+            {
+                return "Another business already uses that sign-in name.";
+            }
+
+            foreach (var user in staff)
+            {
+                user.UserName = SignInNames.Combine(name, user.UserName![(tenant.SignInName!.Length + 1)..]);
+                user.NormalizedUserName = _userManager.NormalizeName(user.UserName);
+            }
+            tenant.SignInName = name;
+            return null;
+        }
+
         private static string? ValidateDetails(string? address, string? contactNumber) =>
             address?.Trim().Length > 500 ? "The address can be at most 500 characters."
             : contactNumber?.Trim().Length > 50 ? "The contact number can be at most 50 characters."
@@ -195,6 +242,7 @@ namespace Mercurius.Controllers.Api
             Name = t.Name,
             Address = t.Address,
             ContactNumber = t.ContactNumber,
+            SignInName = t.SignInName,
             IsActive = t.IsActive,
             CreatedDate = t.CreatedDate,
             BranchCount = branchCount,

@@ -29,6 +29,10 @@
                     <dd>@(string.IsNullOrWhiteSpace(_tenant.ContactNumber) ? "Not set" : _tenant.ContactNumber)</dd>
                 </div>
                 <div class="tenant-row">
+                    <dt><i class="bi bi-person-badge"></i> Staff sign in as</dt>
+                    <dd id="tenantSignInShown">@(_tenant.SignInName == null ? "Email only (no sign-in name set)" : SignInNames.Combine(_tenant.SignInName, "username"))</dd>
+                </div>
+                <div class="tenant-row">
                     <dt><i class="bi bi-shop"></i> Branches</dt>
                     <dd>@_tenant.BranchCount</dd>
                 </div>
@@ -52,6 +56,14 @@
         {
             <MudTextField @bind-Value="_name" Label="Business name" Variant="Variant.Outlined" Class="mb-3" AutoFocus="true" MaxLength="200"
                           UserAttributes="@(new Dictionary<string, object> { ["id"] = "tenantName" })" />
+            <MudTextField @bind-Value="_signInName" Label="Sign-in name" Variant="Variant.Outlined" Class="mb-3" MaxLength="@SignInNames.MaxLength" Immediate="true"
+                          HelperText="@SignInHelp" UserAttributes="@(new Dictionary<string, object> { ["id"] = "tenantSignInName", ["autocapitalize"] = "none" })" />
+            @if (_tenant.SignInName != null && SignInNames.Clean(_signInName) != _tenant.SignInName)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">
+                    Staff who sign in as @SignInNames.Combine(_tenant.SignInName, "username") will have to use the new name from now on. Their passwords stay the same.
+                </MudAlert>
+            }
             <MudTextField @bind-Value="_address" Label="Address" Variant="Variant.Outlined" Class="mb-3" Lines="3" MaxLength="500"
                           UserAttributes="@(new Dictionary<string, object> { ["id"] = "tenantAddress" })" />
             <MudTextField @bind-Value="_contactNumber" Label="Contact number" Variant="Variant.Outlined" MaxLength="50" InputType="InputType.Telephone"
@@ -95,6 +107,12 @@
     private bool _saved;
     private string? _error;
     private string _name = string.Empty;
+    private string _signInName = string.Empty;
+
+    private string SignInHelp => SignInNames.Clean(_signInName) is { Length: > 0 } name
+        ? $"Staff without an email sign in as {SignInNames.Combine(name, "username")}"
+        : "Short name for staff who sign in without an email, e.g. pnbmexico";
+
     private string? _address;
     private string? _contactNumber;
 
@@ -103,6 +121,7 @@
     private void StartEditing()
     {
         _name = _tenant.Name;
+        _signInName = _tenant.SignInName ?? string.Empty;
         _address = _tenant.Address;
         _contactNumber = _tenant.ContactNumber;
         _error = null;
@@ -124,7 +143,7 @@
         try
         {
             var (updated, error) = await Api.UpdateTenantAsync(_tenant.Id,
-                new UpdateTenantRequestDto { Name = _name, Address = _address, ContactNumber = _contactNumber });
+                new UpdateTenantRequestDto { Name = _name, Address = _address, ContactNumber = _contactNumber, SignInName = _signInName });
             if (updated == null) { _error = error; return; }
             _tenant = updated;
             _saved = true;
