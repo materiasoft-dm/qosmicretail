@@ -410,7 +410,7 @@ else
     {
         _offline = true;
         var all = await OfflineStore.GetAllProductsAsync();
-        IEnumerable<OfflineProductDto> filtered = all;
+        IEnumerable<OfflineProductDto> filtered = all.Where(p => !GCashItems.IsGCash(p.GCashKind));
         if (!string.IsNullOrWhiteSpace(_search))
         {
             var s = _search.Trim();

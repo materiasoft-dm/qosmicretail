@@ -1,0 +1,91 @@
+@* The amount of a GCash cash-in, cash-out or fee on the Sell page. The fee follows the fee table until someone types another. *@
+<MudDialog>
+    <DialogContent>
+        <div class="touch-form">
+            <MudNumericField T="decimal?" Value="_amount" ValueChanged="OnAmountChanged" Immediate="true" AutoFocus="true" Label="@AmountLabel"
+                             Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" Class="mb-3"
+                             Adornment="Adornment.Start" AdornmentText="₱" />
+            @if (HasFeeProduct)
+            {
+                <MudNumericField T="decimal?" Value="_fee" ValueChanged="OnFeeChanged" Immediate="true" Label="Fee" Variant="Variant.Outlined"
+                                 HideSpinButtons="true" InputMode="@(InputMode.@decimal)" Adornment="Adornment.Start" AdornmentText="₱"
+                                 HelperText="@FeeHelp" />
+                @if (_amount > 0)
+                {
+                    <div class="gc-row gc-total mt-3" data-testid="gcash-dialog-total">
+                        <span>@(Kind == GCashItems.CashIn ? "Customer gives in cash" : "Customer sends by GCash")</span>
+                        <span>@Money.Format(_amount.Value + (_fee ?? 0))</span>
+                    </div>
+                }
+            }
+            else if (GCashItems.IsMoney(Kind))
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">To charge a fee with it, add a product and set its "GCash item" to Fee.</MudText>
+            }
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-2">@_error</MudAlert>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => MudDialog.Cancel())">Cancel</BusyButton>
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" OnClick="Apply">Put on ticket</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    public sealed record Choice(decimal Amount, decimal Fee);
+
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public int Kind { get; set; }
+    [Parameter] public decimal? Amount { get; set; }
+    [Parameter] public decimal? Fee { get; set; }
+    [Parameter] public bool HasFeeProduct { get; set; }
+    [Parameter] public List<GCashFeeBracketDto> Brackets { get; set; } = new();
+
+    private decimal? _amount;
+    private decimal? _fee;
+    private bool _feeTyped;
+    private string? _error;
+
+    private string AmountLabel => Kind switch
+    {
+        GCashItems.CashIn => "Amount to send",
+        GCashItems.CashOut => "Cash to give",
+        _ => "Fee"
+    };
+
+    private decimal? TableFee => _amount is decimal a && a > 0 ? GCashItems.FeeFor(a, Brackets) : null;
+
+    private string FeeHelp =>
+        Brackets.Count == 0 ? "No fee table is set yet (Cash & GCash page, Fees)."
+        : _amount > 0 && TableFee == null ? "This amount is above the last fee bracket: type the fee."
+        : _amount > 0 && _fee != TableFee ? $"The fee table says {Money.Format(TableFee)}."
+        : "From the fee table.";
+
+    protected override void OnInitialized()
+    {
+        _amount = Amount;
+        _fee = Fee;
+        _feeTyped = Amount != null && Fee != TableFee;
+    }
+
+    private void OnAmountChanged(decimal? value)
+    {
+        _amount = value;
+        if (!_feeTyped) _fee = TableFee;
+    }
+
+    private void OnFeeChanged(decimal? value)
+    {
+        _fee = value;
+        _feeTyped = value != null;
+    }
+
+    private void Apply()
+    {
+        _error = GCashRules.CheckEntry(GCashAccounts.Wallet, GCashEntryKinds.TopUp, _amount) ?? (_fee is decimal f ? GCashRules.CheckEntry(GCashAccounts.Wallet, GCashEntryKinds.Check, f) : null);
+        if (_error == null) MudDialog.Close(DialogResult.Ok(new Choice(_amount!.Value, HasFeeProduct ? _fee ?? 0 : 0)));
+    }
+}

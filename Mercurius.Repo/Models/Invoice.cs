@@ -50,7 +50,10 @@ public DateTime? UpdatedDate { get; set; }
     [StringLength(200)]
     public string? SourceDeviceName { get; set; }
 public decimal PaidAmount { get; set; }
-    // Cash | Card. Used to live only in Notes ("Paid by cash"/"Paid by card"), which reports
+    // The part paid by GCash when the receipt says how it was split (Loyverse). Null: PaymentMethod tells
+    // it all (GCash = the whole total). Read it through GCashLedger.
+    public decimal? GCashAmount { get; set; }
+    // Cash | Card | GCash. Used to live only in Notes ("Paid by cash"/"Paid by card"), which reports
     // can't rely on; null for invoices made before either was recorded, and for wholesale orders.
     [StringLength(20)]
     public string? PaymentMethod { get; set; }

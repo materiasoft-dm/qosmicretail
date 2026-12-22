@@ -33,6 +33,8 @@ namespace Mercurius.Shared.Invoices
     public class InvoiceItemRowDto
     {
         public int InvoiceItemId { get; set; }
+        // GCashItems: a cash-in or cash-out line is money passed on, not a sale.
+        public int? GCashKind { get; set; }
         public string ProductName { get; set; } = string.Empty;
         public string ProductCode { get; set; } = string.Empty;
         public decimal QuantitySold { get; set; }

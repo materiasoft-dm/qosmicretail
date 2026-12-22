@@ -1,0 +1,96 @@
+@page "/gcash/deposits"
+@* Money moved to the bank, a month at a time, to compare with the bank account. *@
+@attribute [Authorize(Policy = ModuleRegistry.Pages.GCASH)]
+@inject GCashApiClient Api
+
+<PageTitle>Bank deposits</PageTitle>
+
+<MudButton Href="gcash" Variant="Variant.Text" Size="Size.Small" StartIcon="@Icons.Material.Filled.ArrowBack" Class="px-0 mb-1">Cash & GCash</MudButton>
+<MudText Typo="Typo.h4" Class="mb-3">Bank deposits</MudText>
+
+<div class="gc-days">
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" aria-label="Previous month" OnClick="@(() => GoAsync(-1))" />
+    <div>@_month.ToString("MMMM yyyy")</div>
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" aria-label="Next month" Disabled="@(_month >= ThisMonth)" OnClick="@(() => GoAsync(1))" />
+</div>
+
+@if (_loadError)
+{
+    <MudAlert Severity="Severity.Info" Dense="true">This month needs a connection the first time it's opened.</MudAlert>
+}
+else if (_deposits is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    <div class="gc-row gc-total" data-testid="deposits-total">
+        <span>Deposited this month</span><span>@Money.Format(_deposits.Where(d => !d.Cancelled).Sum(Amount))</span>
+    </div>
+    @if (_deposits.Count == 0)
+    {
+        <MudText Color="Color.Secondary" Class="mt-3">No bank deposits recorded this month.</MudText>
+    }
+    <div class="gc-list">
+        @foreach (var d in _more.Take(_deposits))
+        {
+            <div class="gc-move @(d.Cancelled ? "gc-cancelled" : "")" data-testid="deposit-row">
+                <div class="gc-move-main">
+                    <div class="gc-move-title">@LocalTime.FromUtc(d.AtUtc).ToString("ddd MMM d, h:mm tt")</div>
+                    <div class="gc-card-sub">
+                        From @(d.Account == GCashAccounts.Drawer ? "the cash drawer" : "GCash") · Recorded by @(string.IsNullOrEmpty(d.By) ? "unknown" : d.By)
+                        @if (!string.IsNullOrEmpty(d.Note))
+                        {
+                            <text> · @d.Note</text>
+                        }
+                    </div>
+                    @if (d.Cancelled)
+                    {
+                        <div class="gc-small">@GCashText.CancelledText(d)</div>
+                    }
+                </div>
+                <div class="gc-move-amount">@Money.Format(Amount(d))</div>
+            </div>
+        }
+    </div>
+    <InfiniteScroll Shown="_more.ShownOf(_deposits)" Total="@_deposits.Count" OnLoadMore="_more.LoadMoreAsync" />
+}
+
+@code {
+    private readonly ClientInfinite _more = new();
+    private List<GCashMovementDto>? _deposits;
+    private DateTime _month = ThisMonth;
+    private bool _loadError;
+
+    private static DateTime ThisMonth => new(DateTime.Today.Year, DateTime.Today.Month, 1);
+
+    private static decimal Amount(GCashMovementDto d) => -(d.Wallet + d.Drawer);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (RendererInfo.IsInteractive) await LoadAsync();
+    }
+
+    private async Task GoAsync(int months)
+    {
+        _month = _month.AddMonths(months);
+        _deposits = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var month = _month;
+        try
+        {
+            var deposits = await Api.GetDepositsAsync(month);
+            if (month != _month) return; // moved on meanwhile
+            _deposits = deposits;
+            _loadError = false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            if (month == _month) _loadError = true;
+        }
+    }
+}

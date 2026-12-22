@@ -1,0 +1,124 @@
+@* What is really in the GCash wallet or the cash drawer (IsCheck), or money put in or taken out outside the till. *@
+@inject GCashApiClient Api
+
+<MudDialog>
+    <DialogContent>
+        <div class="touch-form">
+            @if (!IsCheck)
+            {
+                <MudRadioGroup T="string" @bind-Value="_kind" Class="mb-2" data-testid="gcash-kind">
+                    @foreach (var kind in Kinds)
+                    {
+                        <MudRadio T="string" Value="@kind" Color="Color.Primary">@KindLabel(kind)</MudRadio>
+                    }
+                </MudRadioGroup>
+            }
+            <MudNumericField T="decimal?" @bind-Value="_amount" Immediate="true" AutoFocus="true" HideSpinButtons="true" InputMode="@(InputMode.@decimal)"
+                             Label="@(!IsCheck ? "Amount" : IsDrawer ? "Cash in the drawer" : "Balance in the GCash app")" Variant="Variant.Outlined" Class="mb-3"
+                             Adornment="Adornment.Start" AdornmentText="₱" />
+            @if (_kind == GCashEntryKinds.TopUp)
+            {
+                <MudText Typo="Typo.body2">Where did the money come from?</MudText>
+                <MudRadioGroup T="bool" @bind-Value="_fromOther" data-testid="gcash-from">
+                    <MudRadio T="bool" Value="false" Color="Color.Primary">The owner's own money</MudRadio>
+                    <MudRadio T="bool" Value="true" Color="Color.Primary">@(IsDrawer ? "GCash (goes down by the same amount)" : "The cash drawer (goes down by the same amount)")</MudRadio>
+                </MudRadioGroup>
+            }
+            @if (IsCheck)
+            {
+                @if (Tracked is decimal tracked)
+                {
+                    <div class="gc-row"><span>Tracked here</span><span>@Money.Format(tracked)</span></div>
+                    @if (_amount is decimal actual)
+                    {
+                        <div class="gc-row gc-total" data-testid="gcash-difference">
+                            <span>Difference</span>
+                            <span class="@(actual == tracked ? "gc-ok" : "gc-off")">@GCashText.Difference(actual - tracked)</span>
+                        </div>
+                        @if (actual != tracked)
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-2">
+                                @Hint(actual < tracked) @(CanSet ? "Saving keeps the difference on record and carries on from the real amount." : "Saving keeps the difference on record for the administrator.")
+                            </MudText>
+                        }
+                    }
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">@(IsDrawer ? "Count everything in the drawer, the change fund too. Tracking starts from here." : "Tracking starts from this balance. Earlier receipts don't count.")</MudText>
+                }
+            }
+            <MudTextField @bind-Value="_note" Label="@(NoteLabel)" Variant="Variant.Outlined"
+                          Class="mt-3" MaxLength="GCashRules.MaxNoteLength" />
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-2">@_error</MudAlert>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => MudDialog.Cancel())">Cancel</BusyButton>
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync">Save</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public string Account { get; set; } = GCashAccounts.Wallet;
+    [Parameter] public bool IsCheck { get; set; }
+    // May set the balance; without it a check is saved as a count.
+    [Parameter] public bool CanSet { get; set; }
+    // What the viewer may record (not for a check).
+    [Parameter] public List<string> Kinds { get; set; } = new();
+    [Parameter] public decimal? Tracked { get; set; }
+
+    private readonly Guid _id = Guid.NewGuid();
+    private string _kind = string.Empty;
+    private bool _fromOther;
+    private decimal? _amount;
+    private string? _note;
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        _kind = !IsCheck ? Kinds.FirstOrDefault() ?? string.Empty : CanSet ? GCashEntryKinds.Check : GCashEntryKinds.Count;
+    }
+
+    private bool IsDrawer => Account == GCashAccounts.Drawer;
+
+    private static string KindLabel(string kind) => kind switch
+    {
+        GCashEntryKinds.BankDeposit => "Bank deposit",
+        GCashEntryKinds.Withdrawal => "Owner withdrawal",
+        GCashEntryKinds.TopUp => "Owner top-up",
+        _ => "Other money out"
+    };
+
+    private string NoteLabel => _kind switch
+    {
+        GCashEntryKinds.Withdrawal => "Who took it, and note",
+        GCashEntryKinds.TopUp => "Who added it, and note",
+        GCashEntryKinds.TakenOut => "What it was for",
+        _ => "Note (optional)"
+    };
+
+    private string Hint(bool less) => (IsDrawer, less) switch
+    {
+        (false, true) => "Look for a cash-in that wasn't rung up, or money taken out that wasn't recorded.",
+        (false, false) => "Look for a GCash payment or cash-out that wasn't rung up, or one rung up as cash.",
+        (true, true) => "Look for a cash-out that wasn't rung up, or cash taken out that wasn't recorded.",
+        (true, false) => "Look for a cash sale or cash-in that wasn't rung up, or one rung up as GCash."
+    };
+
+    private async Task SaveAsync()
+    {
+        _error = GCashRules.CheckEntry(Account, _kind, _amount) ?? GCashRules.CheckNote(_kind, _note);
+        if (_error != null) return;
+        var (queued, error) = await Api.AddEntryAsync(new SaveGCashEntryRequest
+        {
+            SyncId = _id, Account = Account, Kind = _kind, Amount = _amount!.Value, FromOther = _fromOther && _kind == GCashEntryKinds.TopUp, AtUtc = DateTime.UtcNow, Note = _note
+        });
+        _error = error;
+        if (error == null) MudDialog.Close(DialogResult.Ok(queued));
+    }
+}

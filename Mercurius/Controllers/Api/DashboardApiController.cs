@@ -8,6 +8,7 @@ using Mercurius.Common;
 using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Services;
 using Mercurius.Shared.Dashboard;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -41,7 +42,9 @@ namespace Mercurius.Controllers.Api
             // No data of its own here: the widget reads api/admin/loyverse, which needs the same permission.
             (DashboardWidgets.LoyverseSync, ModuleRegistry.Pages.CONFIG_LOYVERSE_SYNC),
             // Reads api/purchase-orders itself.
-            (DashboardWidgets.QuickOrder, ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE)
+            (DashboardWidgets.QuickOrder, ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE),
+            // Reads api/gcash itself.
+            (DashboardWidgets.Cash, ModuleRegistry.Pages.GCASH)
         };
 
         private readonly IUnitOfWork _unitOfWork;
@@ -97,7 +100,7 @@ namespace Mercurius.Controllers.Api
                              && i.InvoiceDate >= firstOfLastMonth && i.InvoiceDate <= lastTickThisMonth)
                     .ToList();
                 var invoiceIds = invoices.Select(i => i.Id).ToHashSet();
-                var items = invoiceIds.Count == 0 ? new List<InvoiceItem>() : _unitOfWork.Query<InvoiceItem>().Where(ii => invoiceIds.Contains(ii.InvoiceId)).ToList();
+                var items = invoiceIds.Count == 0 ? new List<InvoiceItem>() : SaleLines().Where(ii => invoiceIds.Contains(ii.InvoiceId)).ToList();
                 var itemsByInvoice = items.GroupBy(ii => ii.InvoiceId).ToDictionary(g => g.Key, g => g.ToList());
 
                 decimal SumLineTotal(IEnumerable<InvoiceItem> lines) =>
@@ -130,7 +133,7 @@ namespace Mercurius.Controllers.Api
                     .ToList();
                 var trendIds = trendInvoices.Select(i => i.Id).ToList();
                 var lineTotals = trendIds.Count == 0 ? new List<(int InvoiceId, decimal Total)>()
-                    : _unitOfWork.Query<InvoiceItem>().Where(ii => trendIds.Contains(ii.InvoiceId))
+                    : SaleLines().Where(ii => trendIds.Contains(ii.InvoiceId))
                         .Select(ii => new { ii.InvoiceId, ii.CustomTotalPrice, ii.SalePrice, ii.Quantity })
                         .ToList()
                         .Select(x => (InvoiceId: x.InvoiceId, Total: x.CustomTotalPrice ?? x.SalePrice * x.Quantity))
@@ -154,7 +157,7 @@ namespace Mercurius.Controllers.Api
                       && i.LocationId == locationId, ct))
                     .Select(i => i.Id).ToHashSet();
                 var soldItems = todaysInvoiceIds.Count == 0 ? new List<InvoiceItem>()
-                    : (await _unitOfWork.Repository<InvoiceItem>().FindAsync(ii => todaysInvoiceIds.Contains(ii.InvoiceId), ct)).ToList();
+                    : SaleLines().Where(ii => todaysInvoiceIds.Contains(ii.InvoiceId)).ToList();
                 var byId = await ProductsAsync();
                 dto.ItemsSoldToday = soldItems
                     .GroupBy(ii => ii.ProductId)
@@ -177,7 +180,7 @@ namespace Mercurius.Controllers.Api
 
             if (visible.Contains(DashboardWidgets.StockWarning))
             {
-                var activeProducts = (await _unitOfWork.Repository<Product>().FindAsync(p => p.IsActive, ct)).ToList();
+                var activeProducts = (await _unitOfWork.Repository<Product>().FindAsync(p => p.IsActive && (p.GCashKind == null || p.GCashKind == 0), ct)).ToList();
                 dto.TotalStockItems = activeProducts.Count;
                 dto.LowestStockItems = activeProducts.OrderBy(p => p.CurrentStock).Take(10)
                     .Select(p => new StockItemDto { ProductCode = p.ProductCode ?? string.Empty, Name = p.Name ?? string.Empty, CurrentStock = p.CurrentStock, LowStockCount = p.LowStockCount })
@@ -260,7 +263,7 @@ namespace Mercurius.Controllers.Api
                 .ToList();
             var saleIds = sales.Select(s => s.Id).ToList();
             var saleLines = saleIds.Count == 0 ? new List<DayLine>()
-                : _unitOfWork.Query<InvoiceItem>().Where(ii => saleIds.Contains(ii.InvoiceId))
+                : SaleLines().Where(ii => saleIds.Contains(ii.InvoiceId))
                     .Select(ii => new DayLine(ii.Id, ii.InvoiceId, ii.ProductId, ii.Quantity, ii.SalePrice, ii.CustomTotalPrice, ii.CostPrice))
                     .ToList();
 
@@ -268,7 +271,7 @@ namespace Mercurius.Controllers.Api
             var refunds = (from r in _unitOfWork.Query<InvoiceItemRefund>()
                            join header in _unitOfWork.Query<InvoiceRefund>() on r.InvoiceRefundId equals header.Id
                            join inv in _unitOfWork.Query<Invoice>() on r.InvoiceId equals inv.Id
-                           join line in _unitOfWork.Query<InvoiceItem>() on r.InvoiceItemId equals line.Id
+                           join line in SaleLines() on r.InvoiceItemId equals line.Id
                            where header.IsActive && inv.LocationId == locationId
                               && header.DateRefunded >= rangeStart && header.DateRefunded <= rangeEnd
                            select new { header.DateRefunded, r.Quantity, Line = new DayLine(line.Id, line.InvoiceId, line.ProductId, line.Quantity, line.SalePrice, line.CustomTotalPrice, line.CostPrice) })
@@ -353,6 +356,9 @@ namespace Mercurius.Controllers.Api
 
             return Ok(dto);
         }
+
+        // Lines that count as sales: not the money passed on in a GCash cash-in or cash-out (its fee does count).
+        private IQueryable<InvoiceItem> SaleLines() => GCashLedger.SaleLines(_unitOfWork);
 
         // What a refunded quantity of a sale line was worth: the line's charged price per unit.
         private static decimal RefundValue(DayLine line, decimal quantity) =>

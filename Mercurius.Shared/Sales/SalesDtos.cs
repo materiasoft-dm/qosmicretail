@@ -70,6 +70,7 @@ namespace Mercurius.Shared.Sales
         public decimal? SalePrice { get; set; }
         public decimal Stock { get; set; }
         public decimal LowStockCount { get; set; }
+        public int? GCashKind { get; set; }
     }
 
     // A sale rung up while offline, queued client-side and replayed once back online.

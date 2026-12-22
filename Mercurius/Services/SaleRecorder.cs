@@ -1,6 +1,7 @@
 using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Shared.GCash;
 
 namespace Mercurius.Services
 {
@@ -25,6 +26,8 @@ namespace Mercurius.Services
 
         public async Task<LineQuote> QuoteAsync(IUnitOfWork unitOfWork, Product product, decimal quantity, CancellationToken ct = default)
         {
+            // The amount of a cash-in, cash-out or fee is typed on the ticket; it has no batches and no cost.
+            if (GCashItems.IsGCash(product.GCashKind)) return new LineQuote(null, product.CurrentSalePrice ?? 0, 0);
             var batch = await _batchPricing.FindFulfillingBatchAsync(unitOfWork, product.Id, quantity, ct);
             return new LineQuote(
                 batch,
@@ -54,6 +57,8 @@ namespace Mercurius.Services
             };
             if (lineSyncId is Guid syncId && syncId != Guid.Empty) item.SyncId = syncId;
             await unitOfWork.Repository<InvoiceItem>().AddAsync(item, ct);
+
+            if (GCashItems.IsGCash(product.GCashKind)) return item; // money, not stock
 
             if (quote.Batch != null)
             {
@@ -110,6 +115,7 @@ namespace Mercurius.Services
     {
         public const string Cash = "Cash";
         public const string Card = "Card";
+        public const string GCash = "GCash";
 
         /// <summary>
         /// The method a till sent, or for older tills that only wrote "Paid by card"/"Paid by cash"
@@ -118,6 +124,7 @@ namespace Mercurius.Services
         public static string Normalize(string? method, string? notes = null)
         {
             if (string.Equals(method?.Trim(), Card, StringComparison.OrdinalIgnoreCase)) return Card;
+            if (string.Equals(method?.Trim(), GCash, StringComparison.OrdinalIgnoreCase)) return GCash;
             if (string.Equals(method?.Trim(), Cash, StringComparison.OrdinalIgnoreCase)) return Cash;
             return notes != null && notes.Contains("Paid by card", StringComparison.OrdinalIgnoreCase) ? Card : Cash;
         }

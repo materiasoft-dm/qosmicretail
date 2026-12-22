@@ -72,7 +72,7 @@
                 {
                     var qtyInCart = CartQtyFor(p.Id);
                     <MudItem xs="6" md="4" lg="3">
-                        <MudCard Class="sell-card h-100" Elevation="0" @onclick="() => AddToCart(p)">
+                        <MudCard Class="sell-card h-100" Elevation="0" @onclick="() => AddToCartAsync(p)">
                             @if (qtyInCart > 0)
                             {
                                 <MudBadge Content="@qtyInCart" Color="Color.Primary" Overlap="true" Class="position-absolute" Style="top:8px; right:8px; z-index:1;" />
@@ -80,8 +80,15 @@
                             <MudCardContent>
                                 <MudText Class="fw-bold text-truncate">@p.Name</MudText>
                                 <MudText Typo="Typo.caption" Color="Color.Secondary" Class="text-truncate">@p.Category</MudText>
-                                <MudText Color="Color.Primary" Class="fw-bold mt-1">@Money.Format(p.SalePrice)</MudText>
-                                <MudText Typo="Typo.caption" Color="@(p.Stock <= p.LowStockCount ? Color.Error : Color.Success)">@p.Stock.ToString("0") in stock</MudText>
+                                @if (GCashItems.IsGCash(p.GCashKind))
+                                {
+                                    <MudText Color="Color.Primary" Class="fw-bold mt-1">Enter amount</MudText>
+                                }
+                                else
+                                {
+                                    <MudText Color="Color.Primary" Class="fw-bold mt-1">@Money.Format(p.SalePrice)</MudText>
+                                    <MudText Typo="Typo.caption" Color="@(p.Stock <= p.LowStockCount ? Color.Error : Color.Success)">@p.Stock.ToString("0") in stock</MudText>
+                                }
                             </MudCardContent>
                         </MudCard>
                     </MudItem>
@@ -93,13 +100,20 @@
             @foreach (var p in _products)
             {
                 var qtyInCart = CartQtyFor(p.Id);
-                <div class="d-flex align-items-center justify-content-between border-bottom py-2" style="cursor:pointer" @onclick="() => AddToCart(p)">
+                <div class="d-flex align-items-center justify-content-between border-bottom py-2" style="cursor:pointer" @onclick="() => AddToCartAsync(p)">
                     <div class="flex-grow-1">
                         <MudText Class="fw-bold">@p.Name @(qtyInCart > 0 ? $"({qtyInCart} in cart)" : "")</MudText>
                         <MudText Typo="Typo.caption" Color="Color.Secondary">@p.Category</MudText>
                     </div>
-                    <MudText Typo="Typo.caption" Color="@(p.Stock <= p.LowStockCount ? Color.Error : Color.Success)" Class="me-4" Style="min-width:80px;">@p.Stock.ToString("0") in stock</MudText>
-                    <MudText Color="Color.Primary" Class="fw-bold" Style="min-width:80px;text-align:right;">@Money.Format(p.SalePrice)</MudText>
+                    @if (GCashItems.IsGCash(p.GCashKind))
+                    {
+                        <MudText Color="Color.Primary" Class="fw-bold">Enter amount</MudText>
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.caption" Color="@(p.Stock <= p.LowStockCount ? Color.Error : Color.Success)" Class="me-4" Style="min-width:80px;">@p.Stock.ToString("0") in stock</MudText>
+                        <MudText Color="Color.Primary" Class="fw-bold" Style="min-width:80px;text-align:right;">@Money.Format(p.SalePrice)</MudText>
+                    }
                 </div>
             }
         }
@@ -144,12 +158,19 @@
                              aria-label="@($"Open {line.Name}")" @onclick="@(() => OpenTicketItemAsync(line))" @onkeydown="@(e => OnTicketLineKeyDown(e, line))">
                             <div class="ticket-line-main flex-grow-1 me-2">
                                 <MudText Class="fw-bold text-truncate ticket-line-name">@line.Name</MudText>
+                                @if (GCashItems.IsGCash(line.GCashKind))
+                                {
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">Tap to change the amount</MudText>
+                                }
+                                else
+                                {
                                 <div class="d-flex align-items-center gap-2 mt-1 flex-wrap" @onclick:stopPropagation="true">
                                     <MudIconButton Icon="@Icons.Material.Filled.Remove" Size="Size.Small" Variant="Variant.Filled" aria-label="Decrease quantity" OnClick="@(() => Decrement(line.ProductId))" />
                                     <BusyButton Size="Size.Small" Variant="Variant.Outlined" Style="min-width:48px;" aria-label="Edit quantity" OnClick="@(() => OpenTicketItemAsync(line))">@line.Quantity</BusyButton>
                                     <MudIconButton Icon="@Icons.Material.Filled.Add" Size="Size.Small" Variant="Variant.Filled" aria-label="Increase quantity" OnClick="@(() => Increment(line.ProductId))" />
                                     <MudText Typo="Typo.caption" Color="Color.Secondary">@Money.Format(line.Price) ea</MudText>
                                 </div>
+                                }
                             </div>
                             <div class="text-end flex-shrink-0" @onclick:stopPropagation="true">
                                 <MudText Class="fw-bold ticket-line-total">@Money.Format(line.Price * line.Quantity - off)</MudText>
@@ -164,7 +185,7 @@
                 </div>
             }
 
-            @if (_cart.Count > 0)
+            @if (_cart.Any(l => !GCashItems.IsMoney(l.GCashKind)))
             {
                 <BusyButton Size="Size.Small" StartIcon="@Icons.Material.Filled.LocalOffer" Class="mt-2" OnClick="OpenDiscountAsync" data-testid="add-discount">Add discount</BusyButton>
             }
@@ -216,7 +237,7 @@
     private bool _isGridView = true;
     private CancellationTokenSource? _debounce;
 
-    private class CartLine { public int ProductId; public string Name = ""; public decimal Price; public int Quantity; public decimal Stock; public decimal LowStockCount; public string? Category; public string? ProductCode; public string? Barcode; }
+    private class CartLine { public int ProductId; public string Name = ""; public decimal Price; public int Quantity; public decimal Stock; public decimal LowStockCount; public string? Category; public string? ProductCode; public string? Barcode; public int? GCashKind; }
     private List<CartLine> _cart = new();
     private CustomerOptionDto? _customer;
 
@@ -226,6 +247,9 @@
     private readonly List<TicketDiscount> _discounts = new();
     private List<DiscountOptionDto> _discountOptions = new();
     private string _notes = string.Empty;
+
+    // The GCash fee product and fee table (null until loaded; the last saved copy when offline).
+    private GCashTillDto? _gcash;
 
     // The sale just made, printable until the next one is charged.
     private SaleReceipt? _lastReceipt;
@@ -253,6 +277,7 @@
             // don't block the page on a failed fetch while offline.
         }
         await LoadDiscountOptionsAsync();
+        await LoadGCashAsync();
         Sync.Changed += OnSyncChanged;
         _pendingSaleCount = Sync.Status.Pending;
         await LoadProductsAsync();
@@ -304,7 +329,7 @@
                     || (p.Barcode != null && p.Barcode.Contains(s, StringComparison.OrdinalIgnoreCase)));
             }
             _products = filtered.OrderBy(p => p.Name).Take(100)
-                .Select(p => new ProductListItemDto { Id = p.Id, ProductCode = p.ProductCode, Barcode = p.Barcode, Name = p.Name, Category = p.Category, Stock = p.Stock, SalePrice = p.SalePrice, LowStockCount = p.LowStockCount, IsActive = true })
+                .Select(p => new ProductListItemDto { Id = p.Id, ProductCode = p.ProductCode, Barcode = p.Barcode, Name = p.Name, Category = p.Category, Stock = p.Stock, SalePrice = p.SalePrice, LowStockCount = p.LowStockCount, IsActive = true, GCashKind = p.GCashKind })
                 .ToList();
             _usingOfflineCatalog = true;
         }
@@ -340,7 +365,8 @@
             return;
         }
 
-        AddToCart(match);
+        await AddToCartAsync(match);
+        if (GCashItems.IsGCash(match.GCashKind)) return;
         Snackbar.Add($"Added {match.Name}.", Severity.Success, o => o.VisibleStateDuration = 1500);
         _search = string.Empty;
         if (_searchField != null) await _searchField.ClearAsync();
@@ -376,7 +402,8 @@
     private decimal Subtotal() => _cart.Sum(l => l.Price * l.Quantity);
     private decimal CartTotal() => Subtotal() - Deductions().Values.Sum();
 
-    private TicketDiscount? DiscountOf(int productId) =>
+    // Money passed on in a cash-in or cash-out is never discounted.
+    private TicketDiscount? DiscountOf(int productId) => GCashItems.IsMoney(_cart.FirstOrDefault(l => l.ProductId == productId)?.GCashKind) ? null :
         _discounts.FirstOrDefault(d => !d.WholeSale && d.ProductIds.Contains(productId)) ?? _discounts.FirstOrDefault(d => d.WholeSale);
 
     private List<CartLine> LinesOf(TicketDiscount discount) => _cart.Where(l => DiscountOf(l.ProductId) == discount).ToList();
@@ -412,7 +439,7 @@
         var parameters = new DialogParameters<TicketDiscountDialog>
         {
             { d => d.Options, _discountOptions },
-            { d => d.Lines, _cart.Select(l => new TicketDiscountDialog.Line(l.ProductId, l.Name, l.Price * l.Quantity, DiscountOf(l.ProductId)?.Discount.Label)).ToList() },
+            { d => d.Lines, _cart.Where(l => !GCashItems.IsMoney(l.GCashKind)).Select(l => new TicketDiscountDialog.Line(l.ProductId, l.Name, l.Price * l.Quantity, DiscountOf(l.ProductId)?.Discount.Label)).ToList() },
             { d => d.CanSetUp, (await AuthState).User.Can(ModuleRegistry.Pages.CONFIG_DISCOUNTS) }
         };
         var dialog = await DialogService.ShowAsync<TicketDiscountDialog>("Add discount", parameters,
@@ -437,8 +464,67 @@
         foreach (var d in _discounts.Where(d => LinesOf(d).Count == 0).ToList()) _discounts.Remove(d);
     }
 
-    private void AddToCart(ProductListItemDto p)
+    private async Task LoadGCashAsync()
     {
+        try
+        {
+            _gcash = await SalesApi.GetGCashAsync();
+        }
+        catch
+        {
+            // Without it the cashier types the fee as its own item.
+        }
+    }
+
+    private decimal MoneyOnTicket(int kind) => _cart.Where(l => l.GCashKind == kind).Sum(l => l.Price * l.Quantity);
+
+    // A GCash item asks for its amount. A cash-in or cash-out brings its fee along, from the fee table.
+    private async Task EditGCashAsync(int productId, string name, int kind)
+    {
+        var money = GCashItems.IsMoney(kind);
+        if (money && _cart.Any(l => GCashItems.IsMoney(l.GCashKind) && l.ProductId != productId))
+        {
+            Snackbar.Add("Charge the GCash item already on this ticket first: one cash-in or cash-out per ticket.", Severity.Warning);
+            return;
+        }
+        if (_gcash == null) await LoadGCashAsync();
+        var feeId = money ? _gcash?.FeeProductId : null;
+        var parameters = new DialogParameters<GCashAmountDialog>
+        {
+            { d => d.Kind, kind },
+            { d => d.Amount, _cart.FirstOrDefault(l => l.ProductId == productId)?.Price },
+            { d => d.Fee, feeId is int existing ? _cart.FirstOrDefault(l => l.ProductId == existing)?.Price : null },
+            { d => d.HasFeeProduct, feeId != null },
+            { d => d.Brackets, _gcash?.Brackets ?? new() }
+        };
+        var dialog = await DialogService.ShowAsync<GCashAmountDialog>(name, parameters,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
+        if (await dialog.Result is not { Canceled: false, Data: GCashAmountDialog.Choice choice }) return;
+
+        SetGCashLine(productId, name, kind, choice.Amount);
+        if (feeId is int fee) SetGCashLine(fee, _gcash!.FeeProductName ?? "GCash fee", GCashItems.Fee, choice.Fee);
+    }
+
+    private void SetGCashLine(int productId, string name, int kind, decimal amount)
+    {
+        var line = _cart.FirstOrDefault(l => l.ProductId == productId);
+        if (amount <= 0)
+        {
+            if (line != null) RemoveLine(productId);
+            return;
+        }
+        if (line == null) _cart.Add(line = new CartLine { ProductId = productId, Name = name, GCashKind = kind });
+        line.Quantity = 1;
+        line.Price = amount;
+    }
+
+    private async Task AddToCartAsync(ProductListItemDto p)
+    {
+        if (GCashItems.IsGCash(p.GCashKind))
+        {
+            await EditGCashAsync(p.Id, p.Name, p.GCashKind!.Value);
+            return;
+        }
         var existing = _cart.FirstOrDefault(l => l.ProductId == p.Id);
         if (existing != null) existing.Quantity++;
         else _cart.Add(new CartLine { ProductId = p.Id, Name = p.Name, Price = p.SalePrice ?? 0, Quantity = 1, Stock = p.Stock, LowStockCount = p.LowStockCount, Category = p.Category, ProductCode = p.ProductCode, Barcode = p.Barcode });
@@ -453,6 +539,8 @@
     }
     private void RemoveLine(int productId)
     {
+        // The fee goes with the cash-in or cash-out it was for.
+        if (GCashItems.IsMoney(_cart.FirstOrDefault(l => l.ProductId == productId)?.GCashKind)) _cart.RemoveAll(l => l.GCashKind == GCashItems.Fee);
         _cart.RemoveAll(l => l.ProductId == productId);
         foreach (var d in _discounts) d.ProductIds.Remove(productId);
         DropEmptyDiscounts();
@@ -470,6 +558,11 @@
 
     private async Task OpenTicketItemAsync(CartLine line)
     {
+        if (GCashItems.IsGCash(line.GCashKind))
+        {
+            await EditGCashAsync(line.ProductId, line.Name, line.GCashKind!.Value);
+            return;
+        }
         var parameters = new DialogParameters<TicketItemDialog>
         {
             { d => d.Quantity, line.Quantity },
@@ -506,7 +599,7 @@
             Cashier = me.FullName,
             Customer = _customer?.Name,
             Lines = _cart.Select(l => new SaleReceipt.Line(l.Name, l.Quantity, l.Price,
-                l.Price * l.Quantity - taken.GetValueOrDefault(l.ProductId), DiscountOf(l.ProductId)?.Discount.Label)).ToList(),
+                l.Price * l.Quantity - taken.GetValueOrDefault(l.ProductId), DiscountOf(l.ProductId)?.Discount.Label, GCashItems.IsMoney(l.GCashKind))).ToList(),
             PaymentMethod = outcome?.PaymentMethod,
             Paid = outcome?.AmountReceived ?? CartTotal(),
             VatRate = me.VatRate
@@ -532,7 +625,9 @@
                     DiscountId = d.Discount.Id, Name = d.Discount.Name, IsPercentage = d.Discount.IsPercentage, Value = d.Discount.Value,
                     ProductIds = LinesOf(d).Select(l => l.ProductId).ToList()
                 }).ToList() },
-            { d => d.DiscountTotal, Deductions().Values.Sum() }
+            { d => d.DiscountTotal, Deductions().Values.Sum() },
+            { d => d.CashIn, MoneyOnTicket(GCashItems.CashIn) },
+            { d => d.CashOut, MoneyOnTicket(GCashItems.CashOut) }
         };
         var options = new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true };
         var dialog = await DialogService.ShowAsync<PaymentDialog>("Payment", parameters, options);

@@ -297,6 +297,7 @@ namespace Mercurius.Controllers.Api
                 return new InvoiceItemRowDto
                 {
                     InvoiceItemId = ii.Id,
+                    GCashKind = product?.GCashKind,
                     ProductName = product?.Name ?? "(deleted product)",
                     ProductCode = product?.ProductCode ?? string.Empty,
                     QuantitySold = ii.Quantity,
@@ -480,6 +481,8 @@ namespace Mercurius.Controllers.Api
                     Notes = notes ?? string.Empty,
                     IsActive = true
                 };
+                var refundedProducts = lines.Select(l => l.Item.ProductId).ToList();
+                var gcashItems = _unitOfWork.Query<Product>().Where(p => refundedProducts.Contains(p.Id) && p.GCashKind > 0).Select(p => p.Id).ToHashSet();
                 await _unitOfWork.Repository<InvoiceRefund>().AddAsync(refundHeader, ct);
                 await _unitOfWork.SaveChangesAsync(ct);
 
@@ -496,12 +499,13 @@ namespace Mercurius.Controllers.Api
                         Remarks = notes,
                         InvoiceRefundId = refundHeader.Id,
                         RefundReasonId = refundReasonId,
-                        WasRestocked = restock
+                        WasRestocked = restock && !gcashItems.Contains(item.ProductId)
                     };
                     await _unitOfWork.Repository<InvoiceItemRefund>().AddAsync(refundLine, ct);
                     await _unitOfWork.SaveChangesAsync(ct);
 
-                    if (restock)
+                    // Nothing to put back on the shelf for a cash-in, cash-out or fee.
+                    if (restock && !gcashItems.Contains(item.ProductId))
                     {
                         refundStockReason ??= await GetOrCreateRefundAdjustmentReasonAsync(ct);
                         var adjustment = new Adjustment

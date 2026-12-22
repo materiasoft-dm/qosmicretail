@@ -77,7 +77,7 @@ namespace Mercurius.Controllers.Api
             var showDiffs = CanApprove || sheet?.Status == StockCountSheet.Approved;
             var sheetId = sheet?.Id ?? -1;
             var lines = _unitOfWork.Query<StockCount>().Where(c => c.SheetId == sheetId);
-            var products = _unitOfWork.Query<Product>().Where(p => p.IsActive);
+            var products = _unitOfWork.Query<Product>().Where(p => p.IsActive && (p.GCashKind == null || p.GCashKind == 0)); // GCash items have no stock
 
             var activeIds = products.Select(p => p.Id).ToHashSet();
             var allLines = lines.Select(c => new { c.ProductId, c.Difference }).ToList()

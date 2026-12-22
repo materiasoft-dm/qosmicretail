@@ -112,7 +112,8 @@ namespace Mercurius.Controllers.Api
                 CostPrice = p.CurrentCostPrice,
                 SalePrice = p.CurrentSalePrice,
                 LowStockCount = p.LowStockCount,
-                IsActive = p.IsActive
+                IsActive = p.IsActive,
+                GCashKind = p.GCashKind
             }).ToList();
 
             return Ok(new ProductListResultDto { Items = items, Total = total });
@@ -140,6 +141,7 @@ namespace Mercurius.Controllers.Api
                 MarkUpPercentage = request.MarkUpPercentage,
                 CurrentSalePrice = request.CurrentSalePrice,
                 WholesalePrice = request.WholesalePrice,
+                GCashKind = request.GCashKind,
                 LeadTimeDays = request.LeadTimeDays,
                 LowStockCount = request.LowStockCount,
                 Note = request.Note ?? string.Empty,
@@ -180,6 +182,7 @@ namespace Mercurius.Controllers.Api
                 MarkUpPercentage = product.MarkUpPercentage,
                 CurrentSalePrice = product.CurrentSalePrice,
                 WholesalePrice = product.WholesalePrice,
+                GCashKind = product.GCashKind,
                 LeadTimeDays = product.LeadTimeDays,
                 CurrentStock = product.CurrentStock,
                 LowStockCount = product.LowStockCount,
@@ -232,6 +235,7 @@ namespace Mercurius.Controllers.Api
             product.MarkUpPercentage = request.MarkUpPercentage;
             product.CurrentSalePrice = request.CurrentSalePrice;
             product.WholesalePrice = request.WholesalePrice;
+            product.GCashKind = request.GCashKind ?? product.GCashKind;
             product.LeadTimeDays = request.LeadTimeDays;
             product.LowStockCount = request.LowStockCount;
             product.Note = request.Note ?? string.Empty;

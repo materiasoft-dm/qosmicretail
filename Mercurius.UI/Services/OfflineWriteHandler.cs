@@ -37,6 +37,7 @@ namespace Mercurius.Client.Services
             Q("POST", "api/adjustments", "adjustment", "Stock adjustment"),
             Q("POST", @"api/stock-count/\d{4}-\d{2}/lines", "stock-count", "Stock count"),
             Q("DELETE", @"api/stock-count/\d{4}-\d{2}/lines/\d+", "stock-count", "Stock count removed"),
+            Q("POST", "api/gcash/entries", "gcash", "Cash or GCash entry"),
             Q("POST", "api/shipments", "shipment", "Shipment received"),
             Q("POST", "api/customers", "customer", "New customer"),
             Q("PUT", @"api/customers/\d+", "customer", "Customer update"),

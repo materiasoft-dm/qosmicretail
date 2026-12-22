@@ -382,15 +382,18 @@ namespace Mercurius.Client.Services
             }
         }
 
-        // Reading the till's discounts is enough to have them offline: the service worker (web) and
+        // Reading the till's discounts and GCash fees is enough to have them offline: the service worker (web) and
         // SavedResponsesHandler (app) keep the answer for the Sell page.
         private async Task SaveDiscountsAsync()
         {
             try
             {
-                using var request = NewRequest(HttpMethod.Get, "api/sales/discounts");
-                using var timeout = new CancellationTokenSource(RequestTimeout);
-                using var response = await _http.SendAsync(request, timeout.Token);
+                foreach (var url in new[] { "api/sales/discounts", "api/sales/gcash" })
+                {
+                    using var request = NewRequest(HttpMethod.Get, url);
+                    using var timeout = new CancellationTokenSource(RequestTimeout);
+                    using var response = await _http.SendAsync(request, timeout.Token);
+                }
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {

@@ -65,6 +65,8 @@ namespace Mercurius.Repo.Repositories
         public DbSet<ReceiptName> ReceiptNames => Set<ReceiptName>();
         public DbSet<StockCountSheet> StockCountSheets => Set<StockCountSheet>();
         public DbSet<StockCount> StockCounts => Set<StockCount>();
+        public DbSet<GCashEntry> GCashEntries => Set<GCashEntry>();
+        public DbSet<GCashFeeBracket> GCashFeeBrackets => Set<GCashFeeBracket>();
 
         // Raises Version on every updated IVersioned row, so the UPDATE's "WHERE Version = <read>"
         // check (IVersioned) fails if anything else changed the row in the meantime. Done here, not in
@@ -200,6 +202,8 @@ namespace Mercurius.Repo.Repositories
             builder.Entity<ReceiptName>().HasIndex(r => new { r.TenantId, r.SupplierId, r.NormalizedText });
             builder.Entity<StockCountSheet>().HasIndex(s => new { s.TenantId, s.Period }).IsUnique();
             builder.Entity<StockCount>().HasIndex(c => new { c.SheetId, c.ProductId }).IsUnique();
+            builder.Entity<GCashEntry>().HasIndex(e => new { e.TenantId, e.SyncId }).IsUnique();
+            builder.Entity<GCashEntry>().HasIndex(e => new { e.TenantId, e.LocationId, e.EntryDate });
 
             builder.Entity<Customer>().HasIndex(c => c.FirstName);
             builder.Entity<Customer>().HasIndex(c => c.LastName);

@@ -1,0 +1,59 @@
+@inject GCashApiClient Api
+
+<MudDialog>
+    <DialogContent>
+        <div class="touch-form">
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+                The fee for a cash-in or cash-out. Each line covers amounts from the line above it up to its own.
+            </MudText>
+            @foreach (var row in _rows)
+            {
+                <div class="gc-fee-row" @key="row" data-testid="gcash-fee-row">
+                    <MudNumericField T="decimal?" @bind-Value="row.UpTo" Label="Up to" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"
+                                     InputMode="@(InputMode.@decimal)" Adornment="Adornment.Start" AdornmentText="₱" />
+                    <MudNumericField T="decimal?" @bind-Value="row.Fee" Label="Fee" Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true"
+                                     InputMode="@(InputMode.@decimal)" Adornment="Adornment.Start" AdornmentText="₱" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Remove this fee" OnClick="@(() => _rows.Remove(row))" />
+                </div>
+            }
+            <BusyButton StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _rows.Add(new Row()))">Add bracket</BusyButton>
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-2">@_error</MudAlert>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => MudDialog.Cancel())">Cancel</BusyButton>
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync">Save fees</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private sealed class Row { public decimal? UpTo; public decimal? Fee; }
+
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter] public List<GCashFeeBracketDto> Brackets { get; set; } = new();
+
+    private List<Row> _rows = new();
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        _rows = Brackets.Select(b => new Row { UpTo = b.UpTo, Fee = b.Fee }).ToList();
+        if (_rows.Count == 0) _rows.Add(new Row());
+    }
+
+    private async Task SaveAsync()
+    {
+        var filled = _rows.Where(r => r.UpTo != null || r.Fee != null).ToList();
+        if (filled.Any(r => r.UpTo == null || r.Fee == null))
+        {
+            _error = "Fill in both the amount and the fee on every line.";
+            return;
+        }
+        var brackets = filled.Select(r => new GCashFeeBracketDto { UpTo = r.UpTo!.Value, Fee = r.Fee!.Value }).OrderBy(b => b.UpTo).ToList();
+        _error = GCashRules.CheckBrackets(brackets) ?? await Api.SaveFeesAsync(brackets);
+        if (_error == null) MudDialog.Close(DialogResult.Ok(true));
+    }
+}

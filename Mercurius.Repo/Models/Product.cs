@@ -59,6 +59,10 @@ public decimal? CurrentSalePrice { get; set; }
     // FIFO batches only carry the retail price.
     public decimal? WholesalePrice { get; set; }
 
+    // Set for the items staff ring up for a GCash cash-in, cash-out or its fee (GCashItems). Null = nobody
+    // has said, so the Loyverse sync may work it out from the name; 0 = not one.
+    public int? GCashKind { get; set; }
+
     public int? LeadTimeDays { get; set; }
 
     // CurrentStock + LowStockCount widened from int to decimal (R11) so pharmacy products

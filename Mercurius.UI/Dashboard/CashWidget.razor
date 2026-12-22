@@ -1,0 +1,109 @@
+@* What the cash drawer and the GCash wallet should hold right now (the Cash & GCash page's balances), refreshed every minute.
+   Roles that may set the starting amount do it from here, in the same dialog as that page. *@
+@using Mercurius.Client.Pages.Dialogs
+@implements IDisposable
+@inject GCashApiClient Api
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<div data-testid="cash-widget">
+    @if (_page is null)
+    {
+        <div class="mud-text-secondary">@(_failed ? "The balances need a connection the first time they're opened." : "Loading…")</div>
+    }
+    else
+    {
+        <div class="cw-pair">
+            @Balance("Cash drawer", "bi-cash-stack", _page.DrawerBalance, _page.DrawerLastCheckUtc, GCashAccounts.Drawer, "cash-widget-drawer")
+            @Balance("GCash", "bi-wallet2", _page.Balance, _page.LastCheckUtc, GCashAccounts.Wallet, "cash-widget-gcash")
+        </div>
+        @if (_page.LoyverseConnected)
+        {
+            <div class="gc-card-sub mt-2" data-testid="cash-widget-synced">
+                @(_page.LoyverseSyncing ? "Getting the latest Loyverse sales…"
+                    : _page.LoyverseSyncedUtc is DateTime synced ? $"Loyverse sales up to {GCashText.When(synced)}" : "No Loyverse sales fetched yet")
+            </div>
+        }
+    }
+    <MudButton Href="gcash" Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Class="mt-2 px-0" EndIcon="@Icons.Material.Filled.ArrowForward">Open Cash & GCash</MudButton>
+</div>
+
+@code {
+    private readonly CancellationTokenSource _closed = new();
+    private GCashPageDto? _page;
+    private bool _failed;
+
+    private RenderFragment Balance(string label, string icon, decimal? amount, DateTime? checkedUtc, string account, string testId) =>
+        @<div class="cw-one" data-testid="@testId">
+            <div class="gc-card-label"><i class="bi @icon"></i> @label</div>
+            @if (amount is decimal value)
+            {
+                <div class="gc-card-value">@Money.Format(value)</div>
+                <div class="gc-card-sub">@(checkedUtc is DateTime at ? $"Set {GCashText.When(at)}" : "")</div>
+            }
+            else
+            {
+                <div class="gc-card-sub my-2">@(_page!.CanSetBalance ? "Not started. Enter what is there now." : "Waiting for an administrator to set the starting amount.")</div>
+            }
+            @if (_page!.CanSetBalance)
+            {
+                <BusyButton Size="Size.Small" Variant="Variant.Outlined" Class="mt-2" OnClick="@(() => SetAmountAsync(account, label))">@(amount == null ? "Set starting amount" : "Set amount")</BusyButton>
+            }
+        </div>;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive) return;
+        await LoadAsync();
+        _ = RefreshAsync();
+    }
+
+    private async Task SetAmountAsync(string account, string label)
+    {
+        await LoadAsync(); // compare with what is tracked right now
+        var parameters = new DialogParameters<GCashEntryDialog>
+        {
+            { d => d.Account, account }, { d => d.IsCheck, true }, { d => d.CanSet, true },
+            { d => d.Tracked, account == GCashAccounts.Drawer ? _page?.DrawerBalance : _page?.Balance }
+        };
+        var dialog = await DialogService.ShowAsync<GCashEntryDialog>($"{label}: set amount", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
+        if (await dialog.Result is not { Canceled: false } result) return;
+        if (result.Data is true) return; // saved on this device; the layout says so
+        Snackbar.Add("Saved.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _page = await Api.GetAsync(DateTime.Today);
+            _failed = false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _failed = true; // what is already shown stays
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(TimeSpan.FromMinutes(1), _closed.Token);
+                await LoadAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+}

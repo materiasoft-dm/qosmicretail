@@ -21,6 +21,7 @@ namespace Mercurius.Client
             (ModuleRegistry.Pages.PURCHASE_ORDERS_LIST, "purchase-orders"),
             (ModuleRegistry.Pages.SHIPMENT_LIST, "shipments"),
             (ModuleRegistry.Pages.STOCK_COUNT, "stock-count"),
+            (ModuleRegistry.Pages.GCASH, "gcash"),
             (ModuleRegistry.Pages.PRODUCTS_INDEX, "products"),
             (ModuleRegistry.Pages.INVOICE_INDEX, "invoices"),
         };

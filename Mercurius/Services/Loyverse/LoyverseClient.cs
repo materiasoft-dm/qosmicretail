@@ -214,5 +214,5 @@ namespace Mercurius.Services.Loyverse
         public decimal TotalMoney { get; set; }
     }
 
-    public sealed class LvPayment { public string? Name { get; set; } public string? Type { get; set; } }
+    public sealed class LvPayment { public string? Name { get; set; } public string? Type { get; set; } public decimal MoneyAmount { get; set; } }
 }

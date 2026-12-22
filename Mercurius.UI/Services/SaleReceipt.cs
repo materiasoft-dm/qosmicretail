@@ -1,4 +1,5 @@
 using Mercurius.Shared.Account;
+using Mercurius.Shared.GCash;
 using Mercurius.Shared.Invoices;
 using Mercurius.Shared.Reports;
 using Microsoft.JSInterop;
@@ -11,7 +12,7 @@ namespace Mercurius.Client.Services
     /// </summary>
     public sealed class SaleReceipt
     {
-        public sealed record Line(string Name, decimal Quantity, decimal UnitPrice, decimal Total, string? DiscountName)
+        public sealed record Line(string Name, decimal Quantity, decimal UnitPrice, decimal Total, string? DiscountName, bool IsMoney = false)
         {
             public decimal ListTotal => UnitPrice * Quantity;
             public decimal Discount => ListTotal - Total;
@@ -30,6 +31,8 @@ namespace Mercurius.Client.Services
         public string? PaymentMethod { get; init; }
         public decimal Paid { get; init; }
         public decimal Refunded { get; init; }
+        // The part of Refunded that was GCash cash-in or cash-out money, which carries no VAT.
+        public decimal RefundedMoney { get; init; }
         // 0: the business doesn't show VAT (Settings → Tax).
         public decimal VatRate { get; init; }
 
@@ -48,10 +51,11 @@ namespace Mercurius.Client.Services
             Lines = invoice.Items.Select(i => new Line(i.ProductName, i.QuantitySold,
                 // Charged more than the list price (it happens on imported sales): show what was charged.
                 i.QuantitySold != 0 && i.LineTotal > i.SalePrice * i.QuantitySold ? i.LineTotal / i.QuantitySold : i.SalePrice,
-                i.LineTotal, i.DiscountName)).ToList(),
+                i.LineTotal, i.DiscountName, GCashItems.IsMoney(i.GCashKind))).ToList(),
             PaymentMethod = invoice.PaymentMethod,
             Paid = invoice.PaidAmount ?? 0,
             Refunded = invoice.RefundedAmount,
+            RefundedMoney = invoice.Items.Where(i => GCashItems.IsMoney(i.GCashKind)).Sum(i => i.UnitPrice * i.QuantityRefunded),
             VatRate = user.VatRate
         };
 
@@ -100,9 +104,10 @@ namespace Mercurius.Client.Services
                 Pair("Refunded", "-" + Money.Format(Refunded));
                 Pair("Net", Money.Format(Total - Refunded));
             }
-            if (VatRate > 0)
+            // VAT is on what was sold, not on money passed on in a GCash cash-in or cash-out.
+            var net = Total - Refunded - Lines.Where(l => l.IsMoney).Sum(l => l.Total) + RefundedMoney;
+            if (VatRate > 0 && net > 0)
             {
-                var net = Total - Refunded;
                 var vat = Vat.Included(net, VatRate);
                 Rule();
                 Pair("Sales without VAT", Money.Format(net - vat));

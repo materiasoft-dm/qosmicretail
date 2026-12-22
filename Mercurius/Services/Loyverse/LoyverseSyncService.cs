@@ -6,6 +6,7 @@ using Mercurius.Common.Constants;
 using Mercurius.Repo.IdentityModel;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Shared.GCash;
 using Mercurius.Shared.Loyverse;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -488,6 +489,7 @@ namespace Mercurius.Services.Loyverse
                         product.MarkUpPercentage = markUp;
                         product.LowStockCount = row.LowStock;
                         product.IsActive = row.IsActive;
+                        product.GCashKind ??= GCashItems.FromName(row.Name);
                         product.DetailsVersion++;
                         product.UpdatedDate = now;
                         product.UpdatedBy = job.UserId;
@@ -511,6 +513,7 @@ namespace Mercurius.Services.Loyverse
                             CurrentStock = 0,
                             Note = "", CustomWarning = "", Model = "", ImageFilename = "",
                             IsActive = row.IsActive,
+                            GCashKind = GCashItems.FromName(row.Name),
                             CreateDate = now,
                             CreatedBy = job.UserId
                         };
@@ -652,6 +655,19 @@ namespace Mercurius.Services.Loyverse
         internal static bool DeductsStock(LvReceipt receipt, DateTime? previousStockRead) =>
             previousStockRead is DateTime cutoff && (receipt.CreatedAt ?? receipt.ReceiptDate) >= cutoff;
 
+        // GCash is one of the shop's own payment types in Loyverse (type OTHER), so it is told by its name.
+        private static bool IsGCash(LvPayment p) =>
+            p.Name != null && p.Name.Replace(" ", "").Replace("-", "").Contains("gcash", StringComparison.OrdinalIgnoreCase);
+
+        internal static decimal GCashPaid(LvReceipt receipt) => receipt.Payments.Where(IsGCash).Sum(p => p.MoneyAmount);
+
+        private static string MethodOf(LvReceipt receipt)
+        {
+            var payment = receipt.Payments.FirstOrDefault();
+            if (payment != null && IsGCash(payment)) return PaymentMethods.GCash;
+            return string.Equals(payment?.Type, "CARD", StringComparison.OrdinalIgnoreCase) ? PaymentMethods.Card : PaymentMethods.Cash;
+        }
+
         private async Task ImportSalesAsync(LoyverseSyncJob job, LvReceipt[] batch, Dictionary<string, string?> deviceNames,
             DateTime? previousStockRead, HashSet<Guid> trackedVariants, CancellationToken ct)
         {
@@ -663,6 +679,16 @@ namespace Mercurius.Services.Loyverse
                 var already = uow.Query<Invoice>().Where(i => syncList.Contains(i.SyncId)).Select(i => i.SyncId).ToList().ToHashSet();
                 var variantIds = batch.SelectMany(r => r.LineItems).Select(l => l.VariantId).Distinct().ToList();
                 var products = uow.Query<Product>().Where(p => variantIds.Contains(p.SyncId)).ToList().ToDictionary(p => p.SyncId);
+
+                // Sales imported before GCash was tracked were all stored as cash: put that right from the receipt.
+                var paidByGCash = batch.Where(r => GCashPaid(r) > 0).ToDictionary(r => syncIds[r.ReceiptNumber]);
+                var gcashIds = paidByGCash.Keys.Where(already.Contains).ToList();
+                foreach (var old in uow.Query<Invoice>().Where(i => gcashIds.Contains(i.SyncId) && i.GCashAmount == null).ToList())
+                {
+                    old.GCashAmount = GCashPaid(paidByGCash[old.SyncId]);
+                    old.PaymentMethod = MethodOf(paidByGCash[old.SyncId]);
+                    await uow.Repository<Invoice>().UpdateAsync(old, ct);
+                }
 
                 int created = 0, existed = 0, skipped = 0, deducting = 0;
                 decimal units = 0;
@@ -689,7 +715,8 @@ namespace Mercurius.Services.Loyverse
                         CreatedDate = date,
                         CreatedBy = job.UserId,
                         PaidAmount = receipt.TotalMoney,
-                        PaymentMethod = string.Equals(payment?.Type, "CARD", StringComparison.OrdinalIgnoreCase) ? PaymentMethods.Card : PaymentMethods.Cash,
+                        PaymentMethod = MethodOf(receipt),
+                        GCashAmount = GCashPaid(receipt) is > 0 and var gcash ? gcash : null,
                         SourceChannel = "Loyverse",
                         SourceDeviceId = receipt.PosDeviceId,
                         SourceDeviceName = receipt.PosDeviceId != null ? deviceNames.GetValueOrDefault(receipt.PosDeviceId) : null

@@ -16,6 +16,20 @@
                 <MudText Typo="Typo.body2" Color="Color.Success" data-testid="payment-discount">after @Money.Format(DiscountTotal) discount</MudText>
             }
         </div>
+        @if (CashOut > 0)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3" data-testid="gcash-hint">
+                Check that @Money.Format(Total) arrived in GCash, then hand over <strong>@Money.Format(CashOut)</strong> cash.
+            </MudAlert>
+        }
+        else
+        {
+        @if (CashIn > 0)
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3" data-testid="gcash-hint">
+                Take the cash first, then send <strong>@Money.Format(CashIn)</strong> from GCash.
+            </MudAlert>
+        }
         <MudNumericField T="decimal?" Value="_cashReceived" ValueChanged="OnCashReceivedChanged" Immediate="true" Min="0" Format="N2"
                          Label="Cash received" Variant="Variant.Outlined" Class="mb-1" />
         <MudText Typo="Typo.body2" Color="@(_changeIsValid ? Color.Success : Color.Error)" Class="mb-3">@_changeLabel</MudText>
@@ -32,10 +46,24 @@
         <BusyButton Color="Color.Primary" Variant="Variant.Filled" FullWidth="true" Class="mb-3" Disabled="@(!_changeIsValid || _busy)" Busy="_busy" OnClick="ChargeCash">
             Charge Cash
         </BusyButton>
-        <MudDivider Class="mb-3" />
-        <BusyButton Color="Color.Secondary" Variant="Variant.Filled" FullWidth="true" Busy="_busy" OnClick="ChargeCard">
-            Charge Card
-        </BusyButton>
+        }
+        @* A cash-in is bought with cash and a cash-out is paid by GCash, so only that way of paying is offered. *@
+        @if (CashIn == 0)
+        {
+            if (CashOut == 0)
+            {
+                <MudDivider Class="mb-3" />
+            }
+            <BusyButton Color="Color.Info" Variant="Variant.Filled" FullWidth="true" Class="mb-3" Busy="_busy" OnClick="ChargeGCash">
+                Charge GCash
+            </BusyButton>
+        }
+        @if (CashIn == 0 && CashOut == 0)
+        {
+            <BusyButton Color="Color.Secondary" Variant="Variant.Filled" FullWidth="true" Busy="_busy" OnClick="ChargeCard">
+                Charge Card
+            </BusyButton>
+        }
     </DialogContent>
 </MudDialog>
 
@@ -48,6 +76,9 @@
     // Already taken off Total.
     [Parameter] public List<SaleDiscountRequest> Discounts { get; set; } = new();
     [Parameter] public decimal DiscountTotal { get; set; }
+    // The GCash cash-in or cash-out on the ticket, without its fee (0 = none).
+    [Parameter] public decimal CashIn { get; set; }
+    [Parameter] public decimal CashOut { get; set; }
 
     // One id for this sale across every attempt: a retry after a lost response, or the same sale
     // replayed from the offline queue, is recognised by the server instead of charged twice.
@@ -109,6 +140,7 @@
     }
 
     private async Task ChargeCard() => await Submit("Card", Total);
+    private async Task ChargeGCash() => await Submit("GCash", Total);
 
     private async Task Submit(string method, decimal amountReceived)
     {

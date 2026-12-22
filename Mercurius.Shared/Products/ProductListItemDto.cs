@@ -12,6 +12,7 @@ namespace Mercurius.Shared.Products
         public decimal? SalePrice { get; set; }
         public decimal LowStockCount { get; set; }
         public bool IsActive { get; set; }
+        public int? GCashKind { get; set; }
     }
 
     public class ProductListResultDto

@@ -137,6 +137,7 @@ else
     private static readonly List<WidgetInfo> Widgets = new()
     {
         new(DashboardWidgets.MonthlyTarget, "Sales overview", "Revenue at this branch", "bi-graph-up-arrow", "primary", true),
+        new(DashboardWidgets.Cash, "Cash and GCash", "What should be there right now", "bi-wallet2", "success", false),
         new(DashboardWidgets.DailySales, "Today's sales", "Against the daily target", "bi-bullseye", "success", false),
         new(DashboardWidgets.PreviousMonthSales, "Last month", "Against the monthly target", "bi-calendar-check", "info", false),
         new(DashboardWidgets.DailySalesTrend, "Daily sales trend", "Last 30 days at this branch", "bi-bar-chart", "success", true),
@@ -316,6 +317,10 @@ else
 
                             case DashboardWidgets.QuickOrder:
                                 <QuickOrderWidget />
+                                break;
+
+                            case DashboardWidgets.Cash:
+                                <CashWidget />
                                 break;
                         }
         </text>

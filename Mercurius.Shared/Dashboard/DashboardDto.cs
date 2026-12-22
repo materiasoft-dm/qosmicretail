@@ -16,6 +16,8 @@ namespace Mercurius.Shared.Dashboard
         public const string LoyverseSync = "LoyverseSyncWidget";
         // Adds an item to a draft purchase order from a dialog.
         public const string QuickOrder = "QuickOrderWidget";
+        // What the cash drawer and the GCash wallet should hold now.
+        public const string Cash = "CashWidget";
     }
 
     // Only the widgets the user may see are filled in (and listed in VisibleWidgets) — each is

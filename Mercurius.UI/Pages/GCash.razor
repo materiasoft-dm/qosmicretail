@@ -1,0 +1,403 @@
+@page "/gcash"
+@attribute [Authorize(Policy = ModuleRegistry.Pages.GCASH)]
+@using Mercurius.Client.Pages.Dialogs
+@implements IDisposable
+@inject GCashApiClient Api
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Cash & GCash</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+    <MudText Typo="Typo.h4">Cash & GCash</MudText>
+    <div class="d-flex gap-2">
+        <MudButton Href="gcash/deposits" Variant="Variant.Outlined" data-testid="gcash-deposits">Bank deposits</MudButton>
+    @if (_page?.CanManage == true)
+    {
+        <BusyButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Tune" OnClick="EditFeesAsync" data-testid="gcash-fees">Fees</BusyButton>
+    }
+    </div>
+</div>
+
+<div class="gc-days">
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" aria-label="Previous day" OnClick="@(() => GoAsync(-1))" />
+    <div data-testid="gcash-day">@(_day == Today ? "Today, " : "")@_day.ToString("ddd MMM d")</div>
+    <MudIconButton Icon="@Icons.Material.Filled.ChevronRight" aria-label="Next day" Disabled="@(_day >= Today)" OnClick="@(() => GoAsync(1))" />
+</div>
+
+@if (_loadError)
+{
+    <MudAlert Severity="Severity.Info" Dense="true">This day needs a connection the first time it's opened.</MudAlert>
+}
+else if (_page is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    @if (_page.LoyverseConnected && _page.IsToday)
+    {
+        <div class="gc-sync" data-testid="gcash-loyverse">
+            <span>
+                @if (_page.LoyverseSyncing)
+                {
+                    <text>Getting the latest Loyverse sales…</text>
+                }
+                else if (_page.LoyverseSyncedUtc is DateTime synced)
+                {
+                    <text>Loyverse sales up to @When(synced)</text>
+                }
+                else
+                {
+                    <text>No Loyverse sales fetched yet</text>
+                }
+            </span>
+            <BusyButton Size="Size.Small" Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Sync" Busy="@_page.LoyverseSyncing" OnClick="FetchLoyverseAsync">
+                Get latest
+            </BusyButton>
+        </div>
+    }
+
+    <div class="gc-cards">
+        <MudPaper Class="gc-card" Elevation="1" data-testid="gcash-wallet">
+            <div class="gc-card-label">@(_page.IsToday ? "GCash should have" : "GCash at the end of the day")</div>
+            @if (_page.Balance is decimal balance)
+            {
+                <div class="gc-card-value" data-testid="gcash-balance">@Money.Format(balance)</div>
+                <div class="gc-card-sub">@(_page.LastCheckUtc is DateTime last ? $"Set {When(last)}" : "")</div>
+            }
+            else
+            {
+                <div class="gc-card-sub my-2">@(_page.CanSetBalance ? "Enter the balance the GCash app shows now to start tracking." : NotStarted)</div>
+            }
+            <div class="mt-3">
+                @if (_page.OpeningBalance is decimal opening)
+                {
+                    <div class="gc-row"><span>Start of the day</span><span>@Money.Format(opening)</span></div>
+                }
+                <div class="gc-row"><span>Paid by GCash</span><span>@Signed(_page.Sales)</span></div>
+                <div class="gc-row"><span>Cash-outs (@_page.CashOutCount)</span><span>@Signed(_page.CashOuts)</span></div>
+                <div class="gc-row"><span>Cash-ins (@_page.CashInCount)</span><span>@Signed(-_page.CashIns)</span></div>
+                @EntryRows(GCashAccounts.Wallet)
+            </div>
+            @Actions(GCashAccounts.Wallet, _page.Balance != null)
+        </MudPaper>
+
+        <MudPaper Class="gc-card" Elevation="1" data-testid="gcash-drawer">
+            <div class="gc-card-label">@(_page.IsToday ? "Cash drawer should have" : "Cash drawer at the end of the day")</div>
+            @if (_page.DrawerBalance is decimal cash)
+            {
+                <div class="gc-card-value" data-testid="drawer-balance">@Money.Format(cash)</div>
+                <div class="gc-card-sub">@(_page.DrawerLastCheckUtc is DateTime counted ? $"Set {When(counted)}" : "")</div>
+            }
+            else
+            {
+                <div class="gc-card-sub my-2">@(_page.CanSetBalance ? "Count the cash in the drawer now, change fund included, to start tracking." : NotStarted)</div>
+            }
+            <div class="mt-3">
+                @if (_page.DrawerOpening is decimal opened)
+                {
+                    <div class="gc-row"><span>Start of the day</span><span>@Money.Format(opened)</span></div>
+                }
+                <div class="gc-row"><span>Cash sales and fees</span><span>@Signed(_page.DrawerSales)</span></div>
+                <div class="gc-row"><span>Received for cash-ins</span><span>@Signed(_page.DrawerCashIns)</span></div>
+                <div class="gc-row"><span>Given for cash-outs</span><span>@Signed(-_page.DrawerCashOuts)</span></div>
+                @EntryRows(GCashAccounts.Drawer)
+            </div>
+            @Actions(GCashAccounts.Drawer, _page.DrawerBalance != null)
+        </MudPaper>
+    </div>
+
+    <div class="gc-fees-earned">GCash fees earned: <strong data-testid="gcash-fees-earned">@Money.Format(_page.Fees)</strong></div>
+
+    @if (!_page.Items.Any(i => i.Kind == GCashItems.CashIn) || !_page.Items.Any(i => i.Kind == GCashItems.CashOut))
+    {
+        <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3" data-testid="gcash-setup">
+            To track cash-ins and cash-outs, add these items @(_page.LoyverseConnected ? "in Loyverse with a blank price and no stock tracking" : "to your products"):
+            <strong>GCash Cash-in</strong>, <strong>GCash Cash-out</strong> and <strong>GCash Fee</strong>.
+            @(_page.LoyverseConnected ? "The sync recognises them by name." : "Set \"GCash item\" on each one.")
+        </MudAlert>
+    }
+
+    <MudText Typo="Typo.h6" Class="mt-4 mb-2">What moved</MudText>
+    @if (_page.Movements.Count == 0)
+    {
+        <MudText Color="Color.Secondary">No GCash receipts or entries on this day.</MudText>
+    }
+    <div class="gc-list">
+        @foreach (var m in _more.Take(_page.Movements))
+        {
+            <div class="gc-move @(m.Cancelled ? "gc-cancelled" : "")" data-testid="gcash-move">
+                <div class="gc-move-main">
+                    <div class="gc-move-title">@Title(m)</div>
+                    <div class="gc-card-sub">
+                        @LocalTime.FromUtc(m.AtUtc).ToString("h:mm tt")
+                        @if (m.InvoiceId is int invoice)
+                        {
+                            <text> · </text><a href="@($"invoices/{invoice}")">@m.InvoiceNumber</a>
+                        }
+                        @if (!string.IsNullOrEmpty(m.By) && m.By != "Loyverse")
+                        {
+                            <text> · @m.By</text>
+                        }
+                        @if (m.Fee is decimal fee)
+                        {
+                            <text> · Fee @Money.Format(fee)</text>
+                        }
+                        @if (!string.IsNullOrEmpty(m.Note))
+                        {
+                            <text> · @m.Note</text>
+                        }
+                    </div>
+                    @if (m.Cancelled)
+                    {
+                        <div class="gc-small">@GCashText.CancelledText(m)</div>
+                    }
+                    @if (m.ExpectedFee is decimal expected)
+                    {
+                        <div class="gc-off gc-small">The fee table says @Money.Format(expected)</div>
+                    }
+                </div>
+                <div class="gc-move-amount">
+                    @if (m.Actual is decimal actual)
+                    {
+                        <div>@Money.Format(actual)</div>
+                        @if (m.Difference is decimal difference)
+                        {
+                            <div class="gc-small @(difference == 0 ? "gc-ok" : "gc-off")">@GCashText.Difference(difference)</div>
+                        }
+                    }
+                    else
+                    {
+                        <div>@Signed(Own(m))</div>
+                        @if (m.Account == null && m.Drawer != 0)
+                        {
+                            <div class="gc-card-sub">Cash @Signed(m.Drawer)</div>
+                        }
+                        else if (m.Account != null && m.Wallet + m.Drawer - Own(m) is var other && other != 0)
+                        {
+                            <div class="gc-card-sub">@(m.Account == GCashAccounts.Drawer ? "GCash" : "Cash") @Signed(other)</div>
+                        }
+                    }
+                </div>
+                @if (m.CanRemove)
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="Cancel this entry" OnClick="@(() => RemoveAsync(m))" />
+                }
+            </div>
+        }
+    </div>
+    <InfiniteScroll Shown="_more.ShownOf(_page.Movements)" Total="@_page.Movements.Count" OnLoadMore="_more.LoadMoreAsync" />
+}
+
+@code {
+    private readonly ClientInfinite _more = new();
+    private readonly CancellationTokenSource _closed = new();
+    private GCashPageDto? _page;
+    private DateTime _day = DateTime.Today;
+    private bool _loadError;
+    private bool _watching;
+
+    private static DateTime Today => DateTime.Today;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
+        await LoadAsync();
+        if (_page?.LoyverseSyncing == true) _ = WatchSyncAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        var day = _day;
+        try
+        {
+            var page = await Api.GetAsync(day);
+            if (day != _day) return; // moved on to another day meanwhile
+            _page = page;
+            _loadError = false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            if (day == _day) _loadError = true;
+        }
+    }
+
+    private async Task GoAsync(int days)
+    {
+        _day = _day.AddDays(days);
+        if (_day > Today) _day = Today;
+        _page = null;
+        await LoadAsync();
+    }
+
+    private async Task AddAsync(string account, bool check)
+    {
+        await LoadAsync(); // compare with what is tracked right now
+        var parameters = new DialogParameters<GCashEntryDialog>
+        {
+            { d => d.Account, account }, { d => d.IsCheck, check }, { d => d.CanSet, _page?.CanSetBalance == true },
+            { d => d.Kinds, Kinds(account) },
+            { d => d.Tracked, account == GCashAccounts.Drawer ? _page?.DrawerBalance : _page?.Balance }
+        };
+        var dialog = await DialogService.ShowAsync<GCashEntryDialog>(ActionText(account, check), parameters,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
+        if (await dialog.Result is not { Canceled: false } result) return;
+        if (result.Data is true) return; // saved on this device; the layout says so
+        Snackbar.Add("Saved.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task RemoveAsync(GCashMovementDto m)
+    {
+        var sure = await DialogService.ShowMessageBoxAsync("Cancel this entry?", $"{Title(m)}, {Money.Format(m.Actual ?? Math.Abs(Own(m)))}. It stays listed as cancelled, and the balance is worked out again without it.",
+            yesText: "Cancel entry", cancelText: "Keep it");
+        if (sure != true) return;
+        var error = await Api.RemoveEntryAsync(m.EntryId!.Value);
+        if (error != null) Snackbar.Add(error, Severity.Error);
+        await LoadAsync();
+    }
+
+    private async Task EditFeesAsync()
+    {
+        var parameters = new DialogParameters<GCashFeesDialog> { { d => d.Brackets, _page?.Brackets ?? new() } };
+        var dialog = await DialogService.ShowAsync<GCashFeesDialog>("GCash fees", parameters,
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, CloseButton = true });
+        if (await dialog.Result is not { Canceled: false }) return;
+        Snackbar.Add("Fees saved.", Severity.Success);
+        await LoadAsync();
+    }
+
+    private async Task FetchLoyverseAsync()
+    {
+        var error = await Api.StartLoyverseSyncAsync();
+        if (error != null)
+        {
+            Snackbar.Add(error, Severity.Error);
+            return;
+        }
+        if (_page != null) _page.LoyverseSyncing = true;
+        _ = WatchSyncAsync();
+    }
+
+    private async Task WatchSyncAsync()
+    {
+        if (_watching) return;
+        _watching = true;
+        try
+        {
+            do
+            {
+                await Task.Delay(3000, _closed.Token);
+                await LoadAsync();
+                await InvokeAsync(StateHasChanged);
+            }
+            while (!_loadError && _page?.LoyverseSyncing != false);
+        }
+        catch (OperationCanceledException) { }
+        finally { _watching = false; }
+    }
+
+    // The kinds of money in or out the viewer may record here.
+    private List<string> Kinds(string account) =>
+        new[] { GCashEntryKinds.BankDeposit, GCashEntryKinds.Withdrawal, GCashEntryKinds.TakenOut, GCashEntryKinds.TopUp }
+            .Where(k => _page?.MayRecord(account, k) == true).ToList();
+
+    private const string NotStarted = "An administrator needs to set the starting amount first.";
+
+    private static string ActionText(string account, bool check) => (account, check) switch
+    {
+        (GCashAccounts.Drawer, true) => "Count cash",
+        (GCashAccounts.Drawer, false) => "Cash in or out",
+        (_, true) => "Check balance",
+        _ => "Money in or out"
+    };
+
+    private RenderFragment Actions(string account, bool started) => @<text>
+        @if (_page!.IsToday && (started || _page.CanSetBalance))
+        {
+            <div class="gc-actions">
+                <BusyButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => AddAsync(account, true))"
+                            data-testid="@(account == GCashAccounts.Drawer ? "drawer-check" : "gcash-check")">@ActionText(account, true)</BusyButton>
+                @if (started && Kinds(account).Count > 0)
+                {
+                    <BusyButton Variant="Variant.Outlined" OnClick="@(() => AddAsync(account, false))"
+                                data-testid="@(account == GCashAccounts.Drawer ? "drawer-money" : "gcash-money")">@ActionText(account, false)</BusyButton>
+                }
+            </div>
+        }
+    </text>;
+
+    // What people typed for this account on the day, and what the checks couldn't explain.
+    private RenderFragment EntryRows(string account)
+    {
+        var entries = _page!.Movements.Where(m => m.Account == account && !m.Cancelled).ToList();
+        var withdrawn = entries.Where(m => m.Type == GCashEntryKinds.Withdrawal).Sum(Own);
+        var deposited = entries.Where(m => m.Type == GCashEntryKinds.BankDeposit).Sum(Own);
+        var toppedUp = entries.Where(m => m.Type == GCashEntryKinds.TopUp).Sum(Own);
+        var other = entries.Where(m => m.Type == GCashEntryKinds.TakenOut).Sum(Own);
+        // Topping up the other account from this one.
+        var moved = _page.Movements.Where(m => m.Account != null && m.Account != account && !m.Cancelled).Sum(m => account == GCashAccounts.Drawer ? m.Drawer : m.Wallet);
+        var off = entries.Where(m => m.Type == GCashEntryKinds.Check).Sum(m => m.Difference ?? 0);
+        // A count by someone who can't set the balance: shown until the balance is set again. Newest first.
+        var count = entries.FirstOrDefault(m => GCashEntryKinds.IsReading(m.Type));
+        return @<text>
+            @if (withdrawn != 0)
+            {
+                <div class="gc-row"><span>Owner withdrawals</span><span>@Signed(withdrawn)</span></div>
+            }
+            @if (deposited != 0)
+            {
+                <div class="gc-row"><span>Bank deposits</span><span>@Signed(deposited)</span></div>
+            }
+            @if (toppedUp != 0)
+            {
+                <div class="gc-row"><span>Owner top-ups</span><span>@Signed(toppedUp)</span></div>
+            }
+            @if (moved != 0)
+            {
+                <div class="gc-row"><span>Moved to @(account == GCashAccounts.Drawer ? "GCash" : "the cash drawer")</span><span>@Signed(moved)</span></div>
+            }
+            @if (other != 0)
+            {
+                <div class="gc-row"><span>Other money out</span><span>@Signed(other)</span></div>
+            }
+            @if (off != 0)
+            {
+                <div class="gc-row gc-off"><span>Unexplained when checked</span><span>@Signed(off)</span></div>
+            }
+            @if (count is { Type: GCashEntryKinds.Count, Difference: decimal difference })
+            {
+                <div class="gc-row @(difference == 0 ? "gc-ok" : "gc-off")"><span>Counted @LocalTime.FromUtc(count.AtUtc).ToString("h:mm tt")</span><span>@GCashText.Difference(difference)</span></div>
+            }
+        </text>;
+    }
+
+    private static string Signed(decimal value) => GCashText.Signed(value);
+    private static string When(DateTime utc) => GCashText.When(utc);
+
+    private static string Title(GCashMovementDto m) => m.Type switch
+    {
+        "Sale" => "Paid by GCash",
+        "CashIn" => "Cash-in",
+        "CashOut" => "Cash-out",
+        "Refund" => "Refund",
+        GCashEntryKinds.TopUp => $"Owner top-up, {Place(m)}",
+        GCashEntryKinds.Withdrawal => $"Owner withdrawal, {Place(m)}",
+        GCashEntryKinds.BankDeposit => $"Bank deposit, {Place(m)}",
+        GCashEntryKinds.TakenOut => $"Money out, {Place(m)}",
+        GCashEntryKinds.Count => $"Count, {Place(m)}",
+        _ => (m.Tracked == null ? "Starting balance, " : "Balance check, ") + Place(m)
+    };
+
+    // What it did to the account it was entered on (receipts: the wallet).
+    private static decimal Own(GCashMovementDto m) => m.Account == GCashAccounts.Drawer ? m.Drawer : m.Wallet;
+
+    private static string Place(GCashMovementDto m) => m.Account == GCashAccounts.Drawer ? "cash drawer" : "GCash";
+
+    public void Dispose()
+    {
+        _closed.Cancel();
+        _closed.Dispose();
+    }
+}

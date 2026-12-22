@@ -47,6 +47,11 @@ namespace Mercurius.Common
                     ModuleRegistry.Pages.ADJUSTMENTS_INDEX,
                     ModuleRegistry.Pages.STOCK_COUNT,
                     ModuleRegistry.Pages.STOCK_COUNT_APPROVE,
+                    ModuleRegistry.Pages.GCASH,
+                    ModuleRegistry.Pages.GCASH_MANAGE,
+                    ModuleRegistry.Pages.GCASH_SET_BALANCE,
+                    ModuleRegistry.Pages.GCASH_OWNER_MONEY,
+                    ModuleRegistry.Pages.DRAWER_WITHDRAW,
                     ModuleRegistry.Pages.CLIENT_DASHBOARD,
                     ModuleRegistry.Pages.CUSTOMER_ADD,
                     ModuleRegistry.Pages.CUSTOMER_DELETE,
@@ -155,6 +160,14 @@ namespace Mercurius.Common
             public const string STOCK_COUNT = "Monthly Stock Count";
             // Approve a submitted count (its differences become adjustments) or send it back.
             public const string STOCK_COUNT_APPROVE = "Monthly Stock Count - Approve";
+            public const string GCASH = "GCash";
+            // The fee table, and cancelling entries.
+            public const string GCASH_MANAGE = "GCash - Manage";
+            // The amount tracking starts or carries on from, for the wallet and the drawer. Without it a count is only recorded.
+            public const string GCASH_SET_BALANCE = "GCash - Set starting amount";
+            // Money out of GCash, and top-ups of GCash or the drawer. Includes DRAWER_WITHDRAW.
+            public const string GCASH_OWNER_MONEY = "GCash - Withdrawals and top-ups";
+            public const string DRAWER_WITHDRAW = "Cash Drawer - Withdrawals";
             public const string CLIENT_DASHBOARD = "Client App Dashboard";
 
             public const string CUSTOMER_LIST = "Customer List";

@@ -229,6 +229,24 @@ public class LoyverseSyncTests : BlazorTestBase
             new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(adjustments).ToContainTextAsync("Loyverse refund cancelled");
         await Assertions.Expect(adjustments).Not.ToContainTextAsync("Loyverse stock sync (decrease)");
+
+        // GCash: the balance is entered, then receipts with cash-ins, cash-outs and GCash payments come in through
+        // "Get latest" on the GCash page. The items are recognised by name, and only their fees are sales.
+        async Task<JsonElement> JsonAsync(string url) => (await (await Context.APIRequest.GetAsync(url)).JsonAsync())!.Value;
+        var entry = await Context.APIRequest.PostAsync("/api/gcash/entries", new APIRequestContextOptions
+            { DataObject = new { syncId = Guid.NewGuid(), kind = "Check", amount = 2000 } });
+        Assert.True(entry.Ok, await entry.TextAsync());
+        var before = await JsonAsync("/api/gcash?utcOffsetMinutes=0");
+        var salesBefore = (await JsonAsync("/api/dashboard/day?utcOffsetMinutes=0")).GetProperty("day").GetProperty("netSales").GetDecimal();
+        fake.UseGCash();
+        await GotoAppAsync("gcash");
+        await Page.GetByTestId("gcash-loyverse").GetByRole(AriaRole.Button).ClickAsync();
+        await Assertions.Expect(Page.GetByTestId("gcash-balance")).ToHaveTextAsync("₱1,565.00", // 2,000 + 50 - 1,000 + 515
+            new LocatorAssertionsToHaveTextOptions { Timeout = 60000 });
+        var after = await JsonAsync("/api/gcash?utcOffsetMinutes=0");
+        Assert.Equal(8.5m + 1015 - 500, after.GetProperty("drawerTotal").GetDecimal() - before.GetProperty("drawerTotal").GetDecimal());
+        Assert.Equal(30m, after.GetProperty("fees").GetDecimal() - before.GetProperty("fees").GetDecimal());
+        Assert.Equal(salesBefore + 58.5m + 30, (await JsonAsync("/api/dashboard/day?utcOffsetMinutes=0")).GetProperty("day").GetProperty("netSales").GetDecimal());
         await AssertNoBlazorErrorAsync();
     }
 

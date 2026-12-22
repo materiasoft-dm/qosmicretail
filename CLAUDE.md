@@ -557,6 +557,31 @@ and `Tenant.ShowVat` (on) are per business. Item sales and Top-selling items sho
 Every sale is treated as VATable: VAT-exempt medicines and Senior/PWD sales aren't told apart. The setting is online only.
 Migration `AddTenantVat`. Tests: `DiscountTests.Tax_*`, `SellingTests.Vat_*`.
 
+### Cash drawer and GCash (Sales → Cash & GCash, `/gcash`, `GCashLedger`, `GCashApiController` at `api/gcash`)
+
+What the branch's cash drawer and GCash wallet should hold, so the owner can compare it with the real money.
+
+- **Nothing derived is stored.** `GCashLedger.Day` works each balance out live: the account's last **Check** (`GCashEntry`), plus every
+  receipt, refund and entry after it. Earlier receipts don't count. GCash = paid by GCash minus cash-ins; drawer = paid in cash minus
+  cash-outs. A refund goes back the way the sale was paid. Wholesale is left out. `Invoice.GCashAmount` is the GCash part of a split
+  Loyverse receipt (null: `PaymentMethod` says it all).
+- **Cash-ins and cash-outs are products** (`Product.GCashKind`: 1 cash-in, 2 cash-out, 3 fee; set on the product form, or recognised by
+  name in the Loyverse sync, `GCashItems.FromName`). On the Sell page the amount is typed, the fee comes from the fee table
+  (`GCashFeeBrackets`, a fixed fee per amount bracket), one per ticket; a cash-in is paid in cash, a cash-out by GCash. They have no stock,
+  cost or discount. **The amount isn't a sale, only the fee is: any new sales figure must read lines through `GCashLedger.SaleLines`.**
+- **Entries** (`GCashEntryKinds`; `Account` = GCash or Drawer): `Check` sets the balance (the starting amount, or a new one),
+  `Count` only records the difference, `BankDeposit`, `Withdrawal` (owner), `TakenOut` (other), `TopUp` (owner; `FromOther` = paid for
+  from the other account, which goes down). None of them touch sales or profit.
+- **Who may** (`GCashRules.MayRecord`, enforced by the API): `GCASH` opens the page and counts; `GCASH_SET_BALANCE` sets the amounts;
+  `DRAWER_WITHDRAW` records money out of the drawer (staff take it to the bank); `GCASH_OWNER_MONEY` everything else; `GCASH_MANAGE`
+  edits fees and cancels entries. Nobody else can cancel, not even who recorded it, and a cancelled entry stays listed
+  (`IsActive = false`, `CancelledBy`). Migration `AddGCash` grants all of them to the Administrator, Owner and Store Owner roles, and
+  `GCASH` + `DRAWER_WITHDRAW` to roles named Staff.
+- **Bank deposits** (`/gcash/deposits`): by month, to compare with the bank. **Dashboard widget** `CashWidget`: both balances, and
+  "Set amount" (the same dialog) for `GCASH_SET_BALANCE`. "Get latest" on the page runs the Loyverse sync without `CONFIG_LOYVERSE_SYNC`.
+- Offline: entries queue (`POST api/gcash/entries`, once per SyncId, at the time they were made); balances show the last saved copy; fees,
+  cancelling and the Loyverse fetch are online only. Tests: `GCashTests` (unit and E2E), `LoyverseSyncTests`.
+
 ### Customer receipt (`SaleReceipt` in Mercurius.UI, `mercuriusPrint.printReceipt`)
 
 "Print receipt" is on the empty ticket after a sale (the last sale only) and on the invoice page (not for cancelled sales). It is

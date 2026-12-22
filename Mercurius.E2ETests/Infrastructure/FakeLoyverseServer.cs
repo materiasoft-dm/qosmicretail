@@ -119,6 +119,32 @@ public sealed class FakeLoyverseServer : IDisposable
             """;
     }
 
+    public const string CashInVariant = "44444444-4444-4444-4444-444444444444";
+    public const string CashOutVariant = "55555555-5555-5555-5555-555555555555";
+    public const string FeeVariant = "66666666-6666-6666-6666-666666666666";
+    private bool _gcash;
+
+    /// <summary>
+    /// Adds the GCash items (blank price, no stock) and three receipts made "now": a sale paid by GCash (58.50 as
+    /// two payments, 50 of it GCash), a cash-in of 1,000 paid in cash and a cash-out of 500 paid by GCash, both with a fee of 15.
+    /// </summary>
+    public void UseGCash() { lock (_gate) _gcash = true; }
+
+    private static string GCashItem(string variant, string name) =>
+        $$"""
+        ,{"id":"i-{{variant}}","item_name":"{{name}}","description":null,"track_stock":false,"category_id":null,"deleted_at":null,
+           "variants":[{"variant_id":"{{variant}}","sku":"{{name}}","barcode":null,"cost":0,"default_pricing_type":"VARIABLE","default_price":null,
+             "stores":[{"store_id":"s1","pricing_type":"VARIABLE","price":null,"low_stock":null}],"deleted_at":null}]}
+        """;
+
+    private static string GCashReceipt(string number, decimal total, string payments, params (string Variant, decimal Price)[] lines) =>
+        $$"""
+        ,{"receipt_number":"{{number}}","receipt_type":"SALE","refund_for":null,"receipt_date":"{{Iso(DateTime.UtcNow)}}","created_at":"{{Iso(DateTime.UtcNow)}}",
+           "cancelled_at":null,"total_money":{{total}},"note":null,"pos_device_id":"d1",
+           "line_items":[{{string.Join(",", lines.Select(l => $"{{\"id\":\"{Guid.NewGuid()}\",\"variant_id\":\"{l.Variant}\",\"item_name\":\"x\",\"quantity\":1,\"price\":{l.Price},\"cost\":0,\"total_money\":{l.Price}}}"))}}],
+           "payments":[{{payments}}]}
+        """;
+
     /// <summary>Stock received in Loyverse (a delivery), with no sale behind it.</summary>
     public void ReceiveAspirin(int quantity)
     {
@@ -142,7 +168,8 @@ public sealed class FakeLoyverseServer : IDisposable
             {
                 "merchant" => "{\"id\":\"m1\",\"business_name\":\"E2E Pharmacy\",\"currency\":{\"code\":\"PHP\"}}",
                 "categories" => "{\"categories\":[{\"id\":\"c1\",\"name\":\"Loy Pain Relief\"},{\"id\":\"c2\",\"name\":\"Loy Cough\"}],\"cursor\":null}",
-                "items" => Items,
+                "items" => !_gcash ? Items : Items.Insert(Items.LastIndexOf("],\"cursor\":null}", StringComparison.Ordinal),
+                    GCashItem(CashInVariant, "GCash Cash-in") + GCashItem(CashOutVariant, "GCash Cash-out") + GCashItem(FeeVariant, "GCash Fee")),
                 "inventory" => $"{{\"inventory_levels\":[{{\"variant_id\":\"{AspirinVariant}\",\"store_id\":\"s1\",\"in_stock\":{AspirinStock},\"updated_at\":\"2026-12-05T03:15:00.000Z\"}},{{\"variant_id\":\"{OldVariant}\",\"store_id\":\"s1\",\"in_stock\":0}}],\"cursor\":null}}",
                 "pos_devices" => "{\"pos_devices\":[{\"id\":\"d1\",\"name\":\"Front counter\"}],\"cursor\":null}",
                 "receipts" => Receipts,
@@ -186,6 +213,12 @@ public sealed class FakeLoyverseServer : IDisposable
                     .Replace("\"9-1002\",\"receipt_type\":\"SALE\",\"receipt_date\":\"2026-12-02T10:00:00.000Z\",\"cancelled_at\":null",
                              $"\"9-1002\",\"receipt_type\":\"SALE\",\"receipt_date\":\"2026-12-02T10:00:00.000Z\",\"cancelled_at\":{Cancelled("9-1002")}");
                 var end = initial.LastIndexOf("],\"cursor\":null}", StringComparison.Ordinal);
+                if (_gcash)
+                {
+                    later += GCashReceipt("9-2001", 58.5m, "{\"name\":\"GCASH\",\"type\":\"OTHER\",\"money_amount\":50},{\"name\":\"Cash\",\"type\":\"CASH\",\"money_amount\":8.5}", (CoughVariant, 58.5m))
+                        + GCashReceipt("9-2002", 1015, "{\"name\":\"Cash\",\"type\":\"CASH\",\"money_amount\":1015}", (CashInVariant, 1000), (FeeVariant, 15))
+                        + GCashReceipt("9-2003", 515, "{\"name\":\"GCASH\",\"type\":\"OTHER\",\"money_amount\":515}", (CashOutVariant, 500), (FeeVariant, 15));
+                }
                 return initial.Insert(end, later);
             }
         }

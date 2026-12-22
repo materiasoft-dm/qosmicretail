@@ -9,6 +9,7 @@ using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
 using Mercurius.Shared.Configuration;
+using Mercurius.Shared.GCash;
 using Mercurius.Shared.Sales;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -62,6 +63,16 @@ namespace Mercurius.Controllers.Api
                 .Select(d => new DiscountOptionDto { Id = d.Id, Name = d.Name, IsPercentage = d.IsPercentage, Value = d.Value })
                 .ToList();
 
+        // The fee product and fee table, so the till can add the fee to a cash-in or cash-out by itself.
+        [HttpGet("gcash")]
+        public ActionResult<GCashTillDto> GetGCash(CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            var fee = _unitOfWork.Query<Product>().Where(p => p.IsActive && p.GCashKind == GCashItems.Fee)
+                .OrderBy(p => p.Id).Select(p => new { p.Id, p.Name }).FirstOrDefault();
+            return Ok(new GCashTillDto { FeeProductId = fee?.Id, FeeProductName = fee?.Name, Brackets = GCashLedger.Brackets(_unitOfWork) });
+        }
+
         [HttpGet("offline-catalog")]
         public ActionResult<List<OfflineProductDto>> GetOfflineCatalog(CancellationToken ct = default)
         {
@@ -78,7 +89,8 @@ namespace Mercurius.Controllers.Api
                     Category = p.ProductCategory != null ? p.ProductCategory.Name : null,
                     SalePrice = p.CurrentSalePrice,
                     Stock = p.CurrentStock,
-                    LowStockCount = p.LowStockCount
+                    LowStockCount = p.LowStockCount,
+                    GCashKind = p.GCashKind
                 })
                 .ToList();
             return Ok(items);
@@ -127,13 +139,13 @@ namespace Mercurius.Controllers.Api
             if (invoice == null) return null;
             var items = await _unitOfWork.Repository<InvoiceItem>().FindAsync(ii => ii.InvoiceId == invoice.Id, ct);
             var total = items.Sum(ii => ii.CustomTotalPrice ?? ii.SalePrice * ii.Quantity);
-            var paidByCard = PaymentMethods.Normalize(invoice.PaymentMethod, invoice.Notes) == PaymentMethods.Card;
+            var paidInCash = PaymentMethods.Normalize(invoice.PaymentMethod, invoice.Notes) == PaymentMethods.Cash;
             return new CheckoutResultDto
             {
                 InvoiceNumber = invoice.InvoiceNumber,
                 InvoiceId = invoice.Id,
                 Total = total,
-                Change = paidByCard ? 0m : invoice.PaidAmount - total
+                Change = paidInCash ? invoice.PaidAmount - total : 0m
             };
         }
 
@@ -177,8 +189,13 @@ namespace Mercurius.Controllers.Api
             }
 
             var paymentMethod = PaymentMethods.Normalize(request.PaymentMethod);
-            var isCard = paymentMethod == PaymentMethods.Card;
-            var paymentNote = isCard ? "Paid by card" : "Paid by cash";
+            var isCash = paymentMethod == PaymentMethods.Cash;
+            var paymentNote = paymentMethod switch
+            {
+                PaymentMethods.Card => "Paid by card",
+                PaymentMethods.GCash => "Paid by GCash",
+                _ => "Paid by cash"
+            };
             var resolvedNotes = string.IsNullOrWhiteSpace(request.Notes) ? paymentNote : $"{request.Notes} ({paymentNote})";
 
             var productIds = request.Items.Select(i => i.ProductId).Distinct().ToList();
@@ -190,12 +207,19 @@ namespace Mercurius.Controllers.Api
                 return BadRequest(new { error = "An item on this ticket is no longer in the catalog. Remove it and try again." });
             }
 
+            // Money handed over for GCash (or the other way round) is never discounted, and needs its amount.
+            if (request.Items.Any(i => GCashItems.IsGCash(productMap[i.ProductId].GCashKind) && !(i.UnitPrice > 0)))
+                return BadRequest(new { error = "Enter the amount of the GCash cash-in, cash-out or fee." });
+            foreach (var d in discounts) d.ProductIds = d.ProductIds.Where(id => !productMap.TryGetValue(id, out var p) || !GCashItems.IsMoney(p.GCashKind)).ToList();
+            discounts = discounts.Where(d => d.ProductIds.Count > 0).ToList();
+
             // Price every line before writing anything, so a stale ticket can be turned back cleanly.
             var lines = new List<(CartLineRequest Line, Product Product, SaleRecorder.LineQuote Quote, decimal Charged)>();
             foreach (var line in request.Items)
             {
                 var product = productMap[line.ProductId];
                 var quote = await _saleRecorder.QuoteAsync(_unitOfWork, product, line.Quantity, ct);
+                if (GCashItems.IsGCash(product.GCashKind)) quote = quote with { SalePrice = line.UnitPrice!.Value };
                 var charged = keepTicketPrices && line.UnitPrice is decimal paid ? paid : quote.SalePrice;
                 lines.Add((line, product, quote, charged));
             }
@@ -290,7 +314,7 @@ namespace Mercurius.Controllers.Api
                 InvoiceNumber = invoice.InvoiceNumber,
                 InvoiceId = invoice.Id,
                 Total = grandTotal,
-                Change = isCard ? 0m : request.AmountReceived - grandTotal
+                Change = isCash ? request.AmountReceived - grandTotal : 0m
             });
         }
     }

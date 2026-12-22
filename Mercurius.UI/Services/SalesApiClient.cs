@@ -14,6 +14,9 @@ namespace Mercurius.Client.Services
         public async Task<List<DiscountOptionDto>> GetDiscountsAsync() =>
             await _http.GetFromJsonAsync<List<DiscountOptionDto>>("api/sales/discounts") ?? new();
 
+        public async Task<Mercurius.Shared.GCash.GCashTillDto> GetGCashAsync() =>
+            await _http.GetFromJsonAsync<Mercurius.Shared.GCash.GCashTillDto>("api/sales/gcash") ?? new();
+
         // Throws HttpRequestException only when the server couldn't be reached — the caller's cue
         // to queue the sale offline. Anything the server answered comes back as Success/Error;
         // PriceChange is set (and nothing was charged) when the ticket's prices were out of date.

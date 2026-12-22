@@ -39,7 +39,8 @@ namespace Mercurius.Services
             var deleted = (int)StatusCollection.InvoiceStatus.Deleted;
             var invoices = _unitOfWork.Query<Invoice>()
                 .Where(i => i.StatusId != deleted && i.InvoiceDate >= fromUtc && i.InvoiceDate < toUtcExclusive);
-            var items = _unitOfWork.Query<InvoiceItem>();
+            // All items: without the money passed on in GCash cash-ins and cash-outs, which isn't sales.
+            var items = productId.HasValue ? _unitOfWork.Query<InvoiceItem>() : GCashLedger.SaleLines(_unitOfWork);
             if (productId.HasValue) items = items.Where(ii => ii.ProductId == productId.Value);
 
             var lines = await (
