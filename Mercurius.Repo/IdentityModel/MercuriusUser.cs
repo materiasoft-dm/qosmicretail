@@ -43,5 +43,13 @@ namespace Mercurius.Repo.IdentityModel
         // they choose their own, every API but changing it is refused (MustChangePasswordMiddleware)
         // and the app shows only the change-password screen. Cleared by api/account/change-password.
         public bool MustChangePassword { get; set; }
+
+        // The optional PIN for the saved-users sign-in screen, hashed then encrypted (SavedSignIns);
+        // null = off. The count is wrong PINs in a row: at PinRules.MaxFailures only the password works.
+        public string? PinHash { get; set; }
+        public int PinFailedCount { get; set; }
+
+        // Their picture: a file in the business's photo folder (StaffPhotos). Null shows initials.
+        public string? PhotoFilename { get; set; }
     }
 }

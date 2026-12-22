@@ -1,0 +1,19 @@
+@* The PIN and password icons of the saved-users sign-in (inline, so they show offline in the app too). *@
+@if (Pin)
+{
+    <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <circle cx="6" cy="5" r="2" /><circle cx="12" cy="5" r="2" /><circle cx="18" cy="5" r="2" />
+        <circle cx="6" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="18" cy="12" r="2" />
+        <circle cx="12" cy="19" r="2" />
+    </svg>
+}
+else
+{
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="8" cy="15" r="4" /><path d="M11 12 20 3M16 7l3 3" />
+    </svg>
+}
+
+@code {
+    [Parameter] public bool Pin { get; set; }
+}

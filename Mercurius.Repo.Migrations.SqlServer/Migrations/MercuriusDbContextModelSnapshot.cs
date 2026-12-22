@@ -112,6 +112,15 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                     b.Property<bool>("PhoneNumberConfirmed")
                         .HasColumnType("bit");
 
+                    b.Property<string>("PhotoFilename")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<int>("PinFailedCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PinHash")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("SecurityStamp")
                         .HasColumnType("nvarchar(max)");
 

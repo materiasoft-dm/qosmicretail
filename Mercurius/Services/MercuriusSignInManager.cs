@@ -41,6 +41,12 @@ namespace Mercurius.Services
         {
             var result = await base.CheckPasswordSignInAsync(user, password, lockoutOnFailure);
             if (!result.Succeeded) return result;
+            // The right password makes a PIN that was tried wrong too often usable again (SavedSignIns).
+            if (user.PinFailedCount > 0)
+            {
+                user.PinFailedCount = 0;
+                await UserManager.UpdateAsync(user);
+            }
             return !user.IsActive || !await _tenantStatus.IsActiveAsync(user.TenantId) ? SignInResult.NotAllowed : result;
         }
 

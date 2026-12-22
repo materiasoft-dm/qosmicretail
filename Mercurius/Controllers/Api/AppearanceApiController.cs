@@ -61,7 +61,7 @@ namespace Mercurius.Controllers.Api
             if (tenant == null) return NotFound();
 
             await using var stream = file.OpenReadStream();
-            var extension = await ImageExtensionAsync(stream, ct);
+            var extension = await ProductImageStore.ImageExtensionAsync(stream, ct);
             if (extension == null) return BadRequest(new { error = "Only JPG, PNG or WebP photos are supported." });
 
             var previous = tenant.WelcomePhotoFilename;
@@ -89,18 +89,5 @@ namespace Mercurius.Controllers.Api
             Background = WelcomeBackgrounds.Resolve(tenant.WelcomeBackground, tenant.WelcomePhotoFilename != null),
             PhotoUrl = tenant.WelcomePhotoFilename == null ? null : ProductImageStore.Url(tenant.Id, tenant.WelcomePhotoFilename),
         };
-
-        // What the file really is, from its first bytes (the name and content type are the sender's word).
-        private static async Task<string?> ImageExtensionAsync(Stream stream, CancellationToken ct)
-        {
-            var head = new byte[12];
-            var read = await stream.ReadAtLeastAsync(head, head.Length, throwOnEndOfStream: false, ct);
-            stream.Position = 0;
-            if (read < head.Length) return null;
-            if (head.AsSpan().StartsWith(new byte[] { 0xFF, 0xD8, 0xFF })) return ".jpg";
-            if (head.AsSpan().StartsWith(new byte[] { 0x89, 0x50, 0x4E, 0x47 })) return ".png";
-            if (head.AsSpan(0, 4).SequenceEqual("RIFF"u8) && head.AsSpan(8, 4).SequenceEqual("WEBP"u8)) return ".webp";
-            return null;
-        }
     }
 }

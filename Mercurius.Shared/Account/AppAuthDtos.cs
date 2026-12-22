@@ -8,6 +8,8 @@ namespace Mercurius.Shared.Account
         public string Password { get; set; } = "";
         // Shown on the audit trail: "Windows app", "Android app", "iOS app".
         public string? App { get; set; }
+        // Asks for the proof that lets this device show the person on its saved-users screen.
+        public bool SaveUser { get; set; }
     }
 
     public sealed class AppLoginResponse
@@ -17,6 +19,7 @@ namespace Mercurius.Shared.Account
         public string UserId { get; set; } = "";
         public string Email { get; set; } = "";
         public string FullName { get; set; } = "";
+        public SavedUserDto? SavedUser { get; set; }
     }
 
     // One claim of the signed-in user, as the web's cookie would carry it (permissions etc.).

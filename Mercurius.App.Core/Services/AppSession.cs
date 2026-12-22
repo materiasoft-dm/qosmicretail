@@ -21,6 +21,7 @@ namespace Mercurius.App.Core.Services
         private const string ClaimsKey = "auth.claims";
         private const string UserIdKey = "auth.userId";
         private const string IssuedKey = "auth.issuedUtc";
+        private const string SavedUsersKey = "auth.savedUsers";
         private static readonly TimeSpan RefreshTokenAfter = TimeSpan.FromDays(1);
         private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
@@ -67,18 +68,29 @@ namespace Mercurius.App.Core.Services
             }
         }
 
+        /// <param name="saveUser">
+        /// Show them on this device's saved-users screen (false takes them off it); null leaves that as it
+        /// is, only renewing the proof their PIN needs if they're on it.
+        /// </param>
         /// <returns>null when signed in, else what to tell the person.</returns>
-        public async Task<string?> SignInAsync(string email, string password)
+        public Task<string?> SignInAsync(string email, string password, bool? saveUser = null) =>
+            SignInAsync("api/auth/login",
+                new AppLoginRequest { Email = email.Trim(), Password = password, App = _options.AppName, SaveUser = true }, saveUser);
+
+        /// <summary>Someone from the saved users, with their PIN.</summary>
+        public Task<string?> SignInWithPinAsync(SavedUserDto user, string pin) =>
+            SignInAsync("api/auth/pin", new PinSignInRequest { Token = user.Token ?? "", Pin = pin, App = _options.AppName }, saveUser: true);
+
+        private async Task<string?> SignInAsync<TRequest>(string url, TRequest request, bool? saveUser)
         {
             HttpResponseMessage response;
             try
             {
-                response = await _http.PostAsJsonAsync("api/auth/login",
-                    new AppLoginRequest { Email = email.Trim(), Password = password, App = _options.AppName });
+                response = await _http.PostAsJsonAsync(url, request);
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
             {
-                return "Can't reach the Mercurius server. Signing in needs a connection the first time; after that the app works offline.";
+                return "Can't reach the Mercurius server. Signing in needs a connection; once you're signed in the app works offline.";
             }
 
             if (!response.IsSuccessStatusCode)
@@ -107,8 +119,64 @@ namespace Mercurius.App.Core.Services
             if (previousUser != null && previousUser != login.UserId) await ForgetSavedResponsesAsync(previousUser);
 
             await SaveAsync(login.Token, login.UserId, claims);
+            await UpdateSavedUserAsync(login.UserId, login.SavedUser, saveUser);
             return null;
         }
+
+        // ---- the saved-users sign-in screen ----
+
+        /// <summary>The people saved on this device, as last known (so the screen also shows offline).</summary>
+        public async Task<List<SavedUserDto>> GetSavedUsersAsync()
+        {
+            var saved = await _db.GetSettingAsync(SavedUsersKey);
+            try
+            {
+                return saved == null ? new() : JsonSerializer.Deserialize<List<SavedUserDto>>(saved, Json) ?? new();
+            }
+            catch (JsonException)
+            {
+                return new();
+            }
+        }
+
+        /// <summary>Asks the server for their names, pictures and PINs as they are now; offline, keeps what's here.</summary>
+        public async Task<List<SavedUserDto>> RefreshSavedUsersAsync()
+        {
+            var saved = await GetSavedUsersAsync();
+            if (saved.Count == 0) return saved;
+            try
+            {
+                using var response = await _http.PostAsJsonAsync("api/auth/saved-users",
+                    new SavedUsersRequest { Tokens = saved.Select(u => u.Token ?? "").ToList() });
+                if (!response.IsSuccessStatusCode) return saved;
+                var fresh = await response.Content.ReadFromJsonAsync<List<SavedUserDto>>(Json);
+                if (fresh == null) return saved;
+                await SaveSavedUsersAsync(fresh);
+                return fresh;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
+            {
+                return saved;
+            }
+        }
+
+        public async Task<List<SavedUserDto>> ForgetSavedUserAsync(string userId)
+        {
+            var left = (await GetSavedUsersAsync()).Where(u => u.UserId != userId).ToList();
+            await SaveSavedUsersAsync(left);
+            return left;
+        }
+
+        private async Task UpdateSavedUserAsync(string userId, SavedUserDto? user, bool? save)
+        {
+            var saved = await GetSavedUsersAsync();
+            var wasSaved = saved.RemoveAll(u => u.UserId == userId) > 0;
+            if (user != null && (save ?? wasSaved)) saved.Add(user);
+            await SaveSavedUsersAsync(saved.OrderBy(u => u.Name, StringComparer.CurrentCultureIgnoreCase).ToList());
+        }
+
+        private Task SaveSavedUsersAsync(List<SavedUserDto> users) =>
+            _db.SetSettingAsync(SavedUsersKey, users.Count == 0 ? null : JsonSerializer.Serialize(users, Json));
 
         /// <summary>
         /// While online: reloads the claims (a role change since sign-in) and swaps an older token for

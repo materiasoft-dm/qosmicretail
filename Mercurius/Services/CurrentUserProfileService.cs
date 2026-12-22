@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Mercurius.Common.Constants;
+using Mercurius.Repo.IdentityModel;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -48,10 +49,13 @@ namespace Mercurius.Services
             var current = locations.FirstOrDefault(l => l.Id == currentLocationId) ?? locations.FirstOrDefault();
 
             var (address, phone) = await BranchContactAsync(_unitOfWork, current?.Id ?? 0, ct);
+            var userId = user.FindFirstValue(ClaimTypes.NameIdentifier);
+            var photo = _unitOfWork.Query<MercuriusUser>().Where(u => u.Id == userId).Select(u => u.PhotoFilename).FirstOrDefault();
 
             return new CurrentUserDto
             {
                 IsAuthenticated = true,
+                PhotoUrl = photo == null ? null : ProductImageStore.Url(tenantId, photo),
                 UserName = user.Identity.Name,
                 Email = user.FindFirstValue(ClaimTypes.Email) ?? user.Identity.Name,
                 FullName = user.FindFirstValue(ClaimTypes.GivenName) ?? user.Identity.Name,

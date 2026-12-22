@@ -3,6 +3,7 @@
 @inject AccountApiClient Api
 @inject ISnackbar Snackbar
 @inject IAppHost Host
+@inject CurrentUserState CurrentUser
 
 <PageTitle>Account settings</PageTitle>
 
@@ -21,6 +22,10 @@ else
             <MudPaper Class="pa-4" Elevation="2">
                 <MudText Typo="Typo.h6" Class="mb-1">Your details</MudText>
                 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">Signed in as @_profile.Email</MudText>
+                <div class="mb-4">
+                    <PersonPhotoEditor Name="@($"{_profile.FirstName} {_profile.LastName}")" PhotoUrl="@_profile.PhotoUrl"
+                                       PhotoUrlChanged="OnPhotoChanged" Save="Api.SavePhotoAsync" />
+                </div>
                 <MudTextField @bind-Value="_firstName" Label="First name" Variant="Variant.Outlined" Class="mb-3" />
                 <MudTextField @bind-Value="_lastName" Label="Last name (optional)" Variant="Variant.Outlined" Class="mb-3" />
                 <MudTextField @bind-Value="_phone" Label="Phone number" Variant="Variant.Outlined" Class="mb-3" />
@@ -48,6 +53,9 @@ else
                     <BusyButton Variant="Variant.Filled" Color="Color.Primary" Busy="_busy" OnClick="ChangePasswordAsync">Change password</BusyButton>
                 </div>
             </MudPaper>
+            <div class="mt-4">
+                <PinSettings @bind-HasPin="_profile.HasPin" />
+            </div>
         </MudItem>
     </MudGrid>
 }
@@ -69,6 +77,12 @@ else
             _lastName = _profile.LastName ?? string.Empty;
             _phone = _profile.PhoneNumber ?? string.Empty;
         }
+    }
+
+    private void OnPhotoChanged(string? url)
+    {
+        _profile!.PhotoUrl = url;
+        CurrentUser.SetPhoto(url);
     }
 
     private async Task SaveProfileAsync()

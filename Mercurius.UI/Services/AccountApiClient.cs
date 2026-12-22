@@ -27,9 +27,27 @@ namespace Mercurius.Client.Services
         public async Task<(bool Success, string? Error)> ChangePasswordAsync(ChangePasswordRequest request) =>
             await SendAsync(_http.PostAsJsonAsync("api/account/change-password", request), "Couldn't change your password.");
 
+        public async Task<(bool Success, string? Error)> SetPinAsync(SetPinRequest request) =>
+            await SendAsync(_http.PostAsJsonAsync("api/account/pin", request), "Couldn't save your PIN.");
+
+        public async Task<(bool Success, string? Error)> RemovePinAsync() =>
+            await SendAsync(_http.DeleteAsync("api/account/pin"), "Couldn't turn off your PIN.");
+
+        /// <param name="jpeg">null removes the photo.</param>
+        public Task<(UserPhotoDto? Saved, string? Error)> SavePhotoAsync(byte[]? jpeg) =>
+            PhotoUpload.SaveAsync(_http, "api/account/photo", jpeg);
+
         private static async Task<(bool Success, string? Error)> SendAsync(Task<HttpResponseMessage> call, string fallback)
         {
-            var response = await call;
+            HttpResponseMessage response;
+            try
+            {
+                response = await call;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            {
+                return (false, "This needs a connection. Try again when you're back online.");
+            }
             if (response.IsSuccessStatusCode) return (true, null);
             try
             {

@@ -1,0 +1,100 @@
+@* Account settings → PIN: turn it on, change it, turn it off. Setting one asks for the password. Online only. *@
+@inject AccountApiClient Api
+@inject ISnackbar Snackbar
+
+<MudPaper Class="pa-4" Elevation="2" id="pinSettings">
+    <MudText Typo="Typo.h6" Class="mb-1">Sign in with a PIN</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
+        A quicker way in on devices you've signed in to before: choose your picture on the sign-in screen and enter your PIN.
+        Your password always works too. If you forget your PIN, sign in with your password and set a new one here.
+    </MudText>
+    <MudSwitch T="bool" Value="@(HasPin || _editing)" ValueChanged="ToggleAsync" Color="Color.Primary" Disabled="_busy"
+               Label="@(HasPin ? "PIN is on" : "Use a PIN")" />
+
+    @if (_editing)
+    {
+        <MudTextField @bind-Value="_pin" Label="New PIN" HelperText="@PinRules.Hint" InputType="InputType.Password" InputMode="InputMode.numeric"
+                      MaxLength="PinRules.MaxLength" Variant="Variant.Outlined" Class="mb-3 mt-2" autocomplete="off" />
+        <MudTextField @bind-Value="_confirm" Label="Confirm new PIN" InputType="InputType.Password" InputMode="InputMode.numeric"
+                      MaxLength="PinRules.MaxLength" Variant="Variant.Outlined" Class="mb-3" autocomplete="off" />
+        <MudTextField @bind-Value="_password" Label="Your password" HelperText="To make sure it's you." InputType="InputType.Password"
+                      Variant="Variant.Outlined" Class="mb-3" autocomplete="current-password" />
+    }
+    @if (_error != null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mb-3" id="pinError">@_error</MudAlert>
+    }
+    <div class="d-flex justify-end gap-2">
+        @if (_editing)
+        {
+            <BusyButton Variant="Variant.Text" Busy="_busy" OnClick="StopEditing">Cancel</BusyButton>
+            <BusyButton Variant="Variant.Filled" Color="Color.Primary" Busy="_busy" OnClick="SaveAsync" id="savePin">Save PIN</BusyButton>
+        }
+        else if (HasPin)
+        {
+            <BusyButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => { _editing = true; _error = null; })">Change PIN</BusyButton>
+        }
+    </div>
+</MudPaper>
+
+@code {
+    [Parameter] public bool HasPin { get; set; }
+    [Parameter] public EventCallback<bool> HasPinChanged { get; set; }
+
+    private string _pin = string.Empty, _confirm = string.Empty, _password = string.Empty;
+    private string? _error;
+    private bool _editing, _busy;
+
+    private async Task ToggleAsync(bool on)
+    {
+        _error = null;
+        if (on) { _editing = true; return; }
+        if (!HasPin) { StopEditing(); return; }
+        _busy = true;
+        try
+        {
+            var (success, error) = await Api.RemovePinAsync();
+            if (!success) { _error = error; return; }
+            StopEditing();
+            await SetHasPinAsync(false);
+            Snackbar.Add("PIN turned off.", Severity.Success);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = PinRules.Problem(_pin)
+            ?? (_pin != _confirm ? "The PINs don't match." : string.IsNullOrEmpty(_password) ? "Enter your password too." : null);
+        if (_error != null) return;
+        _busy = true;
+        try
+        {
+            var (success, error) = await Api.SetPinAsync(new SetPinRequest { Pin = _pin, CurrentPassword = _password });
+            if (!success) { _error = error; return; }
+            StopEditing();
+            await SetHasPinAsync(true);
+            Snackbar.Add("Your PIN is set. Use it the next time you sign in on this device.", Severity.Success);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private void StopEditing()
+    {
+        _editing = false;
+        _error = null;
+        _pin = _confirm = _password = string.Empty;
+    }
+
+    private async Task SetHasPinAsync(bool value)
+    {
+        HasPin = value;
+        await HasPinChanged.InvokeAsync(value);
+    }
+}

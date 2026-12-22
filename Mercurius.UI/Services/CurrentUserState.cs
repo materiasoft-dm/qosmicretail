@@ -21,6 +21,13 @@ namespace Mercurius.Client.Services
             Changed?.Invoke();
         }
 
+        // Their picture was changed in Account settings: the top bar shows it now.
+        public void SetPhoto(string? photoUrl)
+        {
+            User.PhotoUrl = photoUrl;
+            Changed?.Invoke();
+        }
+
         // Makes the chosen branch the one this user works in (stock, sales and dashboards follow it).
         public async Task<(bool Success, string? Error)> SwitchBranchAsync(int locationId)
         {

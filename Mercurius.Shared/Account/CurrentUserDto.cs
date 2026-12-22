@@ -6,6 +6,8 @@ namespace Mercurius.Shared.Account
         public string? UserName { get; set; }
         public string? Email { get; set; }
         public string? FullName { get; set; }
+        // Their own picture; null shows initials.
+        public string? PhotoUrl { get; set; }
         public List<string> Roles { get; set; } = new();
         public List<string> Pages { get; set; } = new();
         public int TenantId { get; set; }
@@ -46,6 +48,9 @@ namespace Mercurius.Shared.Account
         public string? FirstName { get; set; }
         public string? LastName { get; set; }
         public string? PhoneNumber { get; set; }
+        public string? PhotoUrl { get; set; }
+        // Signing in with a PIN is on (PinRules).
+        public bool HasPin { get; set; }
     }
 
     public class UpdateAccountProfileRequest

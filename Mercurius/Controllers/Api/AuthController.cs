@@ -20,6 +20,8 @@ namespace Mercurius.Controllers.Api
         public string Password { get; set; } = "";
         // Which app is signing in, for the audit trail ("Windows app"); older mobile builds send none.
         public string? App { get; set; }
+        // The installable app: also return what its saved-users screen keeps (SavedSignIns).
+        public bool SaveUser { get; set; }
     }
 
     public class LoginResponse
@@ -29,6 +31,7 @@ namespace Mercurius.Controllers.Api
         public string UserId { get; set; } = "";
         public string Email { get; set; } = "";
         public string FullName { get; set; } = "";
+        public Mercurius.Shared.Account.SavedUserDto? SavedUser { get; set; }
     }
 
     // Issues JWTs for the mobile app to authenticate against Api/SyncController — separate from
@@ -41,14 +44,17 @@ namespace Mercurius.Controllers.Api
         private readonly Mercurius.Services.MercuriusSignInManager _signInManager;
         private readonly IConfiguration _configuration;
         private readonly Mercurius.Services.Auditing.IAuditLogger _auditLogger;
+        private readonly Mercurius.Services.SavedSignIns _savedSignIns;
 
         public AuthController(UserManager<MercuriusUser> userManager, Mercurius.Services.MercuriusSignInManager signInManager,
-            IConfiguration configuration, Mercurius.Services.Auditing.IAuditLogger auditLogger)
+            IConfiguration configuration, Mercurius.Services.Auditing.IAuditLogger auditLogger,
+            Mercurius.Services.SavedSignIns savedSignIns)
         {
             _userManager = userManager;
             _signInManager = signInManager;
             _configuration = configuration;
             _auditLogger = auditLogger;
+            _savedSignIns = savedSignIns;
         }
 
         // Mobile sign-out is local (the app just discards its token), so this exists purely to
@@ -78,9 +84,7 @@ namespace Mercurius.Controllers.Api
         public async Task<IActionResult> Login([FromBody] LoginRequest request, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
-            var appName = string.IsNullOrWhiteSpace(request.App) ? "mobile app" : request.App.Trim();
-            if (appName.Length > 40) appName = appName[..40];
-            var appLabel = char.ToUpperInvariant(appName[0]) + appName[1..];
+            var (appName, appLabel) = AppNames(request.App);
             if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
             {
                 return BadRequest(new { error = "Email or username, and password, are required." });
@@ -120,16 +124,64 @@ namespace Mercurius.Controllers.Api
                 new Mercurius.Services.Auditing.AuditActor(user.Id, user.GetSignInName(), user.TenantId),
                 entityType: "MercuriusUser", entityId: user.Id);
 
-            var (token, expires) = await IssueTokenAsync(user);
+            return Ok(await SignedInAsync(user, request.SaveUser, ct));
+        }
 
-            return Ok(new LoginResponse
+        // Who the app's saved-users screen shows, from the tokens it kept: names, pictures and PINs as
+        // they are now. People deactivated since, and tokens that aren't ours, are left out.
+        [HttpPost("saved-users")]
+        public async Task<ActionResult<List<Mercurius.Shared.Account.SavedUserDto>>> SavedUsers(Mercurius.Shared.Account.SavedUsersRequest request, CancellationToken ct = default)
+        {
+            var tokens = new Dictionary<string, string>();
+            var entries = new List<Mercurius.Services.SavedSignIns.Entry>();
+            foreach (var token in (request.Tokens ?? new()).Take(50))
+            {
+                if (_savedSignIns.ReadToken(token) is { } entry && tokens.TryAdd(entry.U, token)) entries.Add(entry);
+            }
+            var users = await _savedSignIns.DescribeAsync(entries, ct);
+            foreach (var user in users) user.Token = tokens[user.UserId];
+            return Ok(users);
+        }
+
+        // Signing in with a PIN, only with the proof of an earlier password sign-in on that device.
+        [HttpPost("pin")]
+        public async Task<IActionResult> PinSignIn(Mercurius.Shared.Account.PinSignInRequest request, CancellationToken ct = default)
+        {
+            var (appName, _) = AppNames(request.App);
+            var (result, user, triesLeft) = await _savedSignIns.CheckPinAsync(_savedSignIns.ReadToken(request.Token), request.Pin);
+            await Mercurius.Services.PinSignInAudit.LogAsync(_auditLogger, result, user, triesLeft, appName, "MobileApp");
+            if (result == Mercurius.Services.PinResult.Succeeded) return Ok(await SignedInAsync(user!, true, ct));
+            var error = result == Mercurius.Services.PinResult.NotAllowed
+                ? await _signInManager.NotAllowedMessageAsync(user!.GetSignInName())
+                : Mercurius.Services.PinSignInAudit.Message(result, triesLeft);
+            return Unauthorized(new { error });
+        }
+
+        private static (string Name, string Label) AppNames(string? app)
+        {
+            var name = string.IsNullOrWhiteSpace(app) ? "mobile app" : app.Trim();
+            if (name.Length > 40) name = name[..40];
+            return (name, char.ToUpperInvariant(name[0]) + name[1..]);
+        }
+
+        private async Task<LoginResponse> SignedInAsync(MercuriusUser user, bool withSavedUser, CancellationToken ct)
+        {
+            var (token, expires) = await IssueTokenAsync(user);
+            var response = new LoginResponse
             {
                 Token = token,
                 ExpiresAtUtc = expires,
                 UserId = user.Id,
                 Email = user.GetSignInName(),
                 FullName = user.FullName
-            });
+            };
+            if (withSavedUser)
+            {
+                var proof = _savedSignIns.TokenFor(user);
+                response.SavedUser = (await _savedSignIns.DescribeAsync(new[] { _savedSignIns.ReadToken(proof)! }, ct)).FirstOrDefault();
+                if (response.SavedUser != null) response.SavedUser.Token = proof;
+            }
+            return response;
         }
 
         // The installable app swaps its token for a fresh one now and then while online, so a device

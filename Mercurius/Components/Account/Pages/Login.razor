@@ -1,57 +1,189 @@
 @page "/account/login"
 @using System.ComponentModel.DataAnnotations
 @using Mercurius.Repo.IdentityModel
+@using Mercurius.Client.Layout
+@using Mercurius.Services
 @using Mercurius.Services.Auditing
+@using Mercurius.Shared.Account
 @using Microsoft.AspNetCore.Authentication
 @using Microsoft.AspNetCore.Identity
 @inject Mercurius.Services.MercuriusSignInManager SignInManager
+@inject Mercurius.Services.SavedSignIns SavedSignIns
 @inject IAuditLogger AuditLogger
 @inject NavigationManager Nav
 @inject ILogger<Login> Logger
 
 <PageTitle>Sign in · Mercurius</PageTitle>
 
-<h2 class="auth-title">Sign in</h2>
-<p class="auth-subtitle">Welcome back. Sign in with your Mercurius account.</p>
+@* Two ways in: typing a username and password, and choosing yourself from the people saved on this
+   device, then a PIN or password. Which one shows is in the address (view, user, use), so this stays a
+   plain server-rendered page that works without script. *@
 
-@if (_error != null)
+@if (_person != null)
 {
-    <div class="auth-alert" role="alert">@_error</div>
+    <div class="signin-who" id="savedPerson">
+        <PersonAvatar Name="@_person.Name" PhotoUrl="@_person.Photo" Class="person-avatar-lg" />
+        <h2 class="signin-who-name">@_person.Name</h2>
+        <span class="signin-person-login">@_person.SignInName</span>
+    </div>
+    @if (_error != null)
+    {
+        <div class="auth-alert" role="alert">@_error</div>
+    }
+    else if (_note != null)
+    {
+        <p class="signin-note" id="pinNote">@_note</p>
+    }
+    <div class="auth-form">
+        <EditForm Model="Saved" method="post" OnValidSubmit="SavedSignInAsync" FormName="saved">
+            <DataAnnotationsValidator />
+            <input type="hidden" name="Saved.WithPin" value="@(_withPin ? "true" : "false")" />
+            @if (_withPin)
+            {
+                <div class="auth-field">
+                    <label for="pin">PIN</label>
+                    <InputText id="pin" class="signin-pin" type="password" @bind-Value="Saved.Secret" inputmode="numeric" maxlength="@PinRules.MaxLength" autocomplete="one-time-code" aria-required="true" autofocus />
+                    <ValidationMessage For="() => Saved.Secret" />
+                </div>
+            }
+            else
+            {
+                <input type="text" value="@_person.SignInName" autocomplete="username" readonly hidden />
+                <div class="auth-field">
+                    <label for="password">Password</label>
+                    <InputText id="password" type="password" @bind-Value="Saved.Secret" autocomplete="current-password" aria-required="true" autofocus />
+                    <ValidationMessage For="() => Saved.Secret" />
+                </div>
+            }
+            <button type="submit" id="savedSubmit" class="auth-submit">Sign in</button>
+        </EditForm>
+    </div>
+    <nav class="signin-ways" aria-label="Sign in with">
+        <a class="signin-way @(_withPin ? "active" : null)" id="usePin" href="@Link(("user", _person.UserId), ("use", "pin"))" data-enhance-nav="false" aria-current="@(_withPin ? "true" : null)">
+            <SignInWayIcon Pin="true" /> PIN
+        </a>
+        <a class="signin-way @(_withPin ? null : "active")" id="usePassword" href="@Link(("user", _person.UserId), ("use", "password"))" data-enhance-nav="false" aria-current="@(_withPin ? null : "true")">
+            <SignInWayIcon /> Password
+        </a>
+    </nav>
+    <div class="signin-links">
+        <a class="signin-link" id="backToPeople" href="@Link()" data-enhance-nav="false">Not you? Choose someone else</a>
+    </div>
 }
+else if (!_showForm)
+{
+    <h2 class="auth-title">Who's signing in?</h2>
+    <p class="auth-subtitle">@(Managing ? "Remove people who no longer use this device. Their account isn't affected." : "Choose your picture, then enter your PIN or password.")</p>
+    @if (Managing)
+    {
+        <form method="post" @formname="forget" @onsubmit="ForgetAsync">
+            <AntiforgeryToken />
+            <div class="signin-people">
+                @foreach (var person in _people)
+                {
+                    <button type="submit" class="signin-person" name="ForgetUser" value="@person.UserId" aria-label="@($"Remove {person.Name} from this device")">
+                        <span class="signin-person-remove" aria-hidden="true">&times;</span>
+                        <PersonAvatar Name="@person.Name" PhotoUrl="@person.Photo" Class="person-avatar-lg" />
+                        <span class="signin-person-name">@person.Name</span>
+                        <span class="signin-person-login">@person.SignInName</span>
+                    </button>
+                }
+            </div>
+        </form>
+    }
+    else
+    {
+        <div class="signin-people" id="savedPeople">
+            @foreach (var person in _people)
+            {
+                <a class="signin-person" href="@Link(("user", person.UserId))" data-enhance-nav="false">
+                    <PersonAvatar Name="@person.Name" PhotoUrl="@person.Photo" Class="person-avatar-lg" />
+                    <span class="signin-person-name">@person.Name</span>
+                    <span class="signin-person-login">@person.SignInName</span>
+                </a>
+            }
+        </div>
+    }
+    <div class="signin-links">
+        <a class="signin-link" id="useForm" href="@Link(("view", "form"))" data-enhance-nav="false">Use username and password</a>
+        @if (Managing)
+        {
+            <a class="signin-link" href="@Link()" data-enhance-nav="false">Done</a>
+        }
+        else
+        {
+            <a class="signin-link" id="managePeople" href="@Link(("view", "manage"))" data-enhance-nav="false">Remove someone</a>
+        }
+    </div>
+}
+else
+{
+    <h2 class="auth-title">Sign in</h2>
+    <p class="auth-subtitle">Welcome back. Sign in with your Mercurius account.</p>
 
-<div class="auth-form">
-    <EditForm Model="Input" method="post" OnValidSubmit="SignInAsync" FormName="login">
-        <DataAnnotationsValidator />
-        <div class="auth-field">
-            <label for="email">Email or username</label>
-            <InputText id="email" @bind-Value="Input.Email" autocomplete="username" aria-required="true" autocapitalize="none" spellcheck="false" placeholder="name@pharmacy.com or business\username" />
-            <ValidationMessage For="() => Input.Email" />
+    @if (_error != null)
+    {
+        <div class="auth-alert" role="alert">@_error</div>
+    }
+
+    <div class="auth-form">
+        <EditForm Model="Input" method="post" OnValidSubmit="SignInAsync" FormName="login">
+            <DataAnnotationsValidator />
+            <div class="auth-field">
+                <label for="email">Email or username</label>
+                <InputText id="email" @bind-Value="Input.Email" autocomplete="username" aria-required="true" autocapitalize="none" spellcheck="false" placeholder="name@pharmacy.com or business\username" />
+                <ValidationMessage For="() => Input.Email" />
+            </div>
+            <div class="auth-field">
+                <label for="password">Password</label>
+                <InputText id="password" type="password" @bind-Value="Input.Password" autocomplete="current-password" aria-required="true" />
+                <ValidationMessage For="() => Input.Password" />
+            </div>
+            <label class="auth-check" for="rememberMe">
+                <InputCheckbox id="rememberMe" @bind-Value="Input.RememberMe" /> Keep me signed in
+            </label>
+            <label class="auth-check" for="saveUser">
+                <InputCheckbox id="saveUser" @bind-Value="Input.SaveUser" /> Show me on this device's sign-in screen
+            </label>
+            <button type="submit" id="loginSubmit" class="auth-submit">Sign in</button>
+        </EditForm>
+    </div>
+    @if (_people.Count > 0)
+    {
+        <div class="signin-links">
+            <a class="signin-link" id="backToPeople" href="@Link()" data-enhance-nav="false">Choose from saved users</a>
         </div>
-        <div class="auth-field">
-            <label for="password">Password</label>
-            <InputText id="password" type="password" @bind-Value="Input.Password" autocomplete="current-password" aria-required="true" />
-            <ValidationMessage For="() => Input.Password" />
-        </div>
-        <label class="auth-check" for="rememberMe">
-            <InputCheckbox id="rememberMe" @bind-Value="Input.RememberMe" /> Keep me signed in
-        </label>
-        <button type="submit" id="loginSubmit" class="auth-submit">Sign in</button>
-    </EditForm>
-</div>
+    }
+}
 
 @code {
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
 
-    [SupplyParameterFromForm] private LoginInput Input { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "login")] private LoginInput Input { get; set; } = default!;
 
     [SupplyParameterFromQuery(Name = "ReturnUrl")] private string? ReturnUrl { get; set; }
 
-    private string? _error;
+    [SupplyParameterFromForm(FormName = "saved")] private SavedInput Saved { get; set; } = default!;
+    [SupplyParameterFromForm(FormName = "forget")] private string? ForgetUser { get; set; }
+
+    // "form" = username and password, "manage" = remove saved people; nothing = the saved people, if any.
+    [SupplyParameterFromQuery(Name = "view")] private string? View { get; set; }
+    [SupplyParameterFromQuery(Name = "user")] private string? UserId { get; set; }
+    [SupplyParameterFromQuery(Name = "use")] private string? Use { get; set; }
+
+    private string? _error, _note;
+    private List<SavedSignIns.Entry> _entries = new();
+    private List<SavedUserDto> _people = new();
+    private SavedUserDto? _person;
+    private bool _showForm, _withPin;
+
+    private bool Managing => View == "manage";
 
     protected override async Task OnInitializedAsync()
     {
         // The posted values on submit; a fresh form on first load.
         Input ??= new LoginInput();
+        Saved ??= new SavedInput();
         if (HttpMethods.IsGet(HttpContext.Request.Method))
         {
             // "Keep me signed in" starts ticked: Mercurius is usually installed as an app on a counter
@@ -59,26 +191,103 @@
             // signing in again. Set only on the empty form — an unticked box posts nothing, so a
             // default on the model would make it impossible to untick.
             Input.RememberMe = true;
+            Input.SaveUser = true;
             // Clear any half-finished external sign-in so this one starts clean.
             await HttpContext.SignOutAsync(IdentityConstants.ExternalScheme);
         }
+
+        _entries = SavedSignIns.Read(HttpContext);
+        await LoadPeopleAsync();
+        var postedForm = HttpMethods.IsPost(HttpContext.Request.Method) && HttpContext.Request.HasFormContentType
+            && HttpContext.Request.Form["_handler"] == "login";
+        _showForm = _people.Count == 0 || View == "form" || postedForm;
+        if (!_showForm && !Managing) ShowPerson(UserId);
     }
 
-    private async Task SignInAsync()
+    private async Task LoadPeopleAsync() => _people = await SavedSignIns.DescribeAsync(_entries, HttpContext.RequestAborted);
+
+    private void ShowPerson(string? userId)
+    {
+        _person = _people.FirstOrDefault(p => p.UserId == userId);
+        if (_person == null) return;
+        _withPin = _person.PinReady && Use != "password";
+        _note = Use == "password" || _withPin ? null
+            : _person.HasPin ? PinSignInAudit.Message(PinResult.PasswordNeeded, 0)
+            : Use == "pin" ? "You haven't set a PIN yet. Sign in with your password, then turn it on in Account settings."
+            : null;
+    }
+
+    private string Link(params (string Key, string Value)[] query)
+    {
+        var all = query.Select(q => $"{q.Key}={Uri.EscapeDataString(q.Value)}").ToList();
+        if (!string.IsNullOrEmpty(ReturnUrl)) all.Add($"ReturnUrl={Uri.EscapeDataString(ReturnUrl)}");
+        return all.Count == 0 ? "account/login" : $"account/login?{string.Join('&', all)}";
+    }
+
+    private void ForgetAsync()
+    {
+        if (!string.IsNullOrEmpty(ForgetUser)) SavedSignIns.Forget(HttpContext, ForgetUser);
+        var othersLeft = _people.Any(p => p.UserId != ForgetUser);
+        Nav.NavigateTo(othersLeft ? Link(("view", "manage")) : Link());
+    }
+
+    // Someone chosen from the saved people, with their PIN or password.
+    private async Task SavedSignInAsync()
+    {
+        var entry = _entries.FirstOrDefault(e => e.U == _person?.UserId);
+        if (_person == null || entry == null)
+        {
+            Nav.NavigateTo(Link());
+            return;
+        }
+        var secret = Saved.Secret;
+        Saved.Secret = string.Empty;   // never sent back in the page
+
+        if (Saved.WithPin)
+        {
+            var (result, user, triesLeft) = await SavedSignIns.CheckPinAsync(entry, secret);
+            await PinSignInAudit.LogAsync(AuditLogger, result, user, triesLeft, "web app", "Web");
+            if (result == PinResult.Succeeded)
+            {
+                await SignInManager.SignInAsync(user!, entry.K, "pin");
+                SavedSignIns.Remember(HttpContext, user!, entry.K);
+                Nav.NavigateTo(LocalReturnUrl(ReturnUrl));
+                return;
+            }
+            _error = result == PinResult.NotAllowed
+                ? await SignInManager.NotAllowedMessageAsync(_person.SignInName)
+                : PinSignInAudit.Message(result, triesLeft);
+            // After too many wrong PINs the password box takes over.
+            await LoadPeopleAsync();
+            ShowPerson(entry.U);
+            return;
+        }
+
+        await PasswordAsync(_person.SignInName, secret, entry.K, saveUser: true);
+    }
+
+    private Task SignInAsync() => PasswordAsync(Input.Email, Input.Password, Input.RememberMe, Input.SaveUser);
+
+    private async Task PasswordAsync(string signInName, string password, bool keepSignedIn, bool saveUser)
     {
         // Repeated failures trigger Identity's lockout (5 attempts, 15 minutes — see Program.cs).
-        var result = await SignInManager.PasswordSignInAsync(Input.Email, Input.Password, Input.RememberMe, lockoutOnFailure: true);
+        var result = await SignInManager.PasswordSignInAsync(signInName, password, keepSignedIn, lockoutOnFailure: true);
         if (result.Succeeded)
         {
             Logger.LogInformation("User signed in.");
-            await AuditAsync(AuditActions.LoginSucceeded, $"Signed in to the web app as {Input.Email}");
+            await AuditAsync(signInName, AuditActions.LoginSucceeded, $"Signed in to the web app as {signInName}");
+            if (await SignInManager.FindUserAsync(signInName) is { } user)
+            {
+                if (saveUser) SavedSignIns.Remember(HttpContext, user, keepSignedIn);
+                else SavedSignIns.Forget(HttpContext, user.Id);
+            }
             Nav.NavigateTo(LocalReturnUrl(ReturnUrl));
             return;
         }
         if (result.IsLockedOut)
         {
             Logger.LogWarning("User account locked out.");
-            await AuditAsync(AuditActions.LockedOut, $"Web sign-in blocked — account locked out: {Input.Email}");
+            await AuditAsync(signInName, AuditActions.LockedOut, $"Web sign-in blocked — account locked out: {signInName}");
             Nav.NavigateTo("account/lockout");
             return;
         }
@@ -87,22 +296,22 @@
         {
             // Only returned once the password was right (MercuriusSignInManager checks IsActive after
             // verifying it), so this doesn't tell a stranger which accounts exist or are inactive.
-            _error = await SignInManager.NotAllowedMessageAsync(Input.Email);
-            await AuditAsync(AuditActions.LoginFailed, $"Web sign-in refused — {(_error.Contains("suspended") ? "business suspended" : "account deactivated")}: {Input.Email}");
+            _error = await SignInManager.NotAllowedMessageAsync(signInName);
+            await AuditAsync(signInName, AuditActions.LoginFailed, $"Web sign-in refused — {(_error.Contains("suspended") ? "business suspended" : "account deactivated")}: {signInName}");
             return;
         }
 
-        await AuditAsync(AuditActions.LoginFailed, $"Failed web sign-in attempt for {Input.Email}");
-        _error = "That sign-in and password don't match an account.";
+        await AuditAsync(signInName, AuditActions.LoginFailed, $"Failed web sign-in attempt for {signInName}");
+        _error = _person != null ? "That password isn't right." : "That sign-in and password don't match an account.";
     }
 
     // The user isn't signed in yet at this point, so name the actor explicitly — or, for an
     // unknown email, record just what was typed.
-    private async Task AuditAsync(string action, string summary)
+    private async Task AuditAsync(string signInName, string action, string summary)
     {
-        var user = await SignInManager.FindUserAsync(Input.Email);
-        var actor = new AuditActor(user?.Id, user?.GetSignInName() ?? Input.Email, user?.TenantId);
-        await AuditLogger.LogAsync(action, summary, new { email = Input.Email, channel = "Web" }, actor,
+        var user = await SignInManager.FindUserAsync(signInName);
+        var actor = new AuditActor(user?.Id, user?.GetSignInName() ?? signInName, user?.TenantId);
+        await AuditLogger.LogAsync(action, summary, new { email = signInName, channel = "Web" }, actor,
             entityType: user != null ? "MercuriusUser" : null, entityId: user?.Id);
     }
 
@@ -123,5 +332,16 @@
         public string Password { get; set; } = string.Empty;
 
         public bool RememberMe { get; set; }
+
+        // Shows this person on the device's saved-users screen (SavedSignIns).
+        public bool SaveUser { get; set; }
+    }
+
+    private sealed class SavedInput
+    {
+        [Required(ErrorMessage = "Enter your PIN or password.")]
+        public string Secret { get; set; } = string.Empty;
+
+        public bool WithPin { get; set; }
     }
 }
