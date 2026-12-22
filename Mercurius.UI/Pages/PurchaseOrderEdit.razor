@@ -46,7 +46,7 @@ else
                     <MudSelectItem T="int?" Value="@((int?)s.Id)">@s.Name</MudSelectItem>
                 }
             </MudSelect>
-            <MudTextField @bind-Value="_notes" Label="Notes (optional)" Variant="Variant.Outlined" AutoGrow="true" Lines="1" MaxLines="5" />
+            <MudTextField @bind-Value="_notes" Label="Notes (optional)" Variant="Variant.Outlined" Sizing="InputSizing.Auto" Lines="1" MaxLines="5" />
         </section>
 
         <section class="po-card">
