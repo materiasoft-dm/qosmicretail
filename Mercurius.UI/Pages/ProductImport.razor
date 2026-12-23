@@ -158,12 +158,10 @@
     // Same key the classic Import page used, so an import started there is picked up here too.
     private const string JobStorageKey = "mercurius_import_job_id";
 
-    private const string SampleCsv =
-        "SKU,Name,Category,Description,Cost,Price,In stock\n" +
-        "AMOX-250,Amoxicillin 250mg Capsule,Medicines,Antibiotic,5.00,8.50,100\n" +
-        "PARA-500,Paracetamol 500mg Tablet,Medicines,Pain reliever,1.20,2.00,250\n";
+    private string SampleCsv =>
+        "SKU,Name,Category,Description,Cost,Price,In stock\n" + CurrentUser.User.Business.SampleImportRows;
 
-    private static readonly string SampleCsvHref = "data:text/csv;charset=utf-8," + Uri.EscapeDataString(SampleCsv);
+    private string SampleCsvHref => "data:text/csv;charset=utf-8," + Uri.EscapeDataString(SampleCsv);
 
     private IBrowserFile? _file;
     private bool _updateExisting;

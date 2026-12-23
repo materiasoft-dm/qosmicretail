@@ -905,8 +905,12 @@ async Task SeedDataAsync(WebApplication app)
             }
         }
 
-        // Seed pharmacy reference data (categories, custom fields, dosage forms)
-        await PharmacySeedData.SeedAsync(unitOfWork, dbContext, defaultTenant.Id, logger);
+        // Seed pharmacy reference data (categories, custom fields, dosage forms). Other businesses get their
+        // type's when they are created (TenantProvisioningService).
+        if (defaultTenant.BusinessType == Mercurius.Shared.Configuration.BusinessTypes.Pharmacy)
+        {
+            await PharmacySeedData.SeedAsync(unitOfWork, dbContext, defaultTenant.Id, logger);
+        }
 
         // Seed InvoiceStatuses — a required FK on both Invoice and InvoiceItem (StatusId).
         // This was missing entirely, so any invoice creation (NewSale, sync push) would fail

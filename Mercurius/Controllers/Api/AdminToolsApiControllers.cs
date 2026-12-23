@@ -12,6 +12,7 @@ using Mercurius.Services;
 using Mercurius.Services.Admin;
 using Mercurius.Shared.Account;
 using Mercurius.Shared.Admin;
+using Mercurius.Shared.Configuration;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
@@ -122,12 +123,16 @@ namespace Mercurius.Controllers.Api
             {
                 return BadRequest(new { error = "Enter a valid admin email address." });
             }
+            if (!BusinessTypes.IsValid(request.BusinessType))
+            {
+                return BadRequest(new { error = "Choose what type of business it is." });
+            }
             var detailsError = ValidateDetails(request.Address, request.ContactNumber);
             if (detailsError != null) return BadRequest(new { error = detailsError });
 
             var result = await _provisioning.CreateAsync(request.TenantName, request.FirstLocationName,
                 request.Address, request.ContactNumber, request.AdminEmail!.Trim(), request.AdminPassword, ct,
-                request.RequirePasswordChange);
+                request.BusinessType!, request.TracksExpiry, request.RequirePasswordChange);
             if (!result.Succeeded)
             {
                 return BadRequest(new { error = string.Join(" ", result.Errors) });
@@ -145,6 +150,11 @@ namespace Mercurius.Controllers.Api
             var detailsError = ValidateDetails(request.Address, request.ContactNumber);
             if (detailsError != null) return BadRequest(new { error = detailsError });
 
+            if (request.BusinessType != null && !BusinessTypes.IsValid(request.BusinessType))
+            {
+                return BadRequest(new { error = "Choose what type of business it is." });
+            }
+
             var tenant = await _dbContext.Tenants.IgnoreQueryFilters().FirstOrDefaultAsync(t => t.Id == id, ct);
             if (tenant == null) return NotFound();
 
@@ -157,7 +167,12 @@ namespace Mercurius.Controllers.Api
             tenant.Name = request.Name.Trim();
             tenant.Address = string.IsNullOrWhiteSpace(request.Address) ? null : request.Address.Trim();
             tenant.ContactNumber = string.IsNullOrWhiteSpace(request.ContactNumber) ? null : request.ContactNumber.Trim();
+            // A new type changes wording and what is shown, never existing categories, fields or products.
+            var typeChanged = request.BusinessType != null && request.BusinessType != tenant.BusinessType;
+            if (typeChanged) tenant.BusinessType = request.BusinessType!;
+            if (request.TracksExpiry is bool tracksExpiry) tenant.TracksExpiry = tracksExpiry;
             await _dbContext.SaveChangesAsync(ct);
+            if (typeChanged) await _provisioning.AddStarterCatalogAsync(tenant.Id, tenant.BusinessType, ct);
 
             var branches = await _dbContext.Locations.IgnoreQueryFilters().CountAsync(l => l.TenantId == id, ct);
             var users = await _dbContext.Users.CountAsync(u => u.TenantId == id, ct);
@@ -242,6 +257,8 @@ namespace Mercurius.Controllers.Api
             Name = t.Name,
             Address = t.Address,
             ContactNumber = t.ContactNumber,
+            BusinessType = t.BusinessType,
+            TracksExpiry = t.TracksExpiry,
             SignInName = t.SignInName,
             IsActive = t.IsActive,
             CreatedDate = t.CreatedDate,

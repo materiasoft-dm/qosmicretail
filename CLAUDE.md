@@ -421,6 +421,24 @@ and make changes. An API key (`Authorization: Bearer merc_...`) is the other way
 - Limit: 120 requests a minute per key. Dates are UTC+8 (`DefaultUtcOffsetMinutes`). With Loyverse, the next sync overwrites product edits; Claude is told to say so.
 - Like a key, a sign-in outlives a password change; Disconnect or deactivating the user ends it. Migration `AddClaudeSignIn`. Tests: `ClaudeConnectionTests` (E2E), `ClaudeToolsTests`.
 
+### Business types (Settings → Tenants; `BusinessTypes` in Mercurius.Shared, `StarterCatalog`, `TenantBusiness`)
+
+The platform admin picks what a new business is (`Tenant.BusinessType`: `pharmacy`, `retail`, `food`; the API refuses a tenant without
+one) and whether it tracks batch numbers and expiry dates (`Tenant.TracksExpiry`; on for pharmacy and food, off for retail). Online only.
+
+- **Starter categories and fields** are created with the tenant, in its transaction (`TenantProvisioningService.AddStarterCatalogAsync`,
+  lists in `Mercurius/Models/StarterCatalog.cs`, pharmacy's in `PharmacySeedData`). They are ordinary categories and category fields:
+  the business changes them in Settings. Changing the type later never touches existing ones; starters are only added when it has no
+  categories. **A new type = one `BusinessTypes` entry plus its starter list.**
+- **Wording** comes from the `BusinessTypeInfo` (tagline, examples, import sample, whether customers have health details). Pages read
+  `CurrentUser.Business` / `TracksExpiry` (sent with `api/account/me`, so they work offline too); server code uses
+  `TenantBusiness.OfAsync`. Don't write "medicine", "batch" or "expiry" into a shared screen without checking these.
+- **With expiry off, batches still exist**: FIFO cost and price depend on them. Only the batch number and expiry date are hidden and not
+  asked for ("Deliveries" instead of "Batches"), what a request sends for them is dropped, and the receipt reader isn't asked for them.
+  Turning it on again shows what was saved. Cost and profit are the same either way.
+- The startup pharmacy seed only runs when the default tenant is a pharmacy. Demo business is always a pharmacy.
+- Migration `AddTenantBusinessType` (existing tenants: pharmacy, expiry on). Tests: `BusinessTypeTests` (E2E), `ReceiptPromptTests`.
+
 ### Demo business (Platform Admin → Demo business, `DemoBusinessApiController`, `Services/Admin/DemoData/`)
 
 For sales demos: `POST api/platform/demo-business` (platform admins only, online only) provisions a new tenant

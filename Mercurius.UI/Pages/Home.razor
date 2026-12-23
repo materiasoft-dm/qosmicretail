@@ -304,7 +304,7 @@ else
                                     @foreach (var shortcut in Shortcuts.Where(s => s.Visible(_user)))
                                     {
                                         <a class="shortcut" href="@shortcut.Href">
-                                            <i class="bi @shortcut.Icon"></i>
+                                            <i class="bi @(shortcut.Href == "products/new" ? CurrentUser.User.Business.ProductIcon : shortcut.Icon)"></i>
                                             <span>@shortcut.Text</span>
                                         </a>
                                     }

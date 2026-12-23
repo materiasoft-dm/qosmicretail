@@ -1,0 +1,32 @@
+@* Chooses a business's type and whether it keeps batch numbers and expiry dates (Settings → Tenants).
+   Picking a type sets the switch to that type's usual setting; it can be changed after. *@
+<div class="@Class">
+    <MudSelect T="string" Value="Type" ValueChanged="OnTypeChangedAsync" Label="Business type" Variant="Variant.Outlined" Required="true"
+               ToStringFunc="@(key => key == null ? "" : BusinessTypes.Of(key).Label)"
+               HelperText="@(Type == null ? "Sets its product fields, starter categories and wording." : BusinessTypes.Of(Type).Description)">
+        @foreach (var type in BusinessTypes.All)
+        {
+            <MudSelectItem T="string" Value="@type.Key">@type.Label</MudSelectItem>
+        }
+    </MudSelect>
+    @if (Type != null)
+    {
+        <MudSwitch T="bool" Value="TracksExpiry" ValueChanged="TracksExpiryChanged" Color="Color.Primary" Class="mt-2"
+                   Label="Track batch numbers and expiry dates" />
+    }
+</div>
+
+@code {
+    [Parameter] public string? Type { get; set; }
+    [Parameter] public EventCallback<string?> TypeChanged { get; set; }
+    [Parameter] public bool TracksExpiry { get; set; }
+    [Parameter] public EventCallback<bool> TracksExpiryChanged { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private async Task OnTypeChangedAsync(string? type)
+    {
+        if (type == null || type == Type) return;
+        await TypeChanged.InvokeAsync(type);
+        await TracksExpiryChanged.InvokeAsync(BusinessTypes.Of(type).TracksExpiry);
+    }
+}

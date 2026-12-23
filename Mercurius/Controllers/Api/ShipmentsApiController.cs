@@ -109,6 +109,7 @@ namespace Mercurius.Controllers.Api
                 && (await _authorization.AuthorizeAsync(User, Mercurius.Common.ModuleRegistry.Pages.CONFIG_RECEIPT_READER)).Succeeded)
                 choice = model;
 
+            var business = await Mercurius.Services.TenantBusiness.OfAsync(_unitOfWork, User, ct);
             string? failure = null;
             if (choice != ReceiptReaderModels.GoogleVision)
             {
@@ -127,11 +128,11 @@ namespace Mercurius.Controllers.Api
                     {
                         var id = ReceiptReaderModels.ModelId(choice);
                         var result = isClaude
-                            ? await _claudeReader.ReadAsync(image, products, key, id, ct, examples)
-                            : await _chatReader.ReadAsync(image, products, key, id, isGemini ? Mercurius.Services.ChatReceiptReader.Gemini : Mercurius.Services.ChatReceiptReader.Nvidia, ct, examples);
+                            ? await _claudeReader.ReadAsync(image, products, key, id, business, ct, examples)
+                            : await _chatReader.ReadAsync(image, products, key, id, isGemini ? Mercurius.Services.ChatReceiptReader.Gemini : Mercurius.Services.ChatReceiptReader.Nvidia, business, ct, examples);
                         Mercurius.Services.ReceiptNameMemory.Apply(result, savedLookup, known);
                         result.ReadBy = name;
-                        return Ok(result);
+                        return Ok(ForBusiness(result, business));
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
@@ -153,7 +154,7 @@ namespace Mercurius.Controllers.Api
                 var matched = Mercurius.Services.ReceiptLineMatcher.Match(text, products,
                     savedLookup.Where(k => known.ContainsKey(k.Value)).ToDictionary(k => k.Key, k => known[k.Value]));
                 matched.ReadBy = failure == null ? "Google Cloud Vision" : $"Google Cloud Vision ({failure})";
-                return Ok(matched);
+                return Ok(ForBusiness(matched, business));
             }
             catch (Mercurius.Services.ReceiptOcrNotConfiguredException)
             {
@@ -169,6 +170,15 @@ namespace Mercurius.Controllers.Api
                 return StatusCode(StatusCodes.Status502BadGateway,
                     new { error = "Google Cloud Vision couldn't be reached. Check the connection and try again." });
             }
+        }
+
+        // Whatever the reader answered, a business that doesn't keep batch numbers and expiry dates isn't given them.
+        private static ReceiptScanResponseDto ForBusiness(ReceiptScanResponseDto result, Mercurius.Services.TenantBusiness business)
+        {
+            if (business.TracksExpiry) return result;
+            foreach (var suggestion in result.Suggestions) (suggestion.BatchNumber, suggestion.ExpiryDate) = (null, null);
+            foreach (var line in result.Unmatched) (line.BatchNumber, line.ExpiryDate) = (null, null);
+            return result;
         }
 
         private static bool IsSupportedReceiptImage(byte[] image) =>

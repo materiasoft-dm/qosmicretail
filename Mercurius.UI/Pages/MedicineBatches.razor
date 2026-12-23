@@ -2,15 +2,16 @@
 @attribute [Authorize]
 @inject MedicineBatchesApiClient Api
 @inject ISnackbar Snackbar
+@inject CurrentUserState CurrentUser
 
-<PageTitle>Medicine Batches</PageTitle>
+<PageTitle>@Title</PageTitle>
 
 <BackButton Fallback="@($"products/{ProductId}")" />
 
 <div class="d-flex justify-content-between align-items-center mb-4">
-    <MudText Typo="Typo.h4">Batches — @(_result?.ProductName ?? "...")</MudText>
+    <MudText Typo="Typo.h4">@Title — @(_result?.ProductName ?? "...")</MudText>
     <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _showCreate = true)">
-        Add Batch
+        @(TracksExpiry ? "Add Batch" : "Add stock")
     </BusyButton>
 </div>
 
@@ -18,8 +19,11 @@
 {
     <MudPaper Class="pa-4 mb-4" Elevation="2">
         <MudGrid>
+            @if (TracksExpiry)
+            {
             <MudItem xs="12" md="2"><MudTextField @bind-Value="_batchNumber" Label="Batch #" Variant="Variant.Outlined" /></MudItem>
             <MudItem xs="12" md="2"><MudDatePicker @bind-Date="_expiryDate" Label="Expiry" Variant="Variant.Outlined" /></MudItem>
+            }
             <MudItem xs="12" md="2"><MudNumericField @bind-Value="_unitCost" Min="0" Format="N2" Label="Unit cost" Variant="Variant.Outlined" /></MudItem>
             <MudItem xs="12" md="2"><MudNumericField @bind-Value="_unitSalePrice" Min="0" Format="N2" Label="Unit sale price" Variant="Variant.Outlined" /></MudItem>
             <MudItem xs="12" md="2"><MudNumericField @bind-Value="_initialQuantity" Min="0" Format="N2" Label="Quantity" Variant="Variant.Outlined" /></MudItem>
@@ -38,23 +42,29 @@
 <MudPaper Class="pa-2" Elevation="2">
     <MudTable Items="@(_more.Take(_result?.Items))" Loading="@(_result is null)" Hover="true" Dense="true">
         <HeaderContent>
-            <MudTh>Batch #</MudTh>
-            <MudTh>Expiry</MudTh>
+            @if (TracksExpiry)
+            {
+                <MudTh>Batch #</MudTh>
+                <MudTh>Expiry</MudTh>
+            }
             <MudTh>Received</MudTh>
             <MudTh Style="text-align:right;">Cost</MudTh>
             <MudTh Style="text-align:right;">Sale price</MudTh>
             <MudTh Style="text-align:right;">Remaining / Initial</MudTh>
         </HeaderContent>
         <RowTemplate>
+            @if (TracksExpiry)
+            {
             <MudTd DataLabel="Batch #">@context.BatchNumber</MudTd>
             <MudTd DataLabel="Expiry">@(context.ExpiryDate.Year >= 9000 ? "No expiry" : context.ExpiryDate.ToString("yyyy-MM-dd"))</MudTd>
+            }
             <MudTd DataLabel="Received">@context.ReceivedDate.ToString("yyyy-MM-dd")</MudTd>
             <MudTd DataLabel="Cost" Style="text-align:right;">@Money.Format(context.UnitCost)</MudTd>
             <MudTd DataLabel="Sale price" Style="text-align:right;">@Money.Format(context.UnitSalePrice)</MudTd>
             <MudTd DataLabel="Remaining / Initial" Style="text-align:right;">@context.RemainingQuantity / @context.InitialQuantity</MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <MudText>No batches yet.</MudText>
+            <MudText>@(TracksExpiry ? "No batches yet." : "No deliveries yet.")</MudText>
         </NoRecordsContent>
     </MudTable>
     <InfiniteScroll Shown="_more.ShownOf(_result?.Items)" Total="@(_result?.Items?.Count ?? 0)" OnLoadMore="_more.LoadMoreAsync" />
@@ -64,6 +74,10 @@
     // No pager: rows are revealed as the list is scrolled (InfiniteScroll under the table).
     private readonly ClientInfinite _more = new();
     [Parameter] public int ProductId { get; set; }
+
+    // Off: the same rows as deliveries, oldest first, without batch numbers and expiry dates.
+    private bool TracksExpiry => CurrentUser.User.TracksExpiry;
+    private string Title => TracksExpiry ? "Batches" : "Deliveries";
 
     private MedicineBatchListResultDto? _result;
     private bool _showCreate;
@@ -77,7 +91,12 @@
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
         await LoadAsync();
     }
-    private async Task LoadAsync() => _result = await Api.GetAsync(ProductId);
+    private async Task LoadAsync()
+    {
+        var result = await Api.GetAsync(ProductId);
+        if (!TracksExpiry && result != null) result.Items = result.Items.OrderBy(b => b.ReceivedDate).ToList();
+        _result = result;
+    }
 
     private async Task Submit()
     {
@@ -93,7 +112,7 @@
         if (!success) { _error = error; return; }
         _showCreate = false;
         _batchNumber = string.Empty; _unitCost = _unitSalePrice = _initialQuantity = 0;
-        Snackbar.Add("Batch added.", Severity.Success);
+        Snackbar.Add(TracksExpiry ? "Batch added." : "Stock added.", Severity.Success);
         await LoadAsync();
     }
 }

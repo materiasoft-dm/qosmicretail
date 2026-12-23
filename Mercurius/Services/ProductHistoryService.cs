@@ -61,7 +61,7 @@ namespace Mercurius.Services
         public ProductHistoryService(IUnitOfWork unitOfWork) => _unitOfWork = unitOfWork;
 
         public sealed record Request(int ProductId, int TenantId, ISet<string> Kinds, DateTime? FromUtc, DateTime? ToUtcExclusive,
-            int Skip, int Take, bool ShowCost);
+            int Skip, int Take, bool ShowCost, bool TracksExpiry = true);
 
         public async Task<ProductHistoryDto?> GetAsync(Request r, CancellationToken ct)
         {
@@ -261,9 +261,9 @@ namespace Mercurius.Services
                 {
                     Kind = ProductHistoryKinds.Batch,
                     DateUtc = b.ReceivedDate,
-                    Title = "Batch added",
-                    Detail = Join($"Batch {b.BatchNumber}",
-                        b.ExpiryDate >= MedicineBatch.NoExpiry.AddDays(-1) ? "no expiry" : $"expires {b.ExpiryDate:yyyy-MM-dd}",
+                    Title = r.TracksExpiry ? "Batch added" : "Stock added",
+                    Detail = Join(r.TracksExpiry ? $"Batch {b.BatchNumber}" : null,
+                        !r.TracksExpiry ? null : b.ExpiryDate >= MedicineBatch.NoExpiry.AddDays(-1) ? "no expiry" : $"expires {b.ExpiryDate:yyyy-MM-dd}",
                         $"sells at {Money(b.UnitSalePrice)}"),
                     StockChange = b.InitialQuantity,
                     Amount = r.ShowCost ? b.UnitCost : null,

@@ -37,7 +37,7 @@ namespace Mercurius.Controllers.Api
             if (product == null) return NotFound();
 
             var items = _unitOfWork.Query<MedicineBatch>().Where(b => b.ProductId == productId)
-                .OrderBy(b => b.ExpiryDate)
+                .OrderBy(b => b.ExpiryDate).ThenBy(b => b.ReceivedDate)
                 .Select(b => new MedicineBatchDto
                 {
                     Id = b.Id,
@@ -62,7 +62,13 @@ namespace Mercurius.Controllers.Api
 
         private async Task<IActionResult> CreateBatchAsync(CreateMedicineBatchRequest request, CancellationToken ct)
         {
-            if (string.IsNullOrWhiteSpace(request.BatchNumber) || request.InitialQuantity <= 0)
+            // A business that doesn't keep batch numbers and expiry dates isn't asked for them.
+            var tracksExpiry = (await Mercurius.Services.TenantBusiness.OfAsync(_unitOfWork, User, ct)).TracksExpiry;
+            if (!tracksExpiry && request.InitialQuantity <= 0)
+            {
+                return BadRequest(new { error = "Enter a quantity above 0." });
+            }
+            if ((tracksExpiry && string.IsNullOrWhiteSpace(request.BatchNumber)) || request.InitialQuantity <= 0)
             {
                 return BadRequest(new { error = "Batch number and a positive initial quantity are required." });
             }
@@ -77,8 +83,8 @@ namespace Mercurius.Controllers.Api
             var batch = new MedicineBatch
             {
                 ProductId = request.ProductId,
-                BatchNumber = request.BatchNumber,
-                ExpiryDate = request.ExpiryDate,
+                BatchNumber = tracksExpiry ? request.BatchNumber : $"ADD-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                ExpiryDate = tracksExpiry ? request.ExpiryDate : MedicineBatch.NoExpiry,
                 UnitCost = request.UnitCost,
                 UnitSalePrice = request.UnitSalePrice,
                 InitialQuantity = request.InitialQuantity,

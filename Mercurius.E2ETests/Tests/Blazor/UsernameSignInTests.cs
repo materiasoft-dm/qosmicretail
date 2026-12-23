@@ -30,7 +30,7 @@ public class UsernameSignInTests : BlazorTestBase
         var email = $"owner-{Guid.NewGuid():N}@example.com";
         var response = await Page.APIRequest.PostAsync("/api/platform/tenants", new APIRequestContextOptions
         {
-            DataObject = new { tenantName = name, firstLocationName = "Main", adminEmail = email, adminPassword = OwnerPassword, requirePasswordChange = false }
+            DataObject = new { tenantName = name, businessType = "pharmacy", firstLocationName = "Main", adminEmail = email, adminPassword = OwnerPassword, requirePasswordChange = false }
         });
         Assert.True(response.Ok, await response.TextAsync());
         var json = (await response.JsonAsync())!.Value;

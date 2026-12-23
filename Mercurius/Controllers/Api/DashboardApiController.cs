@@ -64,6 +64,7 @@ namespace Mercurius.Controllers.Api
                 .Where(w => w.Permission == null || User.HasClaim(MercuriusClaimTypes.AccessPages, w.Permission))
                 .Select(w => w.Widget)
                 .ToHashSet();
+            if (!(await Mercurius.Services.TenantBusiness.OfAsync(_unitOfWork, User, ct)).TracksExpiry) visible.Remove(DashboardWidgets.ExpiryAlerts);
             var dto = new DashboardDto { VisibleWidgets = Widgets.Select(w => w.Widget).Where(visible.Contains).ToList() };
 
             var locationId = await Mercurius.Services.CurrentLocation.GetIdAsync(_unitOfWork, User);

@@ -8,7 +8,7 @@
 @{ var sections = MatchingSections(); }
 
 <MudText Typo="Typo.h4" Class="mb-1">Settings</MudText>
-<MudText Class="mud-text-secondary mb-4">Set up your pharmacy, and manage who can do what.</MudText>
+<MudText Class="mud-text-secondary mb-4">Set up your business, and manage who can do what.</MudText>
 
 <MudTextField T="string" @bind-Value="_search" Placeholder="Search settings" Variant="Variant.Outlined" Margin="Margin.Dense"
               Immediate="true" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
@@ -31,7 +31,7 @@
                         <div class="settings-icon"><i class="bi @item.Icon"></i></div>
                         <div class="flex-grow-1">
                             <MudText Typo="Typo.h6">@item.Title</MudText>
-                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@item.Description</MudText>
+                            <MudText Typo="Typo.body2" Class="mud-text-secondary">@Describe(item)</MudText>
                         </div>
                     </MudCardContent>
                     <MudCardActions Class="px-4 pb-3">
@@ -62,7 +62,7 @@
         {
             new("Product Categories", "Group products so they're easy to find at the till.", "product-categories", "bi-tags-fill",
                 Page(ModuleRegistry.Pages.CONFIG_PRODUCT_CATEGORIES)),
-            new("Category Fields", "Extra details a category's products carry, like dosage form or strength.", "category-fields", "bi-input-cursor-text",
+            new("Category Fields", "Extra details a category's products carry, like {examples}.", "category-fields", "bi-input-cursor-text",
                 Page(ModuleRegistry.Pages.CONFIG_CATEGORY_FIELDS)),
         }),
         new("Operations", new()
@@ -106,26 +106,29 @@
                 (user, me) => me.DatabaseBackupsEnabled && user.Can(ModuleRegistry.Pages.CONFIG_DATABASE_BACKUPS)),
             new("Logs", "Server log files, for troubleshooting.", "logs", "bi-terminal-fill",
                 Page(ModuleRegistry.Pages.ADMIN_SERVER_LOGS), "errors"),
-            new("Tenants", "Create and manage the pharmacies on this deployment.", "platform-admin", "bi-buildings",
+            new("Tenants", "Create and manage the businesses on this deployment.", "platform-admin", "bi-buildings",
                 (user, _) => user.IsPlatformAdmin(), "businesses"),
             new("Install app", "Install Mercurius on this computer. Works offline and syncs when the connection is back.", "install", "bi-download",
                 (_, _) => true, "download Windows Android phone"),
         }),
     };
 
+    // {examples}: fields this type of business would have.
+    private string Describe(SettingsItem item) => item.Description.Replace("{examples}", CurrentUser.User.Business.FieldExamples);
+
     // Only what this user may open, narrowed to items containing every word typed.
     private List<(SettingsSection Section, List<SettingsItem> Items)> MatchingSections()
     {
         var words = (_search ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         return Sections
-            .Select(s => (Section: s, Items: s.Items.Where(i => i.Visible(_user, CurrentUser.User) && Matches(s, i, words)).ToList()))
+            .Select(s => (Section: s, Items: s.Items.Where(i => i.Visible(_user, CurrentUser.User) && Matches(s, i, Describe(i), words)).ToList()))
             .Where(s => s.Items.Count > 0)
             .ToList();
     }
 
-    private static bool Matches(SettingsSection section, SettingsItem item, string[] words)
+    private static bool Matches(SettingsSection section, SettingsItem item, string description, string[] words)
     {
-        var text = $"{section.Title} {item.Title} {item.Description} {item.Keywords}";
+        var text = $"{section.Title} {item.Title} {description} {item.Keywords}";
         return words.All(w => text.Contains(w, StringComparison.OrdinalIgnoreCase));
     }
 

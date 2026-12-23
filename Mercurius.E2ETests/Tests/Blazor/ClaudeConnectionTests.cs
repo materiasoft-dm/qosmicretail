@@ -196,7 +196,7 @@ public class ClaudeConnectionTests : BlazorTestBase
 
         var email = $"claude-{stamp}@example.com";
         const string password = "Tenant@12345";
-        var made = await Page.APIRequest.PostAsync("/api/platform/tenants", new() { DataObject = new { tenantName = $"Other {stamp}", firstLocationName = "Main", adminEmail = email, adminPassword = password, requirePasswordChange = false } });
+        var made = await Page.APIRequest.PostAsync("/api/platform/tenants", new() { DataObject = new { tenantName = $"Other {stamp}", businessType = "pharmacy", firstLocationName = "Main", adminEmail = email, adminPassword = password, requirePasswordChange = false } });
         Assert.True(made.Ok, await made.TextAsync());
         var tenantId = JsonDocument.Parse(await made.TextAsync()).RootElement.GetProperty("id").GetInt32();
         await using var other = await Fixture.Browser.Browser.NewContextAsync(new() { BaseURL = BaseUrl });
@@ -388,7 +388,7 @@ public class ClaudeConnectionTests : BlazorTestBase
 
         var email = $"signin-{stamp}@example.com";
         const string password = "Tenant@12345";
-        var made = await Page.APIRequest.PostAsync("/api/platform/tenants", new() { DataObject = new { tenantName = $"Other {stamp}", firstLocationName = "Main", adminEmail = email, adminPassword = password, requirePasswordChange = false } });
+        var made = await Page.APIRequest.PostAsync("/api/platform/tenants", new() { DataObject = new { tenantName = $"Other {stamp}", businessType = "pharmacy", firstLocationName = "Main", adminEmail = email, adminPassword = password, requirePasswordChange = false } });
         Assert.True(made.Ok, await made.TextAsync());
         await using var other = await Fixture.Browser.Browser.NewContextAsync(new() { BaseURL = BaseUrl });
         var page = await other.NewPageAsync();

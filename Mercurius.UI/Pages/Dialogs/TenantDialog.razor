@@ -21,6 +21,10 @@
 
             <dl class="tenant-details">
                 <div class="tenant-row">
+                    <dt><i class="bi bi-shop-window"></i> Business type</dt>
+                    <dd id="tenantTypeShown">@BusinessTypes.Of(_tenant.BusinessType).Label · batch numbers and expiry @(_tenant.TracksExpiry ? "on" : "off")</dd>
+                </div>
+                <div class="tenant-row">
                     <dt><i class="bi bi-geo-alt"></i> Address</dt>
                     <dd class="tenant-address">@(string.IsNullOrWhiteSpace(_tenant.Address) ? "Not set" : _tenant.Address)</dd>
                 </div>
@@ -56,6 +60,13 @@
         {
             <MudTextField @bind-Value="_name" Label="Business name" Variant="Variant.Outlined" Class="mb-3" AutoFocus="true" MaxLength="200"
                           UserAttributes="@(new Dictionary<string, object> { ["id"] = "tenantName" })" />
+            <BusinessTypePicker @bind-Type="_businessType" @bind-TracksExpiry="_tracksExpiry" Class="mb-3" />
+            @if (_businessType != _tenant.BusinessType)
+            {
+                <MudAlert Severity="Severity.Info" Dense="true" Class="mb-3" id="tenantTypeChangeNote">
+                    This changes wording and what is shown. Categories, fields and products stay as they are. If the business has no categories yet, it gets the new type's.
+                </MudAlert>
+            }
             <MudTextField @bind-Value="_signInName" Label="Sign-in name" Variant="Variant.Outlined" Class="mb-3" MaxLength="@SignInNames.MaxLength" Immediate="true"
                           HelperText="@SignInHelp" UserAttributes="@(new Dictionary<string, object> { ["id"] = "tenantSignInName", ["autocapitalize"] = "none" })" />
             @if (_tenant.SignInName != null && SignInNames.Clean(_signInName) != _tenant.SignInName)
@@ -108,6 +119,8 @@
     private string? _error;
     private string _name = string.Empty;
     private string _signInName = string.Empty;
+    private string? _businessType;
+    private bool _tracksExpiry;
 
     private string SignInHelp => SignInNames.Clean(_signInName) is { Length: > 0 } name
         ? $"Staff without an email sign in as {SignInNames.Combine(name, "username")}"
@@ -122,6 +135,8 @@
     {
         _name = _tenant.Name;
         _signInName = _tenant.SignInName ?? string.Empty;
+        _businessType = _tenant.BusinessType;
+        _tracksExpiry = _tenant.TracksExpiry;
         _address = _tenant.Address;
         _contactNumber = _tenant.ContactNumber;
         _error = null;
@@ -143,7 +158,8 @@
         try
         {
             var (updated, error) = await Api.UpdateTenantAsync(_tenant.Id,
-                new UpdateTenantRequestDto { Name = _name, Address = _address, ContactNumber = _contactNumber, SignInName = _signInName });
+                new UpdateTenantRequestDto { Name = _name, Address = _address, ContactNumber = _contactNumber, SignInName = _signInName,
+                    BusinessType = _businessType, TracksExpiry = _tracksExpiry });
             if (updated == null) { _error = error; return; }
             _tenant = updated;
             _saved = true;

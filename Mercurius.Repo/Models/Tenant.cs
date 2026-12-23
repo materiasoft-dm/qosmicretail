@@ -4,7 +4,7 @@ using System.ComponentModel.DataAnnotations;
 namespace Mercurius.Repo.Models
 {
     // The outermost data boundary — see MULTITENANCY_ARCHITECTURE.md. A tenant owns one or more
-    // Locations (pharmacies, switchable via the existing UserCurrentLocation flow) and every
+    // Locations (branches, switchable via the existing UserCurrentLocation flow) and every
     // ITenantScoped row belongs to exactly one Tenant, enforced by a global EF Core query filter
     // (see MercuriusDbContext.OnModelCreating) rather than per-controller checks.
     public class Tenant
@@ -21,6 +21,16 @@ namespace Mercurius.Repo.Models
 
         [StringLength(50)]
         public string? ContactNumber { get; set; }
+
+        // What kind of shop it is (a Mercurius.Shared BusinessTypes key): wording, what is shown and the
+        // categories it started with. Set by the platform admin.
+        [Required]
+        [StringLength(30)]
+        public string BusinessType { get; set; } = "pharmacy";
+
+        // Batch numbers and expiry dates are shown. Batches themselves are always kept (FIFO cost and price);
+        // off only hides these two details.
+        public bool TracksExpiry { get; set; } = true;
 
         // First half of its staff's "business\username" sign-in ("pnbmexico"), lower case and unique across
         // the system. Null: its staff sign in with emails only. See Mercurius.Shared SignInNames.

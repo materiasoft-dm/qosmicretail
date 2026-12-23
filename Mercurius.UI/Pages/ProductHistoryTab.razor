@@ -1,5 +1,6 @@
 @* The item page's History tab: everything that happened to the item, newest first, grouped by day. *@
 @inject ReportsApiClient Api
+@inject CurrentUserState CurrentUser
 
 <div class="ph-filters">
     <div class="ph-range">
@@ -31,7 +32,7 @@
         <button type="button" class="@($"ph-kind{(on ? " ph-kind-on" : "")}")" style="@($"--ph-color:{kind.Color}")"
                 aria-pressed="@(on ? "true" : "false")" data-kind="@kind.Key" @onclick="() => ToggleKind(kind.Key)">
             <MudIcon Icon="@kind.Icon" Size="Size.Small" />
-            <span>@kind.Label</span>
+            <span>@(kind.Key == ProductHistoryKinds.Batch && !CurrentUser.User.TracksExpiry ? "Stock added" : kind.Label)</span>
             <span class="ph-count">@count</span>
         </button>
     }

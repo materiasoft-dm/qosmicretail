@@ -38,7 +38,7 @@ namespace Mercurius.Services
             (string.IsNullOrWhiteSpace(_configuration[provider.ConfigKey]) ? provider.DefaultBaseUrl : _configuration[provider.ConfigKey]!).TrimEnd('/');
 
         public async Task<ReceiptScanResponseDto> ReadAsync(byte[] image, IReadOnlyCollection<Product> products,
-            string apiKey, string model, ChatProvider provider, CancellationToken ct, string? examples = null)
+            string apiKey, string model, ChatProvider provider, TenantBusiness business, CancellationToken ct, string? examples = null)
         {
             var catalog = ReceiptPrompt.Catalog(products);
             var byId = catalog.ToDictionary(p => p.Id);
@@ -51,13 +51,13 @@ namespace Mercurius.Services
                 stream = false,
                 messages = new object[]
                 {
-                    new { role = "system", content = ReceiptPrompt.Instructions + " " + ReceiptPrompt.JsonShape },
+                    new { role = "system", content = ReceiptPrompt.Instructions(business) + " " + ReceiptPrompt.JsonShape },
                     new
                     {
                         role = "user",
                         content = new object[]
                         {
-                            new { type = "text", text = ReceiptPrompt.CatalogText(catalog) + ReceiptPrompt.ExamplesBlock(examples) },
+                            new { type = "text", text = ReceiptPrompt.CatalogText(catalog, business) + ReceiptPrompt.ExamplesBlock(examples) },
                             new { type = "image_url", image_url = new { url = $"data:{ReceiptPrompt.MimeType(image)};base64,{Convert.ToBase64String(image)}" } },
                             new { type = "text", text = "Read this receipt and return its item lines as JSON." },
                         },

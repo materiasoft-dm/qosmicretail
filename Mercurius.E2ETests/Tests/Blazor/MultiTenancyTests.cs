@@ -56,7 +56,7 @@ public class MultiTenancyTests : BlazorTestBase
         {
             DataObject = new
             {
-                tenantName = name, firstLocationName = $"MT Branch {stamp}", adminEmail = email, adminPassword = TenantPassword,
+                tenantName = name, businessType = "pharmacy", firstLocationName = $"MT Branch {stamp}", adminEmail = email, adminPassword = TenantPassword,
                 requirePasswordChange
             }
         }));
@@ -560,7 +560,7 @@ public class MultiTenancyTests : BlazorTestBase
             Assert.True((await b.APIRequest.GetAsync("/api/platform/tenants")).Status is 401 or 403);
             Assert.True((await b.APIRequest.PostAsync("/api/platform/tenants", new APIRequestContextOptions
             {
-                DataObject = new { tenantName = "Nope", firstLocationName = "Nope", adminEmail = $"nope-{Stamp()}@example.com", adminPassword = TenantPassword }
+                DataObject = new { tenantName = "Nope", businessType = "pharmacy", firstLocationName = "Nope", adminEmail = $"nope-{Stamp()}@example.com", adminPassword = TenantPassword }
             })).Status is 401 or 403);
             var aId = (await JsonOf(await a.APIRequest.GetAsync("/api/account/me"))).GetProperty("tenantId").GetInt32();
             Assert.True((await b.APIRequest.PutAsync($"/api/platform/tenants/{aId}/active", new APIRequestContextOptions { DataObject = new { isActive = false } })).Status is 401 or 403);
@@ -585,6 +585,7 @@ public class MultiTenancyTests : BlazorTestBase
         await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New tenant" }).ClickAsync();
         await Assertions.Expect(Page.GetByLabel("Ask them to choose their own password the first time they sign in")).ToBeCheckedAsync();
         await FillFieldAsync("Business name", $"MT PW Pharmacy {stamp}");
+        await SelectOptionAsync("Business type", "Pharmacy");
         await FillFieldAsync("First branch", $"MT PW Branch {stamp}");
         await FillFieldAsync("Email (sign-in)", email);
         await FillFieldAsync("Password", TenantPassword);

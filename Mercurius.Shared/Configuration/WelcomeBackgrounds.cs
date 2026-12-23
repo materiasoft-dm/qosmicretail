@@ -23,9 +23,9 @@ namespace Mercurius.Shared.Configuration
 
         public static bool IsReadyMade(string? key) => ReadyMade.Any(b => b.Key == key);
 
-        /// <summary>What to show for a stored value: nothing chosen, an unknown key or a missing photo is the default.</summary>
-        public static string Resolve(string? key, bool hasPhoto) =>
-            key == Photo && hasPhoto ? Photo : IsReadyMade(key) ? key! : Default;
+        /// <summary>What to show for a stored value: nothing chosen, an unknown key or a missing photo is the default (the business type's).</summary>
+        public static string Resolve(string? key, bool hasPhoto, string fallback = Default) =>
+            key == Photo && hasPhoto ? Photo : IsReadyMade(key) ? key! : fallback;
     }
 
     public class AppearanceSettingsDto

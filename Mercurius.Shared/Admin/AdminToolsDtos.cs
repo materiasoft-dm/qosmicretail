@@ -21,6 +21,9 @@ namespace Mercurius.Shared.Admin
         public string Name { get; set; } = string.Empty;
         public string? Address { get; set; }
         public string? ContactNumber { get; set; }
+        // A BusinessTypes key, and whether batch numbers and expiry dates are shown.
+        public string BusinessType { get; set; } = string.Empty;
+        public bool TracksExpiry { get; set; }
         // "pnbmexico" in pnbmexico\ghen; null when its staff only use emails.
         public string? SignInName { get; set; }
         public bool IsActive { get; set; }
@@ -32,6 +35,9 @@ namespace Mercurius.Shared.Admin
     public class CreateTenantRequestDto
     {
         public string TenantName { get; set; } = string.Empty;
+        // A BusinessTypes key; required, so nobody becomes a pharmacy by accident. TracksExpiry null: the type's default.
+        public string? BusinessType { get; set; }
+        public bool? TracksExpiry { get; set; }
         public string FirstLocationName { get; set; } = "Main Branch";
         public string? Address { get; set; }
         public string? ContactNumber { get; set; }
@@ -50,6 +56,9 @@ namespace Mercurius.Shared.Admin
     // Editing a tenant's own details from its details dialog on the Tenants page.
     public class UpdateTenantRequestDto
     {
+        // Null: unchanged.
+        public string? BusinessType { get; set; }
+        public bool? TracksExpiry { get; set; }
         public string Name { get; set; } = string.Empty;
         public string? Address { get; set; }
         public string? ContactNumber { get; set; }

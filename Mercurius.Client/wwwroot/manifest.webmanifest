@@ -2,7 +2,7 @@
     "id": "/",
     "name": "Mercurius",
     "short_name": "Mercurius",
-    "description": "Pharmacy point of sale, inventory and purchasing. Keeps working without a connection and syncs when it's back.",
+    "description": "Point of sale, inventory and purchasing. Keeps working without a connection and syncs when it's back.",
     "lang": "en",
     "dir": "ltr",
     "start_url": "/",

@@ -31,6 +31,7 @@
         <MudGrid Spacing="2">
             <MudItem xs="12" md="6"><MudTextField @bind-Value="_request.TenantName" Label="Business name" Variant="Variant.Outlined" Required="true" /></MudItem>
             <MudItem xs="12" md="6"><MudTextField @bind-Value="_request.FirstLocationName" Label="First branch" Variant="Variant.Outlined" Required="true" /></MudItem>
+            <MudItem xs="12"><BusinessTypePicker @bind-Type="_request.BusinessType" @bind-TracksExpiry="_tracksExpiry" /></MudItem>
             <MudItem xs="12" md="8"><MudTextField @bind-Value="_request.Address" Label="Address" Variant="Variant.Outlined" MaxLength="500" /></MudItem>
             <MudItem xs="12" md="4">
                 <MudTextField @bind-Value="_request.ContactNumber" Label="Contact number" Variant="Variant.Outlined" MaxLength="50" InputType="InputType.Telephone" />
@@ -61,6 +62,7 @@
         <HeaderContent>
             <MudTh>Id</MudTh>
             <MudTh>Name</MudTh>
+            <MudTh>Type</MudTh>
             <MudTh>Contact number</MudTh>
             <MudTh Style="text-align:right;">Branches</MudTh>
             <MudTh Style="text-align:right;">Users</MudTh>
@@ -72,6 +74,7 @@
             <MudTd DataLabel="Name">
                 <button type="button" class="tenant-link" @onclick="@(() => OpenTenantAsync(context))">@context.Name</button>
             </MudTd>
+            <MudTd DataLabel="Type">@BusinessTypes.Of(context.BusinessType).Label</MudTd>
             <MudTd DataLabel="Contact number">@(string.IsNullOrWhiteSpace(context.ContactNumber) ? "—" : context.ContactNumber)</MudTd>
             <MudTd DataLabel="Branches" Style="text-align:right;">@context.BranchCount</MudTd>
             <MudTd DataLabel="Users" Style="text-align:right;">@context.UserCount</MudTd>
@@ -89,6 +92,7 @@
     private bool _busy;
     private string? _error;
     private CreateTenantRequestDto _request = new();
+    private bool _tracksExpiry;
 
     protected override async Task OnInitializedAsync()
     {
@@ -122,6 +126,12 @@
     private async Task CreateAsync()
     {
         _error = null;
+        if (_request.BusinessType == null)
+        {
+            _error = "Choose what type of business it is.";
+            return;
+        }
+        _request.TracksExpiry = _tracksExpiry;
         _busy = true;
         try
         {

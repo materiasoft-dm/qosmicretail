@@ -7,8 +7,11 @@ using Mercurius.Repo.IdentityModel;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Shared.Account;
+using Mercurius.Shared.Configuration;
+using Mercurius.Models;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace Mercurius.Services.Admin
 {
@@ -22,8 +25,8 @@ namespace Mercurius.Services.Admin
     }
 
     /// <summary>
-    /// Creates a brand-new, fully isolated tenant: its own Tenant row, first pharmacy (Location),
-    /// roles (Administrator, Manager, User) and admin user — none of it visible to, or
+    /// Creates a brand-new, fully isolated tenant: its own Tenant row, first branch (Location),
+    /// roles (Administrator, Manager, User), admin user and its business type's starter categories — none of it visible to, or
     /// overlapping with, any other tenant's data. Shared
     /// by the classic Platform Admin page and its API. Everything is written in one transaction,
     /// so an admin account Identity rejects (e.g. a weak password) no longer leaves an orphaned
@@ -35,14 +38,28 @@ namespace Mercurius.Services.Admin
         private readonly UserManager<MercuriusUser> _userManager;
         private readonly TenantRoles _tenantRoles;
         private readonly ITenantScopeOverride _tenantScope;
+        private readonly MercuriusDbContext _dbContext;
+        private readonly ILogger<TenantProvisioningService> _logger;
 
         public TenantProvisioningService(IUnitOfWork unitOfWork, UserManager<MercuriusUser> userManager,
-            TenantRoles tenantRoles, ITenantScopeOverride tenantScope)
+            TenantRoles tenantRoles, ITenantScopeOverride tenantScope, MercuriusDbContext dbContext, ILogger<TenantProvisioningService> logger)
         {
             _unitOfWork = unitOfWork;
             _userManager = userManager;
             _tenantRoles = tenantRoles;
             _tenantScope = tenantScope;
+            _dbContext = dbContext;
+            _logger = logger;
+        }
+
+        /// <summary>Gives a business its type's categories and fields, unless it has any categories already.</summary>
+        public async Task AddStarterCatalogAsync(int tenantId, string businessType, CancellationToken ct)
+        {
+            if (await _dbContext.ProductCategories.IgnoreQueryFilters().AnyAsync(c => c.TenantId == tenantId, ct)) return;
+            using (_tenantScope.UseTenant(tenantId))
+            {
+                await StarterCatalog.SeedAsync(_unitOfWork, _dbContext, tenantId, businessType, _logger, ct);
+            }
         }
 
         // A sign-in name from the business's name, numbered if another business has it ("pnbmexico2").
@@ -60,7 +77,7 @@ namespace Mercurius.Services.Admin
 
         public async Task<TenantProvisioningResult> CreateAsync(string tenantName, string firstLocationName,
             string? tenantAddress, string? tenantContactNumber, string adminEmail, string adminPassword, CancellationToken ct,
-            bool requirePasswordChange = false)
+            string businessType, bool? tracksExpiry = null, bool requirePasswordChange = false)
         {
             if (await _userManager.FindByEmailAsync(adminEmail) != null)
             {
@@ -75,6 +92,8 @@ namespace Mercurius.Services.Admin
                     Name = tenantName.Trim(),
                     Address = string.IsNullOrWhiteSpace(tenantAddress) ? null : tenantAddress.Trim(),
                     ContactNumber = string.IsNullOrWhiteSpace(tenantContactNumber) ? null : tenantContactNumber.Trim(),
+                    BusinessType = businessType,
+                    TracksExpiry = tracksExpiry ?? BusinessTypes.Of(businessType).TracksExpiry,
                     SignInName = await FreeSignInNameAsync(tenantName, ct),
                     IsActive = true,
                     CreatedDate = DateTime.UtcNow
@@ -134,6 +153,8 @@ namespace Mercurius.Services.Admin
                 await _unitOfWork.Repository<UserCurrentLocation>().AddAsync(
                     new UserCurrentLocation { UserId = adminUser.Id, LocationId = location.Id }, ct);
                 await _unitOfWork.SaveChangesAsync(ct);
+
+                await AddStarterCatalogAsync(tenant.Id, businessType, ct);
 
                 await _unitOfWork.CommitTransactionAsync(ct);
                 return new TenantProvisioningResult { Succeeded = true, Tenant = tenant };

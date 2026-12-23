@@ -86,7 +86,7 @@ namespace Mercurius.Controllers.Api
 
         private static AppearanceSettingsDto ToDto(Tenant tenant) => new()
         {
-            Background = WelcomeBackgrounds.Resolve(tenant.WelcomeBackground, tenant.WelcomePhotoFilename != null),
+            Background = WelcomeBackgrounds.Resolve(tenant.WelcomeBackground, tenant.WelcomePhotoFilename != null, BusinessTypes.Of(tenant.BusinessType).WelcomeBackground),
             PhotoUrl = tenant.WelcomePhotoFilename == null ? null : ProductImageStore.Url(tenant.Id, tenant.WelcomePhotoFilename),
         };
     }

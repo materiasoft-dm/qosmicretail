@@ -60,7 +60,7 @@ namespace Mercurius.Controllers.Api
             try
             {
                 result = await _provisioning.CreateAsync(name, "Main Branch - Quezon City",
-                    "128 Katipunan Avenue, Loyola Heights, Quezon City", "(02) 8123 4567", email, request.Password, ct);
+                    "128 Katipunan Avenue, Loyola Heights, Quezon City", "(02) 8123 4567", email, request.Password, ct, Mercurius.Shared.Configuration.BusinessTypes.Pharmacy);
             }
             catch (System.Exception ex)
             {

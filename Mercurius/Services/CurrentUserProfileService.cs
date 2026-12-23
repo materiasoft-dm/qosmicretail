@@ -9,6 +9,7 @@ using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Mercurius.Shared.Account;
+using Mercurius.Shared.Configuration;
 using Microsoft.Extensions.Configuration;
 
 namespace Mercurius.Services
@@ -43,6 +44,8 @@ namespace Mercurius.Services
                 tenant = await _unitOfWork.Repository<Tenant>().GetByIdAsync(tenantId, ct);
             }
 
+            var business = BusinessTypes.Of(tenant?.BusinessType);
+
             // Same resolution as the old header: the user's saved branch, else the first one.
             var locations = _unitOfWork.Query<Location>().OrderBy(l => l.Name).ToList();
             var currentLocationId = await CurrentLocationIdAsync(user, ct);
@@ -63,7 +66,9 @@ namespace Mercurius.Services
                 Pages = user.FindAll(MercuriusClaimTypes.AccessPages).Select(c => c.Value).ToList(),
                 TenantId = tenantId,
                 TenantName = tenant?.Name,
-                WelcomeBackground = tenant?.WelcomeBackground,
+                BusinessType = business.Key,
+                TracksExpiry = tenant?.TracksExpiry ?? true,
+                WelcomeBackground = WelcomeBackgrounds.Resolve(tenant?.WelcomeBackground, tenant?.WelcomePhotoFilename != null, business.WelcomeBackground),
                 WelcomePhotoUrl = tenant?.WelcomePhotoFilename == null ? null : ProductImageStore.Url(tenantId, tenant.WelcomePhotoFilename),
                 IsPlatformAdmin = user.HasClaim(MercuriusClaimTypes.IsPlatformAdmin, "true"),
                 CurrentLocationId = current?.Id,

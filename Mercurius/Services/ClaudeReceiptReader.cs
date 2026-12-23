@@ -1,3 +1,4 @@
+using Mercurius.Shared.Configuration;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -29,7 +30,7 @@ namespace Mercurius.Services
         }
 
         public async Task<ReceiptScanResponseDto> ReadAsync(byte[] image, IReadOnlyCollection<Product> products,
-            string apiKey, string model, CancellationToken ct, string? examples = null)
+            string apiKey, string model, TenantBusiness business, CancellationToken ct, string? examples = null)
         {
             var catalog = ReceiptPrompt.Catalog(products);
             var byId = catalog.ToDictionary(p => p.Id);
@@ -42,7 +43,7 @@ namespace Mercurius.Services
             {
                 Model = model,
                 MaxTokens = 16000,
-                System = ReceiptPrompt.Instructions,
+                System = ReceiptPrompt.Instructions(business),
                 OutputConfig = new OutputConfig { Effort = Effort.Low, Format = new JsonOutputFormat { Schema = Schema } },
                 Messages =
                 [
@@ -50,7 +51,7 @@ namespace Mercurius.Services
                     {
                         Content = new List<ContentBlockParam>
                         {
-                            new TextBlockParam { Text = ReceiptPrompt.CatalogText(catalog) + ReceiptPrompt.ExamplesBlock(examples) },
+                            new TextBlockParam { Text = ReceiptPrompt.CatalogText(catalog, business) + ReceiptPrompt.ExamplesBlock(examples) },
                             new ImageBlockParam { Source = new Base64ImageSource { Data = Convert.ToBase64String(image), MediaType = MediaTypeOf(image) } },
                             new TextBlockParam { Text = "Read this receipt and return its item lines." },
                         },
@@ -155,14 +156,34 @@ namespace Mercurius.Services
             return result;
         }
 
-        public const string Instructions =
-            "You read photos of supplier delivery receipts, invoices and delivery notes for a pharmacy in the Philippines. " +
-            "Return one entry per item line on the receipt, in the order printed. Ignore totals, taxes, discounts, payment and header lines. " +
-            "For each line give the item's description as printed in receipt_text (name, strength, form and pack as written, without the quantity, prices, batch or expiry), the quantity delivered (in the pharmacy's selling units when the receipt says so, e.g. 2 boxes of 100 tablets = 200 if the product is sold per tablet; otherwise the number printed), " +
-            "the unit cost per that unit if printed, and the batch/lot number and expiry date if printed (expiry as YYYY-MM-DD; use the last day of the month when only month and year are given). " +
-            "Match each line to a product from the list by its id only when you are confident it is the same item, including strength and pack size; otherwise set product_id to null. " +
-            "Suppliers often word items differently from the pharmacy's list: abbreviations (HCl = hydrochloride, Na = sodium, tab = tablet, cap = capsule, susp = suspension, syr = syrup, inj = injection, amp = ampule), brand vs generic names, and different word order all count as the same item when strength and form agree. " +
-            "Never invent lines or numbers that aren't on the receipt. Use null for anything you can't read.";
+        private static string Shop(TenantBusiness business) => business.Type.Key switch
+        {
+            BusinessTypes.Retail => "retail store",
+            BusinessTypes.Food => "restaurant",
+            _ => "pharmacy",
+        };
+
+        // Only a pharmacy's items have strengths, dosage forms and drug abbreviations.
+        public static string Instructions(TenantBusiness business)
+        {
+            var shop = Shop(business);
+            var pharmacy = business.Type.Key == BusinessTypes.Pharmacy;
+            return
+                $"You read photos of supplier delivery receipts, invoices and delivery notes for a {shop} in the Philippines. " +
+                "Return one entry per item line on the receipt, in the order printed. Ignore totals, taxes, discounts, payment and header lines. " +
+                $"For each line give the item's description as printed in receipt_text (name, {(pharmacy ? "strength, form and pack" : "brand, model, size and pack")} as written, without the quantity, prices, batch or expiry), " +
+                $"the quantity delivered (in the {shop}'s selling units when the receipt says so, e.g. {(pharmacy ? "2 boxes of 100 tablets = 200 if the product is sold per tablet" : "2 cases of 24 = 48 if the product is sold per piece")}; otherwise the number printed), " +
+                "the unit cost per that unit if printed, " +
+                (business.TracksExpiry
+                    ? "and the batch/lot number and expiry date if printed (expiry as YYYY-MM-DD; use the last day of the month when only month and year are given). "
+                    : "and null for the batch number and expiry date, which aren't used here. ") +
+                $"Match each line to a product from the list by its id only when you are confident it is the same item, including {(pharmacy ? "strength and pack size" : "model, size, color and pack size")}; otherwise set product_id to null. " +
+                $"Suppliers often word items differently from the {shop}'s list: " +
+                (pharmacy
+                    ? "abbreviations (HCl = hydrochloride, Na = sodium, tab = tablet, cap = capsule, susp = suspension, syr = syrup, inj = injection, amp = ampule), brand vs generic names, and different word order all count as the same item when strength and form agree. "
+                    : "abbreviations (pc = piece, btl = bottle, blk = black, sm = small), shortened brand names and different word order all count as the same item when model, size and color agree. ") +
+                "Never invent lines or numbers that aren't on the receipt. Use null for anything you can't read.";
+        }
 
         /// <summary>Spelled out for models that can't be held to a JSON schema.</summary>
         public const string JsonShape =
@@ -172,9 +193,9 @@ namespace Mercurius.Services
         /// <summary>Saved wordings for this supplier (<see cref="ReceiptNameMemory.ExamplesText"/>), after the product list.</summary>
         public static string ExamplesBlock(string? examples) => string.IsNullOrWhiteSpace(examples) ? "" : "\n" + examples;
 
-        public static string CatalogText(List<Product> catalog)
+        public static string CatalogText(List<Product> catalog, TenantBusiness business)
         {
-            var sb = new StringBuilder("Products in this pharmacy (id | name | code | barcode):\n");
+            var sb = new StringBuilder($"Products in this {Shop(business)} (id | name | code | barcode):\n");
             foreach (var p in catalog)
                 sb.Append(p.Id).Append(" | ").Append(p.Name).Append(" | ").Append(p.ProductCode).Append(" | ").Append(p.Barcode).Append('\n');
             return sb.ToString();

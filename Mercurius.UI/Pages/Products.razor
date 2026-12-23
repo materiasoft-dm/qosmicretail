@@ -4,6 +4,7 @@
 @inject NavigationManager Nav
 @inject OfflineStoreService OfflineStore
 @inject SyncService Sync
+@inject CurrentUserState CurrentUser
 
 <PageTitle>Products</PageTitle>
 
@@ -96,7 +97,7 @@
             <MudTd Class="prod-col" Style="text-align:right; white-space:nowrap;">
                 @* Stops the row's own click (open details) from also firing under these links. *@
                 <div class="d-inline-flex" @onclick:stopPropagation="true">
-                    <MudIconButton Icon="@Icons.Material.Filled.Inventory2" Size="Size.Small" Href="@($"medicine-batches/{context.Id}")" aria-label="Batches" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Inventory2" Size="Size.Small" Href="@($"medicine-batches/{context.Id}")" aria-label="@(CurrentUser.User.TracksExpiry ? "Batches" : "Deliveries")" />
                     <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" Href="@($"products/{context.Id}")" aria-label="View" />
                     @if (_user.Can(ModuleRegistry.Pages.PRODUCTS_EDIT))
                     {

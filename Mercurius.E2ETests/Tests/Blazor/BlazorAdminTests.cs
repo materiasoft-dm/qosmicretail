@@ -104,6 +104,7 @@ public class BlazorAdminTests : BlazorTestBase
         await GotoAppAsync("platform-admin");
         await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New tenant" }).ClickAsync();
         await FillFieldAsync("Business name", business);
+        await SelectOptionAsync("Business type", "Pharmacy");
         await FillFieldAsync("First branch", $"Branch {stamp}");
         await FillFieldAsync("Address", "12 Rizal Ave, Manila");
         await FillFieldAsync("Contact number", "0917 555 0101");
@@ -159,6 +160,7 @@ public class BlazorAdminTests : BlazorTestBase
         await GotoAppAsync("platform-admin");
         await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New tenant" }).ClickAsync();
         await FillFieldAsync("Business name", $"E2E Pharmacy {stamp}");
+        await SelectOptionAsync("Business type", "Pharmacy");
         await FillFieldAsync("First branch", $"Branch {stamp}");
         await FillFieldAsync("Address", "12 Rizal Ave, Manila");
         await FillFieldAsync("Contact number", "0917 555 0101");
@@ -215,6 +217,7 @@ public class BlazorAdminTests : BlazorTestBase
         await GotoAppAsync("platform-admin");
         await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "New tenant" }).ClickAsync();
         await FillFieldAsync("Business name", business);
+        await SelectOptionAsync("Business type", "Pharmacy");
         await FillFieldAsync("First branch", $"Branch {stamp}");
         await FillFieldAsync("Address", "1 Old Street");
         await FillFieldAsync("Contact number", "0917 000 0000");

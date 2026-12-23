@@ -11,7 +11,7 @@
         <span class="brand-icon" aria-hidden="true">M</span>
         <span class="brand-text">
             <span class="brand-name">Mercurius</span>
-            <span class="brand-sub">Pharmacy POS</span>
+            <span class="brand-sub">@Me.Business.Tagline</span>
         </span>
     </a>
     <button title="Menu" class="mobile-toggle d-lg-none" @onclick="ToggleMobile">
@@ -77,7 +77,7 @@
         if (items.Count == 1)
         {
             <NavLink class="nav-link standalone" href="@items[0].Href" @onclick="CloseMobile">
-                <i class="bi @items[0].Icon"></i> <span>@items[0].Text</span>
+                <i class="bi @IconOf(items[0])"></i> <span>@items[0].Text</span>
             </NavLink>
             continue;
         }
@@ -92,7 +92,7 @@
                     @foreach (var item in items)
                     {
                         <NavLink class="nav-link" href="@item.Href" @onclick="CloseMobile">
-                            <i class="bi @item.Icon"></i> <span>@item.Text</span>
+                            <i class="bi @IconOf(item)"></i> <span>@item.Text</span>
                         </NavLink>
                     }
                 </div>
@@ -131,6 +131,9 @@
     private record NavItem(string Text, string Href, string Icon, Func<ClaimsPrincipal, CurrentUserDto, bool> Visible);
     private record NavGroup(string Title, string Icon, List<NavItem> Items);
 
+    private const string ProductsHref = "products";
+    private string IconOf(NavItem item) => item.Href == ProductsHref ? Me.Business.ProductIcon : item.Icon;
+
     private static Func<ClaimsPrincipal, CurrentUserDto, bool> Page(string page) => (user, _) => user.Can(page);
 
     // Configuration pages (categories, suppliers, locations, users, roles, reasons, system tools,
@@ -152,7 +155,7 @@
         }),
         new("Catalog", "bi-box-seam", new()
         {
-            new("Products", "products", "bi-capsule", Page(ModuleRegistry.Pages.PRODUCTS_INDEX)),
+            new("Products", ProductsHref, "bi-capsule", Page(ModuleRegistry.Pages.PRODUCTS_INDEX)),
         }),
         new("Purchasing", "bi-truck", new()
         {

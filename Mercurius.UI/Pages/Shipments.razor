@@ -3,6 +3,7 @@
 @inject ShipmentsApiClient Api
 @inject IAppHost Host
 @inject ISnackbar Snackbar
+@inject CurrentUserState CurrentUser
 
 <PageTitle>Shipments</PageTitle>
 
@@ -59,7 +60,7 @@
             @* Stock is added when a shipment is recorded as Received, one batch per line. *@
             <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">What arrived</MudText>
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
-                Each line is added to stock and starts a batch at the cost and sale price below. Leave a quantity at 0 for anything that didn't come.
+                Each line is added to stock@(TracksExpiry ? " and starts a batch" : "") at the cost and sale price below. Leave a quantity at 0 for anything that didn't come.
             </MudText>
 
             <div class="mb-3">
@@ -134,7 +135,7 @@
             @foreach (var line in _lines)
             {
                 <MudGrid Spacing="2" Class="mb-1 align-center">
-                    <MudItem xs="12" md="3">
+                    <MudItem xs="12" md="@(TracksExpiry ? 3 : 5)">
                         <MudText Class="fw-semibold">@line.Name</MudText>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
                             @line.ProductCode@(line.Ordered > 0 ? $" · ordered {line.Ordered:0.##}, already received {line.AlreadyReceived:0.##}" : "")
@@ -154,24 +155,27 @@
                             </div>
                         }
                     </MudItem>
-                    <MudItem xs="4" md="1">
+                    <MudItem xs="4" md="@(TracksExpiry ? 1 : 2)">
                         <MudNumericField T="decimal" @bind-Value="line.Quantity" Label="Quantity received" Min="0" Format="0.##" Variant="Variant.Outlined" HideSpinButtons="true" />
                     </MudItem>
                     @if (_canSeeCost)
                     {
-                        <MudItem xs="4" md="1">
+                        <MudItem xs="4" md="@(TracksExpiry ? 1 : 2)">
                             <MudNumericField T="decimal" @bind-Value="line.UnitCost" Label="Unit cost" Min="0" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" />
                         </MudItem>
                     }
-                    <MudItem xs="4" md="1">
+                    <MudItem xs="4" md="@(TracksExpiry ? 1 : 2)">
                         <MudNumericField T="decimal" @bind-Value="line.UnitSalePrice" Label="Sale price" Min="0" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" />
                     </MudItem>
+                    @if (TracksExpiry)
+                    {
                     <MudItem xs="6" md="2">
                         <MudTextField @bind-Value="line.BatchNumber" Label="Batch number" Placeholder="Optional" Variant="Variant.Outlined" MaxLength="100" />
                     </MudItem>
                     <MudItem xs="6" md="2">
                         <MudDatePicker @bind-Date="line.Expiry" Label="Expiry date" Placeholder="No expiry" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" />
                     </MudItem>
+                    }
                     <MudItem xs="12" md="1" Class="d-flex justify-end">
                         <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="@($"Remove {line.Name}")" OnClick="@(() => _lines.Remove(line))" />
                     </MudItem>
@@ -244,6 +248,8 @@
         public List<ReceiptScanItemDto> FromReceipt { get; } = new();
     }
 
+    // Off: batch numbers and expiry dates aren't asked for (the server keeps the batch without them).
+    private bool TracksExpiry => CurrentUser.User.TracksExpiry;
     private bool _canCreate, _canSeeCost;
     private ListResultDto<ShipmentListItemDto>? _result;
     private List<SupplierOptionDto> _suppliers = new();

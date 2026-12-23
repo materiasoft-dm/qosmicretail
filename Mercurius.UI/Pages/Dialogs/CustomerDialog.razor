@@ -1,4 +1,5 @@
 @inject CustomersApiClient Api
+@inject CurrentUserState CurrentUser
 
 <MudDialog>
     <DialogContent>
@@ -19,6 +20,8 @@
                         <MudSelectItem T="string" Value="@("Female")">Female</MudSelectItem>
                     </MudSelect>
                 </MudItem>
+                @if (CurrentUser.User.Business.CustomerHealthDetails)
+                {
                 <MudItem xs="4">
                     <MudSelect T="string" @bind-Value="_model.BloodType" Label="Blood type" Variant="Variant.Outlined" Clearable="true">
                         @foreach (var type in BloodTypes)
@@ -27,11 +30,15 @@
                         }
                     </MudSelect>
                 </MudItem>
+                }
                 <MudItem xs="12" sm="6"><MudTextField @bind-Value="_model.ContactNumber" Label="Contact number" Variant="Variant.Outlined" /></MudItem>
                 <MudItem xs="12" sm="6"><MudTextField @bind-Value="_model.EmailAddress" Label="Email" InputType="InputType.Email" Variant="Variant.Outlined" /></MudItem>
                 <MudItem xs="12" sm="6"><MudTextField @bind-Value="_model.Tinnumber" Label="TIN / ID number" Variant="Variant.Outlined" /></MudItem>
+                @if (CurrentUser.User.Business.CustomerHealthDetails)
+                {
                 <MudItem xs="12" sm="6"><MudTextField @bind-Value="_model.Allergies" Label="Allergies" Placeholder="e.g. Penicillin" Variant="Variant.Outlined" /></MudItem>
                 <MudItem xs="12"><MudTextField @bind-Value="_model.MedicalHistory" Label="Medical history" Lines="3" Variant="Variant.Outlined" /></MudItem>
+                }
                 @if (CustomerId.HasValue && CanDeactivate)
                 {
                     <MudItem xs="12">

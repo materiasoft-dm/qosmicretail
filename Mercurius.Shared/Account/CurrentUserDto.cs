@@ -1,3 +1,6 @@
+using System.Text.Json.Serialization;
+using Mercurius.Shared.Configuration;
+
 namespace Mercurius.Shared.Account
 {
     public class CurrentUserDto
@@ -12,6 +15,10 @@ namespace Mercurius.Shared.Account
         public List<string> Pages { get; set; } = new();
         public int TenantId { get; set; }
         public string? TenantName { get; set; }
+        // What kind of shop it is, and whether batch numbers and expiry dates are shown (Tenant).
+        public string BusinessType { get; set; } = BusinessTypes.Pharmacy;
+        public bool TracksExpiry { get; set; } = true;
+        [JsonIgnore] public BusinessTypeInfo Business => BusinessTypes.Of(BusinessType);
         // Background of the "Choose your own password" screen (WelcomeBackgrounds), and its photo if it's one.
         public string? WelcomeBackground { get; set; }
         public string? WelcomePhotoUrl { get; set; }

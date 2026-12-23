@@ -5,6 +5,7 @@
 @inject IJSRuntime JS
 @inject IAppHost Host
 @inject NavigationManager Nav
+@inject CurrentUserState CurrentUser
 
 <PageTitle>@(_product?.Name ?? "Product")</PageTitle>
 
@@ -26,7 +27,7 @@ else
         </div>
         <div class="d-flex flex-wrap gap-2">
             <MudButton Variant="Variant.Text" Href="products" StartIcon="@Icons.Material.Filled.ArrowBack">Products</MudButton>
-            <MudButton Variant="Variant.Outlined" Href="@($"medicine-batches/{Id}")" StartIcon="@Icons.Material.Filled.Inventory2">Batches</MudButton>
+            <MudButton Variant="Variant.Outlined" Href="@($"medicine-batches/{Id}")" StartIcon="@Icons.Material.Filled.Inventory2">@(CurrentUser.User.TracksExpiry ? "Batches" : "Deliveries")</MudButton>
             @if (_user.Can(ModuleRegistry.Pages.REPORT_SALES))
             {
                 <MudButton Variant="Variant.Outlined" Href="@($"reports/item-sales?productId={Id}")" StartIcon="@Icons.Material.Filled.BarChart">Sales</MudButton>
