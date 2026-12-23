@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using Mercurius.Common;
 using Mercurius.Common.Constants;
 using Mercurius.Repo.IdentityModel;
+using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
@@ -33,6 +34,24 @@ namespace Mercurius.Services.Claude
             key = key.Trim();
             return key.StartsWith(Prefix, StringComparison.Ordinal) ? key : null;
         }
+
+        /// <summary>The claims of the person a key or sign-in belongs to, as they are now, or why it may not be used.</summary>
+        public static async Task<(List<Claim>? Claims, string? Problem)> OwnerAsync(IServiceProvider services, ApiKey key)
+        {
+            var user = await services.GetRequiredService<UserManager<MercuriusUser>>().FindByIdAsync(key.UserId);
+            if (user == null || !user.IsActive || user.TenantId != key.TenantId)
+                return (null, "The account this belongs to is no longer active.");
+            if (!await services.GetRequiredService<TenantStatus>().IsActiveAsync(key.TenantId))
+                return (null, "This business's account is suspended.");
+
+            var claims = (await services.GetRequiredService<BearerClaimsCache>().GetAsync(user))
+                // A key belongs to one business, even when a platform admin made it.
+                .Where(c => c.Type != MercuriusClaimTypes.IsPlatformAdmin)
+                .Select(c => new Claim(c.Type, c.Value)).ToList();
+            return claims.Any(c => c.Type == MercuriusClaimTypes.AccessPages && c.Value == ModuleRegistry.Pages.CONFIG_API_KEYS)
+                ? (claims, null)
+                : (null, "The person this belongs to may no longer connect Claude.");
+        }
     }
 
     /// <summary>
@@ -42,7 +61,7 @@ namespace Mercurius.Services.Claude
     public sealed record ApiKeyCall(ClaimsPrincipal User, string KeyName);
 
     /// <summary>
-    /// Signs in Claude's connection with an API key, as the user who made it. Everything is checked on each request: a
+    /// Signs in Claude's connection with an API key or a sign-in's access token (<see cref="ClaudeSignIn"/>), as the user who made it. Everything is checked on each request: a
     /// revoked key, a deactivated user, a suspended business, or a user who may no longer have keys is refused at once
     /// (within a minute for role and suspension changes, which are cached).
     /// </summary>
@@ -66,29 +85,23 @@ namespace Mercurius.Services.Claude
 
             var services = Context.RequestServices;
             var db = services.GetRequiredService<MercuriusDbContext>();
-            var hash = ApiKeys.Hash(text);
             // Which business this is comes from the key, so there is no current tenant to filter by yet.
-            var key = await db.ApiKeys.IgnoreQueryFilters().AsNoTracking().FirstOrDefaultAsync(k => k.KeyHash == hash && k.IsActive);
-            if (key == null) return AuthenticateResult.Fail("This API key isn't valid. It may have been revoked.");
+            var keys = db.ApiKeys.IgnoreQueryFilters().AsNoTracking().Where(k => k.IsActive);
+            ApiKey? key;
+            if (text.StartsWith(ClaudeSignIn.AccessTokenPrefix, StringComparison.Ordinal))
+            {
+                var id = services.GetRequiredService<ClaudeSignIn>().ReadAccessToken(text);
+                key = id == null ? null : await keys.FirstOrDefaultAsync(k => k.Id == id && k.IsSignIn);
+            }
+            else
+            {
+                var hash = ApiKeys.Hash(text);
+                key = await keys.FirstOrDefaultAsync(k => k.KeyHash == hash && !k.IsSignIn);
+            }
+            if (key == null) return AuthenticateResult.Fail("This API key or sign-in isn't valid. It may have expired or been revoked.");
 
-            var user = await services.GetRequiredService<UserManager<MercuriusUser>>().FindByIdAsync(key.UserId);
-            if (user == null || !user.IsActive || user.TenantId != key.TenantId)
-            {
-                return AuthenticateResult.Fail("The account this API key belongs to is no longer active.");
-            }
-            if (!await services.GetRequiredService<TenantStatus>().IsActiveAsync(key.TenantId))
-            {
-                return AuthenticateResult.Fail("This business's account is suspended.");
-            }
-
-            var claims = (await services.GetRequiredService<BearerClaimsCache>().GetAsync(user))
-                // A key belongs to one business, even when a platform admin made it.
-                .Where(c => c.Type != MercuriusClaimTypes.IsPlatformAdmin)
-                .Select(c => new Claim(c.Type, c.Value)).ToList();
-            if (!claims.Any(c => c.Type == MercuriusClaimTypes.AccessPages && c.Value == ModuleRegistry.Pages.CONFIG_API_KEYS))
-            {
-                return AuthenticateResult.Fail("The person who made this API key may no longer connect Claude.");
-            }
+            var (claims, problem) = await ApiKeys.OwnerAsync(services, key);
+            if (claims == null) return AuthenticateResult.Fail(problem!);
             if (key.CanChange) claims.Add(new Claim(CanChangeClaim, "true"));
             claims.Add(new Claim(KeyNameClaim, key.Name));
 
@@ -106,7 +119,10 @@ namespace Mercurius.Services.Claude
         protected override Task HandleChallengeAsync(AuthenticationProperties properties)
         {
             Response.StatusCode = StatusCodes.Status401Unauthorized;
-            Response.Headers.WWWAuthenticate = "Bearer";
+            // Where Claude finds how to sign in. "invalid_token" makes it renew an expired one.
+            var metadata = ClaudeSignIn.Origin(Request) + ClaudeSignIn.ResourceMetadataPath + ClaudeConnection.Path;
+            Response.Headers.WWWAuthenticate = $"Bearer resource_metadata=\"{metadata}\""
+                + (ApiKeys.FromRequest(Request) != null ? ", error=\"invalid_token\"" : "");
             return Task.CompletedTask;
         }
     }

@@ -14,6 +14,8 @@ namespace Mercurius.Shared.ApiKeys
         public DateTime? LastUsedUtc { get; set; }
         public DateTime? RevokedUtc { get; set; }
         public bool IsActive { get; set; }
+        // Signed in from Claude (Allow), rather than a key.
+        public bool IsSignIn { get; set; }
     }
 
     public class CreateApiKeyRequest

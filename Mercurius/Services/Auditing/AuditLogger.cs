@@ -19,6 +19,7 @@ namespace Mercurius.Services.Auditing
         public const string PasswordChanged = "PasswordChanged";
         public const string PasswordReset = "PasswordReset";
         public const string PinChanged = "PinChanged";
+        public const string ClaudeDisconnected = "ClaudeDisconnected";
         public const string DataQueryExecuted = "DataQueryExecuted";
         public const string DataQueryFailed = "DataQueryFailed";
         public const string DataQueryRejected = "DataQueryRejected";

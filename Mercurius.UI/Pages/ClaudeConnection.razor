@@ -14,13 +14,61 @@
 
 <MudText Typo="Typo.h4" Class="mb-1">Claude connection</MudText>
 <MudText Typo="Typo.body2" Class="mud-text-secondary mb-4" Style="max-width:900px;">
-    Make an API key and give it to Claude. Claude can then look up your sales, trends and stock, and manage products and
-    orders for you. It can do what you can do in Mercurius, except make sales at the till or manage users, roles and keys.
+    Connect Claude to Mercurius and it can look up your sales, trends and stock, and manage products and orders for you.
+    It can do what you can do in Mercurius, except make sales at the till or manage users, roles and passwords.
     What Claude looks up is sent to Claude.
 </MudText>
 
 <MudPaper Class="pa-4 mb-4" Elevation="2" Style="max-width:900px;">
-    <MudText Typo="Typo.h6" Class="mb-3">New API key</MudText>
+    <MudText Typo="Typo.h6" Class="mb-1">Connect Claude</MudText>
+    @CopyRow("Address", Address, "mcp-address")
+    <ol class="mt-3 mb-0 ps-4">
+        <li>In Claude, open <MudLink Href="https://claude.ai/customize/connectors" Target="_blank">Customize, Connectors</MudLink> and choose <b>Add custom connector</b>.</li>
+        <li>Name it Mercurius, paste the address above and add it. Leave the other settings as they are.</li>
+        <li>Choose <b>Connect</b>. Mercurius opens: sign in, choose what Claude may do and press <b>Allow</b>.</li>
+        <li>Ask Claude something like “What were my top sellers this week?”</li>
+    </ol>
+</MudPaper>
+
+<MudText Typo="Typo.h6" Class="mb-2">Connections</MudText>
+@if (_keys == null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Style="max-width:900px;" />
+}
+else if (_keys.Count == 0)
+{
+    <MudText Class="mud-text-secondary">Nothing connected yet.</MudText>
+}
+else
+{
+    @foreach (var key in _keys)
+    {
+        <MudPaper @key="key.Id" Class="pa-3 mb-2" Elevation="1" Style="@($"max-width:900px;{(key.IsActive ? "" : "opacity:.6;")}")" data-testid="api-key-row">
+            <div class="d-flex align-center gap-2">
+                <div style="flex:1; min-width:0;">
+                    <MudText Class="fw-semibold" Style="overflow-wrap:anywhere;">@key.Name <span class="mud-text-secondary">· @(key.IsSignIn ? "signed in" : $"API key ending in {key.LastCharacters}")</span></MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="overflow-wrap:anywhere;">
+                        @(key.CanChange ? "View and make changes" : "View only") · @(key.IsSignIn ? "allowed" : "made") by @key.CreatedBy, @LocalTime.FormatDate(key.CreatedUtc)
+                    </MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        @(!key.IsActive ? $"{(key.IsSignIn ? "Disconnected" : "Revoked")} {LocalTime.FormatDate(key.RevokedUtc ?? key.CreatedUtc)}"
+                            : key.LastUsedUtc is { } used ? $"Last used {LocalTime.FormatDateTime(used)}" : "Not used yet")
+                    </MudText>
+                </div>
+                @if (key.IsActive)
+                {
+                    <BusyButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="@(() => Revoke(key))">@(key.IsSignIn ? "Disconnect" : "Revoke")</BusyButton>
+                }
+            </div>
+        </MudPaper>
+    }
+}
+
+<MudPaper Class="pa-4 mt-6" Elevation="2" Style="max-width:900px;">
+    <MudText Typo="Typo.h6">Use an API key instead</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+        Only for tools that can't open a sign-in page. They send it to the address above as <b>Authorization: Bearer</b>.
+    </MudText>
     <MudTextField @bind-Value="_name" Label="Name" Placeholder="e.g. My Claude" Variant="Variant.Outlined" Margin="Margin.Dense"
                   Immediate="true" MaxLength="100" Style="max-width:420px;" />
     <MudRadioGroup T="bool" @bind-Value="_canChange" Class="my-2" data-testid="key-access">
@@ -42,51 +90,6 @@
         @CopyRow("API key", _newKey, "new-api-key")
     }
 </MudPaper>
-
-<MudPaper Class="pa-4 mb-4" Elevation="2" Style="max-width:900px;">
-    <MudText Typo="Typo.h6" Class="mb-1">Connect Claude</MudText>
-    @CopyRow("Address", Address, "mcp-address")
-    <ol class="mt-3 mb-0 ps-4">
-        <li>In Claude, open <MudLink Href="https://claude.ai/customize/connectors" Target="_blank">Customize, Connectors</MudLink> and choose <b>Add custom connector</b>.</li>
-        <li>Name it Mercurius and paste the address above.</li>
-        <li>For the sign-in method choose <b>API key</b>, paste your key, and send it as <b>Authorization: Bearer</b>. Some accounts show <b>Request headers</b> instead: add <b>authorization</b> with the word Bearer, a space, then the key.</li>
-        <li>Add it, then ask Claude something like “What were my top sellers this week?”</li>
-    </ol>
-</MudPaper>
-
-<MudText Typo="Typo.h6" Class="mb-2">Keys</MudText>
-@if (_keys == null)
-{
-    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Style="max-width:900px;" />
-}
-else if (_keys.Count == 0)
-{
-    <MudText Class="mud-text-secondary">No keys yet.</MudText>
-}
-else
-{
-    @foreach (var key in _keys)
-    {
-        <MudPaper @key="key.Id" Class="pa-3 mb-2" Elevation="1" Style="@($"max-width:900px;{(key.IsActive ? "" : "opacity:.6;")}")" data-testid="api-key-row">
-            <div class="d-flex align-center gap-2">
-                <div style="flex:1; min-width:0;">
-                    <MudText Class="fw-semibold" Style="overflow-wrap:anywhere;">@key.Name <span class="mud-text-secondary">· ends in @key.LastCharacters</span></MudText>
-                    <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="overflow-wrap:anywhere;">
-                        @(key.CanChange ? "View and make changes" : "View only") · made by @key.CreatedBy, @LocalTime.FormatDate(key.CreatedUtc)
-                    </MudText>
-                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
-                        @(!key.IsActive ? $"Revoked {LocalTime.FormatDate(key.RevokedUtc ?? key.CreatedUtc)}"
-                            : key.LastUsedUtc is { } used ? $"Last used {LocalTime.FormatDateTime(used)}" : "Not used yet")
-                    </MudText>
-                </div>
-                @if (key.IsActive)
-                {
-                    <BusyButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="@(() => Revoke(key))">Revoke</BusyButton>
-                }
-            </div>
-        </MudPaper>
-    }
-}
 
 @code {
     private List<ApiKeyDto>? _keys;
@@ -134,14 +137,18 @@ else
 
     private async Task Revoke(ApiKeyDto key)
     {
-        var confirmed = await DialogService.ShowMessageBoxAsync("Revoke this key?",
-            $"Claude can no longer use “{key.Name}” (ends in {key.LastCharacters}). This can't be undone, but you can make a new key.",
-            yesText: "Revoke", cancelText: "Cancel");
+        var confirmed = key.IsSignIn
+            ? await DialogService.ShowMessageBoxAsync($"Disconnect {key.Name}?",
+                "It can no longer use Mercurius. To use it again, connect Mercurius in Claude again.",
+                yesText: "Disconnect", cancelText: "Cancel")
+            : await DialogService.ShowMessageBoxAsync("Revoke this key?",
+                $"Claude can no longer use “{key.Name}” (ends in {key.LastCharacters}). This can't be undone, but you can make a new key.",
+                yesText: "Revoke", cancelText: "Cancel");
         if (confirmed != true) return;
         var error = await Api.RevokeAsync(key.Id);
         if (error != null) { Snackbar.Add(error, Severity.Error); return; }
-        Snackbar.Add("Key revoked.", Severity.Success);
-        if (_newKey?.EndsWith(key.LastCharacters) == true) _newKey = null;
+        Snackbar.Add(key.IsSignIn ? "Disconnected." : "Key revoked.", Severity.Success);
+        if (!key.IsSignIn && _newKey?.EndsWith(key.LastCharacters) == true) _newKey = null;
         await LoadAsync();
     }
 }

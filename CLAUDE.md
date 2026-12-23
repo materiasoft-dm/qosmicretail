@@ -399,9 +399,16 @@ access token; read-only, nothing is ever written to Loyverse). Permission `CONFI
 
 ### Claude connection (Settings → Claude connection, `/claude-connection`; the MCP address is `/mcp`)
 
-The owner makes an API key and gives it to Claude (custom connector, "API key", `Authorization: Bearer merc_...`), which can then look things up
-and make changes. Permission `CONFIG_API_KEYS` (Administrator, Owner and Store Owner by migration `AddApiKeys`). **Online only.**
+The owner adds the address to Claude as a custom connector, signs in on Mercurius's own page and presses Allow; Claude can then look things up
+and make changes. An API key (`Authorization: Bearer merc_...`) is the other way in. Permission `CONFIG_API_KEYS` (Administrator, Owner and Store Owner by migration `AddApiKeys`). **Online only.**
 
+- **Sign-in** (`ClaudeSignIn`, page `/account/connect-claude` = `ConnectClaude.razor`): OAuth 2.1 with PKCE as Claude's connector docs ask
+  (`claude.com/docs/connectors/building/authentication`): the 401 from `/mcp` points at `/.well-known/oauth-protected-resource/mcp`, that at
+  `/.well-known/oauth-authorization-server`; `/oauth/token`, `/oauth/register`. Allow makes an `ApiKey` row with `IsSignIn`, listed with the keys and stopped by
+  Disconnect. No token is stored: codes (5 min, once), access tokens (1 hour, `merc_at_`) and refresh tokens (90 days, a new one each time) are data-protected
+  text holding the row's id. `TokenGeneration` makes each work once; an old refresh token used again after 2 minutes ends the connection.
+  **Only Claude can connect**: the return addresses are a fixed list (`ClaudeSignIn.ClientName`: claude.ai/claude.com, and Claude Code's `localhost/callback` on any
+  port), so client ids aren't checked or kept and Claude's metadata document isn't fetched. Another client = an address there.
 - **Keys** (`ApiKey`, `ApiKeysApiController` at `api/admin/api-keys`): only a SHA-256 hash is stored, the key is shown once. "View only" or "View and
   make changes". A key **acts as the user who made it**, with their current permissions and branch, in their business. Checked on every request
   (`ApiKeyAuthenticationHandler`): revoked, user deactivated, business suspended, or permission taken away = 401. Platform admin rights never carry over.
@@ -412,7 +419,7 @@ and make changes. Permission `CONFIG_API_KEYS` (Administrator, Owner and Store O
   against the controllers. `EditsFrom` makes a partial edit safe (reads the record, overlays, sends it back); `LongList` cuts reports that return everything.
 - Left out on purpose: retail checkout, users, roles, passwords, keys and other services' tokens. Customers' health and tax details are withheld (`CustomerPrivate`).
 - Limit: 120 requests a minute per key. Dates are UTC+8 (`DefaultUtcOffsetMinutes`). With Loyverse, the next sync overwrites product edits; Claude is told to say so.
-- No OAuth sign-in yet: Claude accounts without the "API key" / "Request headers" option can't connect. Tests: `ClaudeConnectionTests` (E2E), `ClaudeToolsTests`.
+- Like a key, a sign-in outlives a password change; Disconnect or deactivating the user ends it. Migration `AddClaudeSignIn`. Tests: `ClaudeConnectionTests` (E2E), `ClaudeToolsTests`.
 
 ### Demo business (Platform Admin → Demo business, `DemoBusinessApiController`, `Services/Admin/DemoData/`)
 

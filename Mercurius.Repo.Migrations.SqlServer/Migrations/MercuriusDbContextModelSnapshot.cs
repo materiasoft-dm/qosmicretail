@@ -309,6 +309,9 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsSignIn")
+                        .HasColumnType("bit");
+
                     b.Property<string>("KeyHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -336,6 +339,12 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
 
                     b.Property<int>("TenantId")
                         .HasColumnType("int");
+
+                    b.Property<int>("TokenGeneration")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("TokensUtc")
+                        .HasColumnType("datetime2");
 
                     b.Property<string>("UserId")
                         .IsRequired()

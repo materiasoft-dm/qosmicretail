@@ -220,4 +220,202 @@ public class ClaudeConnectionTests : BlazorTestBase
         await Page.APIRequest.PutAsync($"/api/platform/tenants/{tenantId}/active", new() { DataObject = new { isActive = false } });
         Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsync(theirs, "tools/list")).StatusCode);
     }
+
+    // ---------------------------------------------------------------- signing in from Claude
+
+    private const string Callback = "https://claude.ai/api/mcp/auth_callback";
+    private const string ClientId = "https://claude.ai/oauth/mcp-oauth-client-metadata";
+    private const string Verifier = "a-verifier-long-enough-for-the-specification-0123456789";
+    private static readonly string Challenge = Convert.ToBase64String(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.ASCII.GetBytes(Verifier)))
+        .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    private string ConnectUrl(string callback = Callback, string? resource = null, string method = "S256") =>
+        $"/account/connect-claude?response_type=code&client_id={Uri.EscapeDataString(ClientId)}&redirect_uri={Uri.EscapeDataString(callback)}"
+        + $"&code_challenge={Challenge}&code_challenge_method={method}&state=st%2Fate%3D1&resource={Uri.EscapeDataString(resource ?? BaseUrl.TrimEnd('/') + "/mcp")}";
+
+    // Claude's end, which the browser is sent back to.
+    private static async Task CatchClaudeAsync(IPage page) =>
+        await page.RouteAsync("https://claude.ai/**", r => r.FulfillAsync(new() { Body = "back at Claude" }));
+
+    private static Dictionary<string, string> Back(IPage page)
+    {
+        Assert.StartsWith(Callback + "?", page.Url);
+        return new Uri(page.Url).Query.TrimStart('?').Split('&').Select(p => p.Split('=', 2)).ToDictionary(p => p[0], p => Uri.UnescapeDataString(p[1]));
+    }
+
+    private async Task<string> AllowAsync(IPage page, bool viewOnly = false)
+    {
+        await CatchClaudeAsync(page);
+        await page.GotoAsync(ConnectUrl());
+        if (viewOnly) await page.Locator("input[value=view]").CheckAsync();
+        await page.ClickAsync("#connectAllow");
+        await page.WaitForURLAsync(Callback + "**");
+        var back = Back(page);
+        Assert.Equal("st/ate=1", back["state"]);
+        Assert.Equal(BaseUrl.TrimEnd('/'), back["iss"]);
+        return back["code"];
+    }
+
+    private async Task<(HttpStatusCode Status, JsonNode Body)> TokenAsync(params (string Key, string Value)[] form)
+    {
+        using var http = new HttpClient { BaseAddress = new Uri(BaseUrl) };
+        var fields = new Dictionary<string, string> { ["client_id"] = ClientId };
+        foreach (var (key, value) in form) fields[key] = value;
+        var response = await http.PostAsync("/oauth/token", new FormUrlEncodedContent(fields));
+        return (response.StatusCode, JsonNode.Parse(await response.Content.ReadAsStringAsync())!);
+    }
+
+    private Task<(HttpStatusCode Status, JsonNode Body)> TradeAsync(string code, string verifier = Verifier) =>
+        TokenAsync(("grant_type", "authorization_code"), ("code", code), ("code_verifier", verifier), ("redirect_uri", Callback));
+
+    private Task<(HttpStatusCode Status, JsonNode Body)> RefreshAsync(string token) =>
+        TokenAsync(("grant_type", "refresh_token"), ("refresh_token", token));
+
+    [Fact]
+    public async Task SignIn_ClaudeFindsThePage_OwnerSignsInAndAllows_ThenDisconnects()
+    {
+        // Claude's first request is refused and told where to look; each document leads to the next.
+        var refused = await PostAsync(null, "initialize");
+        Assert.Equal(HttpStatusCode.Unauthorized, refused.StatusCode);
+        var pointer = System.Text.RegularExpressions.Regex.Match(refused.Headers.WwwAuthenticate.ToString(), "resource_metadata=\"([^\"]+)\"").Groups[1].Value;
+        using var http = new HttpClient();
+        var resource = JsonNode.Parse(await http.GetStringAsync(pointer))!;
+        Assert.Equal(BaseUrl.TrimEnd('/') + "/mcp", resource["resource"]!.GetValue<string>());
+        var server = JsonNode.Parse(await http.GetStringAsync(resource["authorization_servers"]![0]!.GetValue<string>() + "/.well-known/oauth-authorization-server"))!;
+        Assert.True(server["client_id_metadata_document_supported"]!.GetValue<bool>());
+        Assert.EndsWith("/account/connect-claude", server["authorization_endpoint"]!.GetValue<string>());
+        var registered = await http.PostAsJsonAsync(server["registration_endpoint"]!.GetValue<string>(), new { redirect_uris = new[] { Callback }, client_name = "Claude" });
+        Assert.Equal(HttpStatusCode.Created, registered.StatusCode);
+        var other = await http.PostAsJsonAsync(server["registration_endpoint"]!.GetValue<string>(), new { redirect_uris = new[] { "https://evil.example/cb" } });
+        Assert.Equal(HttpStatusCode.BadRequest, other.StatusCode);
+
+        // Not signed in: the sign-in page first, then straight back to Allow.
+        await CatchClaudeAsync(Page);
+        await Page.GotoAsync(ConnectUrl());
+        await Assertions.Expect(Page).ToHaveURLAsync(new System.Text.RegularExpressions.Regex("/account/login"));
+        await Page.FillAsync("#email", TestServerFixture.AdminEmail);
+        await Page.FillAsync("#password", TestServerFixture.AdminPassword);
+        await Page.ClickAsync("#loginSubmit");
+        await Assertions.Expect(Page.Locator("#connectTarget")).ToContainTextAsync("claude.ai");
+        await Page.ClickAsync("#connectAllow");
+        await Page.WaitForURLAsync(Callback + "**");
+        var code = Back(Page)["code"];
+
+        // The code is only good with Claude's own verifier, and only once.
+        Assert.Equal("invalid_grant", (await TradeAsync(code, "not-the-verifier")).Body["error"]!.GetValue<string>());
+        var (status, tokens) = await TradeAsync(code);
+        Assert.Equal(HttpStatusCode.OK, status);
+        Assert.Equal("invalid_grant", (await TradeAsync(code)).Body["error"]!.GetValue<string>());
+
+        var access = tokens["access_token"]!.GetValue<string>();
+        Assert.Contains("update_product", await ToolsAsync(access));
+        await CallOkAsync(access, "get_business");
+        // The access token opens nothing else, and a refresh token isn't an access token.
+        http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", access);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await http.GetAsync(BaseUrl.TrimEnd('/') + "/api/products")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsync("merc_at_" + tokens["refresh_token"]!.GetValue<string>(), "tools/list")).StatusCode);
+
+        await GotoAppAsync("claude-connection");
+        var row = Page.GetByTestId("api-key-row").Filter(new() { HasText = "signed in" }).Filter(new() { Has = Page.GetByRole(AriaRole.Button, new() { Name = "Disconnect" }) }).First;
+        await Assertions.Expect(row).ToContainTextAsync("Last used", new() { Timeout = UiTimeoutMs });
+        await row.GetByRole(AriaRole.Button, new() { Name = "Disconnect" }).ClickAsync();
+        await Page.Locator(".mud-dialog").GetByRole(AriaRole.Button, new() { Name = "Disconnect" }).ClickAsync();
+        await Assertions.Expect(Page.GetByTestId("api-key-row").Filter(new() { HasText = "Disconnected" }).First).ToBeVisibleAsync(new() { Timeout = UiTimeoutMs });
+        var stopped = await PostAsync(access, "tools/list");
+        Assert.Equal(HttpStatusCode.Unauthorized, stopped.StatusCode);
+        Assert.Contains("invalid_token", stopped.Headers.WwwAuthenticate.ToString());
+        Assert.Equal("invalid_grant", (await RefreshAsync(tokens["refresh_token"]!.GetValue<string>())).Body["error"]!.GetValue<string>());
+        await AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
+    public async Task SignIn_Refreshing_GivesNewTokens_AndACopiedOldOneEndsIt()
+    {
+        await LoginAsAdminAsync();
+        var (_, first) = await TradeAsync(await AllowAsync(Page, viewOnly: true));
+        Assert.DoesNotContain("update_product", await ToolsAsync(first["access_token"]!.GetValue<string>()));
+
+        string RefreshOf(JsonNode tokens) => tokens["refresh_token"]!.GetValue<string>();
+        Assert.Equal("invalid_grant", (await TokenAsync(("grant_type", "refresh_token"), ("refresh_token", RefreshOf(first)), ("client_id", "someone-else"))).Body["error"]!.GetValue<string>());
+        // Sent twice (a lost answer, or two at once): both answers work.
+        var answers = await Task.WhenAll(RefreshAsync(RefreshOf(first)), RefreshAsync(RefreshOf(first)));
+        Assert.All(answers, a => Assert.Equal(HttpStatusCode.OK, a.Status));
+        var (status, third) = await RefreshAsync(RefreshOf(answers[0].Body));
+        Assert.Equal(HttpStatusCode.OK, status);
+        await ToolsAsync(third["access_token"]!.GetValue<string>());
+
+        // The first refresh token again, two steps old: someone copied it, so everything stops.
+        Assert.Equal("invalid_grant", (await RefreshAsync(RefreshOf(first))).Body["error"]!.GetValue<string>());
+        Assert.Equal("invalid_grant", (await RefreshAsync(RefreshOf(third))).Body["error"]!.GetValue<string>());
+        Assert.Equal(HttpStatusCode.Unauthorized, (await PostAsync(third["access_token"]!.GetValue<string>(), "tools/list")).StatusCode);
+    }
+
+    [Fact]
+    public async Task SignIn_OnlyGoesBackToClaude_AndCancelAllowsNothing()
+    {
+        await LoginAsAdminAsync();
+        foreach (var bad in new[] { "https://evil.example/cb", Callback + "/../x", "https://claude.ai.evil.example/api/mcp/auth_callback", "http://localhost.evil.example/callback", "javascript:alert(1)" })
+        {
+            await Page.GotoAsync(ConnectUrl(bad));
+            await Assertions.Expect(Page.Locator("#connectProblem")).ToBeVisibleAsync();
+            await Assertions.Expect(Page.Locator("#connectAllow")).ToHaveCountAsync(0);
+        }
+        // Claude Code, on whichever port it picked, says it's a program on this computer.
+        var page = await Page.GotoAsync(ConnectUrl("http://localhost:53118/callback"));
+        Assert.Equal("DENY", page!.Headers["x-frame-options"]);
+        await Assertions.Expect(Page.Locator("#connectTarget")).ToContainTextAsync("localhost:53118");
+
+        await CatchClaudeAsync(Page);
+        await Page.GotoAsync(ConnectUrl(resource: "https://other.example/mcp"));
+        Assert.Equal("invalid_target", Back(Page)["error"]);
+        await Page.GotoAsync(ConnectUrl(method: "plain"));
+        Assert.Equal("invalid_request", Back(Page)["error"]);
+
+        await Page.GotoAsync(ConnectUrl());
+        await Page.ClickAsync("#connectCancel");
+        await Page.WaitForURLAsync(Callback + "**");
+        Assert.Equal("access_denied", Back(Page)["error"]);
+        Assert.False(Back(Page).ContainsKey("code"));
+    }
+
+    [Fact]
+    public async Task SignIn_StaysInTheBusinessOfWhoAllowedIt_AndNeedsThePermission()
+    {
+        await LoginAsAdminAsync();
+        var stamp = Stamp();
+        var mine = await CreateKeyAsync(Page.APIRequest, canChange: true);
+        await CallOkAsync(mine, "create_product", new { name = $"Private {stamp}", currentSalePrice = 5 });
+
+        var email = $"signin-{stamp}@example.com";
+        const string password = "Tenant@12345";
+        var made = await Page.APIRequest.PostAsync("/api/platform/tenants", new() { DataObject = new { tenantName = $"Other {stamp}", firstLocationName = "Main", adminEmail = email, adminPassword = password, requirePasswordChange = false } });
+        Assert.True(made.Ok, await made.TextAsync());
+        await using var other = await Fixture.Browser.Browser.NewContextAsync(new() { BaseURL = BaseUrl });
+        var page = await other.NewPageAsync();
+        await SignInAsync(page, email, password);
+        var (_, tokens) = await TradeAsync(await AllowAsync(page));
+        var theirs = tokens["access_token"]!.GetValue<string>();
+        Assert.Contains($"Other {stamp}", (await CallOkAsync(theirs, "get_business")).ToJsonString());
+        Assert.Equal(0, (await CallOkAsync(theirs, "search_products", new { search = stamp }))["total"]!.GetValue<int>());
+
+        // Someone whose role can't connect Claude gets no Allow button.
+        var staff = $"staff-{stamp}@example.com";
+        var user = await other.APIRequest.PostAsync("/api/users", new() { DataObject = new { email = staff, firstName = "Sam", lastName = "Staff", password, requirePasswordChange = false } });
+        Assert.True(user.Ok, await user.TextAsync());
+        await using var third = await Fixture.Browser.Browser.NewContextAsync(new() { BaseURL = BaseUrl });
+        var staffPage = await third.NewPageAsync();
+        await SignInAsync(staffPage, staff, password);
+        await staffPage.GotoAsync(ConnectUrl());
+        await Assertions.Expect(staffPage.Locator("#connectProblem")).ToContainTextAsync("Your role can't connect Claude");
+        await Assertions.Expect(staffPage.Locator("#connectAllow")).ToHaveCountAsync(0);
+    }
+
+    private static async Task SignInAsync(IPage page, string email, string password)
+    {
+        await page.GotoAsync("/account/login");
+        await page.FillAsync("#email", email);
+        await page.FillAsync("#password", password);
+        await page.ClickAsync("#loginSubmit");
+        await page.WaitForURLAsync(url => !url.Contains("/account/login"));
+    }
 }

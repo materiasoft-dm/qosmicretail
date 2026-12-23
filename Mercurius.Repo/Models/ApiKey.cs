@@ -4,7 +4,8 @@ using System.ComponentModel.DataAnnotations;
 namespace Mercurius.Repo.Models;
 
 /// <summary>
-/// A key that lets Claude work with this business (Settings → Claude connection). It acts as the user who made
+/// Something that lets Claude work with this business (Settings → Claude connection): an API key, or a sign-in the
+/// person allowed from Claude (<see cref="IsSignIn"/>). It acts as the user who made
 /// it, with that user's permissions at the time of each request. Only its hash is stored, so the key itself can
 /// be shown once, when it's made. Revoked keys stay listed (IsActive = false).
 /// </summary>
@@ -38,4 +39,13 @@ public class ApiKey : ITenantScoped
     public string? RevokedBy { get; set; }
 
     public bool IsActive { get; set; } = true;
+
+    /// <summary>True: made by signing in from Claude and pressing Allow. It's used through short-lived tokens, never a key.</summary>
+    public bool IsSignIn { get; set; }
+
+    /// <summary>For a sign-in: how many times tokens were given. 0 means allowed, but Claude hasn't collected them yet.
+    /// Only the refresh token of the current generation works, so each one works once.</summary>
+    public int TokenGeneration { get; set; }
+
+    public DateTime? TokensUtc { get; set; }
 }

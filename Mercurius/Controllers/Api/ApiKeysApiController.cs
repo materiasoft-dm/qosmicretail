@@ -12,7 +12,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Mercurius.Controllers.Api
 {
     /// <summary>
-    /// Settings → Claude connection: makes and revokes this business's API keys. Online only, under /api/admin so the
+    /// Settings → Claude connection: makes and revokes this business's API keys, and disconnects sign-ins from Claude
+    /// (made on the page Claude opens, ClaudeSignIn). Online only, under /api/admin so the
     /// offline worker never saves it. Not reachable with an API key itself.
     /// </summary>
     [ApiController]
@@ -36,6 +37,7 @@ namespace Mercurius.Controllers.Api
         public async Task<ActionResult<List<ApiKeyDto>>> Get(CancellationToken ct)
         {
             var keys = await _unitOfWork.Query<ApiKey>().AsNoTracking()
+                .Where(k => !k.IsSignIn || k.TokenGeneration > 0) // allowed, but Claude never came back for it
                 .OrderByDescending(k => k.IsActive).ThenByDescending(k => k.Id).Take(100).ToListAsync(ct);
             var ids = keys.Select(k => k.UserId).Distinct().ToList();
             var people = (await _users.Users.Where(u => ids.Contains(u.Id)).ToListAsync(ct)).ToDictionary(u => u.Id);
@@ -49,7 +51,8 @@ namespace Mercurius.Controllers.Api
                 CreatedUtc = DateTime.SpecifyKind(k.CreatedUtc, DateTimeKind.Utc),
                 LastUsedUtc = k.LastUsedUtc is { } used ? DateTime.SpecifyKind(used, DateTimeKind.Utc) : null,
                 RevokedUtc = k.RevokedUtc is { } revoked ? DateTime.SpecifyKind(revoked, DateTimeKind.Utc) : null,
-                IsActive = k.IsActive
+                IsActive = k.IsActive,
+                IsSignIn = k.IsSignIn
             }).ToList());
         }
 
@@ -58,7 +61,7 @@ namespace Mercurius.Controllers.Api
         {
             var name = (request.Name ?? "").Trim();
             if (name.Length is 0 or > 100) return BadRequest(new { error = "Give the key a name of up to 100 characters, such as \"My Claude\"." });
-            if (await _unitOfWork.Query<ApiKey>().CountAsync(k => k.IsActive, ct) >= MaxActiveKeys)
+            if (await _unitOfWork.Query<ApiKey>().CountAsync(k => k.IsActive && !k.IsSignIn, ct) >= MaxActiveKeys)
                 return BadRequest(new { error = $"There are already {MaxActiveKeys} keys. Revoke one you no longer use first." });
 
             var key = ApiKeys.New();

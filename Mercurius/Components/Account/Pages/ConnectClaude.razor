@@ -1,0 +1,147 @@
+@page "/account/connect-claude"
+@attribute [Authorize]
+@using System.Security.Claims
+@using Mercurius.Client.Layout
+@using Mercurius.Common
+@using Mercurius.Common.Constants
+@using Mercurius.Repo.IdentityModel
+@using Mercurius.Repo.Models
+@using Mercurius.Repo.Repositories
+@using Mercurius.Services.Claude
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@inject ClaudeSignIn SignIn
+@inject IUnitOfWork UnitOfWork
+@inject UserManager<MercuriusUser> Users
+@inject NavigationManager Nav
+
+<PageTitle>Connect Claude · Mercurius</PageTitle>
+
+@* Claude opens this page when someone adds Mercurius to it (ClaudeSignIn). Not signed in: the sign-in page
+   comes first and returns here. *@
+
+@if (_client == null)
+{
+    <h2 class="auth-title">Can't connect</h2>
+    <p class="auth-subtitle" id="connectProblem">This link isn't from Claude, or part of it is missing. In Claude, open Customize, Connectors and connect Mercurius again.</p>
+    <a class="auth-submit auth-link-button" href="">Go to Mercurius</a>
+}
+else
+{
+    <h2 class="auth-title">Connect @_client</h2>
+    <p class="auth-subtitle">@_client wants to work with <b>@_business</b> as you.</p>
+
+    <div class="signin-who">
+        <PersonAvatar Name="@_name" />
+        <span class="signin-person-login">Signed in as @_signInName</span>
+    </div>
+
+    @if (_problem != null)
+    {
+        <div class="auth-alert" role="alert" id="connectProblem">@_problem</div>
+    }
+
+    <form method="post" class="auth-form" @formname="connect" @onsubmit="AnswerAsync">
+        <AntiforgeryToken />
+        @if (_problem == null)
+        {
+            <label class="connect-choice">
+                <input type="radio" name="Access" value="change" checked />
+                <span><b>View and make changes</b><br />Look up sales, trends and stock, and manage products, prices, stock, orders, customers and refunds.</span>
+            </label>
+            <label class="connect-choice">
+                <input type="radio" name="Access" value="view" />
+                <span><b>View only</b><br />Look things up, change nothing.</span>
+            </label>
+            <p class="connect-note">
+                It can't sell at the till or manage users, roles and passwords. What it looks up is sent to Claude.
+                You can disconnect it anytime in Settings, Claude connection.
+            </p>
+            <button type="submit" class="auth-submit" name="Answer" value="allow" id="connectAllow">Allow</button>
+        }
+        <button type="submit" class="connect-cancel" name="Answer" value="cancel" id="connectCancel">Cancel</button>
+    </form>
+
+    <p class="connect-note" id="connectTarget">
+        @if (_client == "Claude Code")
+        {
+            <text>This goes to a program on this computer (<b>@_target</b>). Only allow it if you just started this from Claude Code.</text>
+        }
+        else
+        {
+            <text>You'll go back to <b>@_target</b>. Only allow this if you just started it in Claude.</text>
+        }
+    </p>
+    <div class="signin-links">
+        <a class="signin-link" id="connectOther" href="@SomeoneElse" data-enhance-nav="false">Not you? Sign in as someone else</a>
+    </div>
+}
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "client_id")] private string? ClientId { get; set; }
+    [SupplyParameterFromQuery(Name = "redirect_uri")] private string? RedirectUri { get; set; }
+    [SupplyParameterFromQuery(Name = "response_type")] private string? ResponseType { get; set; }
+    [SupplyParameterFromQuery(Name = "code_challenge")] private string? Challenge { get; set; }
+    [SupplyParameterFromQuery(Name = "code_challenge_method")] private string? ChallengeMethod { get; set; }
+    [SupplyParameterFromQuery(Name = "resource")] private string? Resource { get; set; }
+    [SupplyParameterFromQuery(Name = "state")] private string? State { get; set; }
+
+    [SupplyParameterFromForm(FormName = "connect")] private string? Answer { get; set; }
+    [SupplyParameterFromForm(FormName = "connect")] private string? Access { get; set; }
+
+    private string? _client, _problem;
+    private string _business = "", _name = "", _signInName = "", _target = "";
+
+    private string SomeoneElse =>
+        "account/login?view=form&ReturnUrl=" + Uri.EscapeDataString(HttpContext.Request.Path + HttpContext.Request.QueryString);
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Nobody may show this page inside their own and trick someone into pressing Allow.
+        HttpContext.Response.Headers.XFrameOptions = "DENY";
+        HttpContext.Response.Headers.ContentSecurityPolicy = "frame-ancestors 'none'";
+        HttpContext.Response.Headers.CacheControl = "no-store";
+
+        // An address that isn't Claude's is never redirected to, not even with an error.
+        var client = ClaudeSignIn.IsClientId(ClientId) ? ClaudeSignIn.ClientName(RedirectUri) : null;
+        if (client == null) return;
+        if (ClaudeSignIn.Problem(HttpContext.Request, ResponseType, Challenge, ChallengeMethod, Resource) is { } error)
+        {
+            Nav.NavigateTo(ClaudeSignIn.BackToClaude(HttpContext.Request, RedirectUri!, State, "error", error));
+            return;
+        }
+
+        var user = await Users.GetUserAsync(HttpContext.User);
+        if (user == null)
+        {
+            Nav.NavigateTo(SomeoneElse);
+            return;
+        }
+        _target = new Uri(RedirectUri!).Authority;
+        _name = $"{user.FirstName} {user.LastName}".Trim();
+        _signInName = user.GetSignInName();
+        _business = await UnitOfWork.Query<Tenant>().Where(t => t.Id == user.TenantId).Select(t => t.Name).FirstOrDefaultAsync() ?? "";
+        _problem = HttpContext.User.HasClaim(MercuriusClaimTypes.MustChangePassword, "true")
+            ? "Choose your own password in Mercurius first, then connect Claude again."
+            : !HttpContext.User.HasClaim(MercuriusClaimTypes.AccessPages, ModuleRegistry.Pages.CONFIG_API_KEYS)
+                ? "Your role can't connect Claude. Ask the owner, or an administrator to allow it for your role."
+                : null;
+        _client = client;
+    }
+
+    private async Task AnswerAsync()
+    {
+        if (_client == null) return;
+        if (Answer != "allow" || _problem != null)
+        {
+            Nav.NavigateTo(ClaudeSignIn.BackToClaude(HttpContext.Request, RedirectUri!, State, "error", "access_denied"));
+            return;
+        }
+        // Only an explicit "change" may change things.
+        var code = await SignIn.AllowAsync(UnitOfWork, HttpContext.User.FindFirstValue(ClaimTypes.NameIdentifier)!,
+            ClientId!, RedirectUri!, Challenge!, canChange: Access == "change", HttpContext.RequestAborted);
+        Nav.NavigateTo(ClaudeSignIn.BackToClaude(HttpContext.Request, RedirectUri!, State, "code", code));
+    }
+}

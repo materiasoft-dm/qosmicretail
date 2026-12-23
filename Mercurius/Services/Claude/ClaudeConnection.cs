@@ -12,7 +12,8 @@ using ModelContextProtocol.Protocol;
 namespace Mercurius.Services.Claude
 {
     /// <summary>
-    /// The address Claude connects to (an MCP server, /mcp), signed in with an API key from Settings → Claude connection.
+    /// The address Claude connects to (an MCP server, /mcp), signed in through Mercurius's own sign-in page
+    /// (<see cref="ClaudeSignIn"/>) or with an API key from Settings → Claude connection.
     /// Lists the tools the key's user may use (<see cref="ClaudeTools"/>) and runs them as API requests of theirs.
     /// </summary>
     public static class ClaudeConnection
@@ -39,6 +40,7 @@ namespace Mercurius.Services.Claude
             services.AddAuthentication()
                 .AddScheme<AuthenticationSchemeOptions, ApiKeyAuthenticationHandler>(ApiKeyAuthenticationHandler.Scheme, null);
             services.AddSingleton<ToolApiCaller>();
+            services.AddSingleton<ClaudeSignIn>();
             services.AddMcpServer(options =>
                 {
                     options.ServerInfo = new Implementation { Name = "mercurius", Title = "Mercurius", Version = "1.0" };
@@ -54,7 +56,7 @@ namespace Mercurius.Services.Claude
                 {
                     var http = HttpOf(request.Services!);
                     var tool = Allowed(http).FirstOrDefault(t => t.Name == request.Params?.Name);
-                    if (tool == null) return Failure("This tool doesn't exist, or this API key may not use it.");
+                    if (tool == null) return Failure("This tool doesn't exist, or this connection may not use it.");
 
                     var args = new JsonObject((request.Params!.Arguments ?? new Dictionary<string, JsonElement>())
                         .Where(a => a.Value.ValueKind != JsonValueKind.Null)
@@ -70,8 +72,11 @@ namespace Mercurius.Services.Claude
             app.Use(next => { caller.Pipeline = next; return next; });
         }
 
-        public static void MapClaudeConnection(this WebApplication app) =>
+        public static void MapClaudeConnection(this WebApplication app)
+        {
             app.MapMcp(Path).RequireAuthorization(policy => policy.AddAuthenticationSchemes(ApiKeyAuthenticationHandler.Scheme).RequireAuthenticatedUser());
+            ClaudeSignIn.Map(app);
+        }
 
         private static HttpContext HttpOf(IServiceProvider services) =>
             services.GetRequiredService<IHttpContextAccessor>().HttpContext ?? throw new McpException("No request.");
