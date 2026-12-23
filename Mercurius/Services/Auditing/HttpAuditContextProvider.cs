@@ -53,7 +53,7 @@ namespace Mercurius.Services.Auditing
                 RequestPath = http.Request.Path + http.Request.QueryString,
                 CorrelationId = http.TraceIdentifier,
                 DeviceId = HeaderOrNull(http, DeviceIdHeader),
-                DeviceName = CombineDeviceName(HeaderOrNull(http, DeviceNameHeader), HeaderOrNull(http, DeviceModelHeader)),
+                DeviceName = http.Features.Get<Mercurius.Services.Claude.ApiKeyCall>()?.KeyName ?? CombineDeviceName(HeaderOrNull(http, DeviceNameHeader), HeaderOrNull(http, DeviceModelHeader)),
                 AppVersion = HeaderOrNull(http, AppVersionHeader)
             };
 
@@ -100,6 +100,7 @@ namespace Mercurius.Services.Auditing
 
         private static string SourceOf(HttpContext http)
         {
+            if (http.Features.Get<Mercurius.Services.Claude.ApiKeyCall>() != null) return AuditSources.Claude;
             if (string.Equals(HeaderOrNull(http, ClientHeader), MobileClientName, System.StringComparison.OrdinalIgnoreCase)
                 || http.Request.Path.StartsWithSegments("/api/sync"))
             {

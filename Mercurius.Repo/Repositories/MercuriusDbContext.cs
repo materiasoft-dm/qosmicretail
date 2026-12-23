@@ -63,6 +63,7 @@ namespace Mercurius.Repo.Repositories
         public DbSet<IdempotencyRecord> IdempotencyRecords => Set<IdempotencyRecord>();
         public DbSet<IntegrationSetting> IntegrationSettings => Set<IntegrationSetting>();
         public DbSet<ReceiptName> ReceiptNames => Set<ReceiptName>();
+        public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
         public DbSet<StockCountSheet> StockCountSheets => Set<StockCountSheet>();
         public DbSet<StockCount> StockCounts => Set<StockCount>();
         public DbSet<GCashEntry> GCashEntries => Set<GCashEntry>();
@@ -200,6 +201,8 @@ namespace Mercurius.Repo.Repositories
             builder.Entity<IdempotencyRecord>().HasIndex(r => r.CreatedUtc);
             builder.Entity<IntegrationSetting>().HasIndex(i => new { i.TenantId, i.Provider }).IsUnique();
             builder.Entity<ReceiptName>().HasIndex(r => new { r.TenantId, r.SupplierId, r.NormalizedText });
+            builder.Entity<ApiKey>().HasIndex(k => k.KeyHash).IsUnique();
+            builder.Entity<ApiKey>().HasIndex(k => k.TenantId);
             builder.Entity<StockCountSheet>().HasIndex(s => new { s.TenantId, s.Period }).IsUnique();
             builder.Entity<StockCount>().HasIndex(c => new { c.SheetId, c.ProductId }).IsUnique();
             builder.Entity<GCashEntry>().HasIndex(e => new { e.TenantId, e.SyncId }).IsUnique();

@@ -261,6 +261,29 @@ namespace Mercurius.Client.Services
         }
     }
 
+    /// <summary>Settings → Claude connection (online only, admin).</summary>
+    public class ApiKeysApiClient
+    {
+        private readonly HttpClient _http;
+        public ApiKeysApiClient(HttpClient http) => _http = http;
+
+        public async Task<List<Mercurius.Shared.ApiKeys.ApiKeyDto>> GetAsync() =>
+            await _http.GetFromJsonAsync<List<Mercurius.Shared.ApiKeys.ApiKeyDto>>("api/admin/api-keys") ?? new();
+
+        public async Task<(string? Key, string? Error)> CreateAsync(string name, bool canChange)
+        {
+            var response = await _http.PostAsJsonAsync("api/admin/api-keys", new Mercurius.Shared.ApiKeys.CreateApiKeyRequest { Name = name, CanChange = canChange });
+            if (!response.IsSuccessStatusCode) return (null, await ApiErrors.ReadAsync(response, "The key couldn't be made."));
+            return ((await response.Content.ReadFromJsonAsync<Mercurius.Shared.ApiKeys.CreatedApiKeyDto>())?.Key, null);
+        }
+
+        public async Task<string?> RevokeAsync(int id)
+        {
+            var response = await _http.DeleteAsync($"api/admin/api-keys/{id}");
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The key couldn't be revoked.");
+        }
+    }
+
     /// <summary>Settings → Receipt names (online only, admin).</summary>
     public class ReceiptNamesApiClient
     {

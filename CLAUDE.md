@@ -397,6 +397,23 @@ access token; read-only, nothing is ever written to Loyverse). Permission `CONFI
 - Verified against the real account: sales (gross, discounts, net, cost, gross profit), stock units and stock cost value
   all equal Loyverse's. Tests: `LoyverseSyncTests` (fake Loyverse). Migration `AddIntegrationSettings` (both providers).
 
+### Claude connection (Settings → Claude connection, `/claude-connection`; the MCP address is `/mcp`)
+
+The owner makes an API key and gives it to Claude (custom connector, "API key", `Authorization: Bearer merc_...`), which can then look things up
+and make changes. Permission `CONFIG_API_KEYS` (Administrator, Owner and Store Owner by migration `AddApiKeys`). **Online only.**
+
+- **Keys** (`ApiKey`, `ApiKeysApiController` at `api/admin/api-keys`): only a SHA-256 hash is stored, the key is shown once. "View only" or "View and
+  make changes". A key **acts as the user who made it**, with their current permissions and branch, in their business. Checked on every request
+  (`ApiKeyAuthenticationHandler`): revoked, user deactivated, business suspended, or permission taken away = 401. Platform admin rights never carry over.
+- **A key works only at `/mcp`**, never on `/api` directly. `ToolApiCaller` runs each tool as one of the app's own API requests inside the process, through
+  the whole pipeline (so permissions, validation, tenant filter, stock rules and audit are the API's own). Audit rows have source `Claude` and the key's name as device.
+- **Tools** are one table, `ClaudeTools.All` (`Mercurius/Services/Claude/`): name, API endpoint, arguments named like the API's fields. Who may use a tool is read
+  from the endpoint's `[Authorize]`, so it isn't written twice. **A new feature Claude should reach = one entry there**; `ClaudeToolsTests` checks every entry
+  against the controllers. `EditsFrom` makes a partial edit safe (reads the record, overlays, sends it back); `LongList` cuts reports that return everything.
+- Left out on purpose: retail checkout, users, roles, passwords, keys and other services' tokens. Customers' health and tax details are withheld (`CustomerPrivate`).
+- Limit: 120 requests a minute per key. Dates are UTC+8 (`DefaultUtcOffsetMinutes`). With Loyverse, the next sync overwrites product edits; Claude is told to say so.
+- No OAuth sign-in yet: Claude accounts without the "API key" / "Request headers" option can't connect. Tests: `ClaudeConnectionTests` (E2E), `ClaudeToolsTests`.
+
 ### Demo business (Platform Admin → Demo business, `DemoBusinessApiController`, `Services/Admin/DemoData/`)
 
 For sales demos: `POST api/platform/demo-business` (platform admins only, online only) provisions a new tenant

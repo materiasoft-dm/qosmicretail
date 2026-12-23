@@ -90,6 +90,7 @@ namespace Mercurius.Common
                     ModuleRegistry.Pages.CONFIG_RECEIPT_READER,
                     ModuleRegistry.Pages.CONFIG_RECEIPT_NAMES,
                     ModuleRegistry.Pages.CONFIG_APPEARANCE,
+                    ModuleRegistry.Pages.CONFIG_API_KEYS,
                     ModuleRegistry.Pages.REFUND_CREATE,
                     ModuleRegistry.Pages.CONFIG_CATEGORY_FIELDS,
                     ModuleRegistry.Pages.CONFIG_DATABASE_BACKUPS,
@@ -215,6 +216,8 @@ namespace Mercurius.Common
             public const string CONFIG_RECEIPT_READER = "Configuration - Receipt Reader";
             public const string CONFIG_APPEARANCE = "Configuration - Appearance";
             public const string CONFIG_RECEIPT_NAMES = "Configuration - Receipt Names";
+            // API keys that connect Claude to this business. A key acts as the person who made it.
+            public const string CONFIG_API_KEYS = "Configuration - Claude Connection";
             public const string REFUND_CREATE = "Refund Create";
             public const string CONFIG_CATEGORY_FIELDS = "Configuration - Category Custom Fields";
             public const string CONFIG_DATABASE_BACKUPS = "Configuration - Database Backups";

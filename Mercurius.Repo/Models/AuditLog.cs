@@ -33,7 +33,7 @@ public class AuditLog
     [StringLength(200)]
     public string? LocationName { get; set; }
 
-    // Web | MobileApp | Api | System — see AuditSources.
+    // Web | MobileApp | Api | Claude | System — see AuditSources.
     [StringLength(20)]
     public string Source { get; set; } = "";
 
@@ -116,5 +116,7 @@ public static class AuditSources
     public const string Web = "Web";
     public const string MobileApp = "MobileApp";
     public const string Api = "Api";
+    // Claude, connected with an API key (Settings → Claude connection).
+    public const string Claude = "Claude";
     public const string System = "System";
 }

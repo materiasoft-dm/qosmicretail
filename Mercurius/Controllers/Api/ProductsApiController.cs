@@ -55,6 +55,7 @@ namespace Mercurius.Controllers.Api
             int pageSize = 25,
             string? sort = null,
             bool desc = false,
+            bool lowStock = false,
             CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
@@ -75,6 +76,12 @@ namespace Mercurius.Controllers.Api
             if (categoryId.HasValue && categoryId.Value > 0)
             {
                 query = query.Where(p => p.ProductCategoryId == categoryId.Value);
+            }
+
+            // Active items at or below their low-stock level (GCash items have no stock).
+            if (lowStock)
+            {
+                query = query.Where(p => p.IsActive && (p.GCashKind == null || p.GCashKind == 0) && p.CurrentStock <= p.LowStockCount);
             }
 
             var total = query.Count();

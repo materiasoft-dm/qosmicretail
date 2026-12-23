@@ -9,6 +9,7 @@ using Mercurius.Repo.IdentityModel;
 using Mercurius.Repo.Repositories;
 using Mercurius.Repo.Models;
 using Mercurius.Services;
+using Mercurius.Services.Claude;
 using Mercurius.Middleware;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -127,6 +128,12 @@ builder.Services.AddAuthentication(options =>
     {
         options.ForwardDefaultSelector = context =>
         {
+            // Claude's connection: its own endpoint, and the API calls its tools make from there.
+            if (context.Request.Path.StartsWithSegments(ClaudeConnection.Path)
+                || context.Features.Get<ApiKeyCall>() != null)
+            {
+                return ApiKeyAuthenticationHandler.Scheme;
+            }
             var authorization = context.Request.Headers.Authorization.ToString();
             return authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)
                 ? Microsoft.AspNetCore.Authentication.JwtBearer.JwtBearerDefaults.AuthenticationScheme
@@ -205,6 +212,7 @@ builder.Services.ConfigureApplicationCookie(options =>
 // [Authorize(AuthenticationSchemes = JwtBearerDefaults.AuthenticationScheme)].
 
 var jwtSection = builder.Configuration.GetSection("Jwt");
+builder.Services.AddClaudeConnection();
 builder.Services.AddScoped<Mercurius.Services.BearerClaimsCache>();
 builder.Services.AddSingleton<Mercurius.Services.TenantStatus>();
 builder.Services.AddSingleton<Mercurius.Services.ProductImageStore>();
@@ -430,6 +438,17 @@ builder.Services.AddRateLimiter(options =>
             && (path.Equals(new PathString("/account/login"), StringComparison.OrdinalIgnoreCase)
                 || path.Equals(new PathString("/api/auth/login"), StringComparison.OrdinalIgnoreCase)
                 || path.Equals(new PathString("/api/auth/pin"), StringComparison.OrdinalIgnoreCase));
+        // Claude's connection, per key (hashed: partition names shouldn't hold a working key).
+        if (path.StartsWithSegments(ClaudeConnection.Path))
+        {
+            var key = ApiKeys.Hash(ApiKeys.FromRequest(context.Request) ?? "");
+            return RateLimitPartition.GetFixedWindowLimiter("claude:" + key, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+        }
         var ip = context.Connection.RemoteIpAddress;
         if (!isSignIn || ip == null || System.Net.IPAddress.IsLoopback(ip))
         {
@@ -532,6 +551,7 @@ else
     app.UseHsts();
 }
 
+app.UseClaudeToolCalls(); // first, so a tool's API call goes through everything below
 app.UseExceptionHandling();
 app.UseLegacyRedirects();  // old MVC / previous /app URLs → current pages
 app.UseRateLimiter();
@@ -548,7 +568,8 @@ if (!app.Environment.IsDevelopment())
 }
 
 // A page (not API) request for something that doesn't exist gets the app's "not found" page.
-app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api"),
+app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api")
+        && !context.Request.Path.StartsWithSegments(ClaudeConnection.Path),
     branch => branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
 
 // Files that aren't known at build time, so MapStaticAssets below can't serve them. (Product photos
@@ -585,6 +606,7 @@ app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks
 });
 
 app.MapControllers();
+app.MapClaudeConnection();
 app.MapAccountEndpoints();
 
 // The UI. Pages live in Mercurius.Client (prerendered here, then interactive on WebAssembly); the

@@ -1,0 +1,147 @@
+@page "/claude-connection"
+@attribute [Authorize(Policy = ModuleRegistry.Pages.CONFIG_API_KEYS)]
+@using Mercurius.Shared.ApiKeys
+@inject ApiKeysApiClient Api
+@inject IAppHost Host
+@inject NavigationManager Navigation
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+
+<PageTitle>Claude connection</PageTitle>
+
+<BackButton Fallback="settings" />
+
+<MudText Typo="Typo.h4" Class="mb-1">Claude connection</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4" Style="max-width:900px;">
+    Make an API key and give it to Claude. Claude can then look up your sales, trends and stock, and manage products and
+    orders for you. It can do what you can do in Mercurius, except make sales at the till or manage users, roles and keys.
+    What Claude looks up is sent to Claude.
+</MudText>
+
+<MudPaper Class="pa-4 mb-4" Elevation="2" Style="max-width:900px;">
+    <MudText Typo="Typo.h6" Class="mb-3">New API key</MudText>
+    <MudTextField @bind-Value="_name" Label="Name" Placeholder="e.g. My Claude" Variant="Variant.Outlined" Margin="Margin.Dense"
+                  Immediate="true" MaxLength="100" Style="max-width:420px;" />
+    <MudRadioGroup T="bool" @bind-Value="_canChange" Class="my-2" data-testid="key-access">
+        <div><MudRadio T="bool" Value="true" Color="Color.Primary"><b>View and make changes</b> <span class="mud-text-secondary">· products, prices, stock, orders, refunds</span></MudRadio></div>
+        <div><MudRadio T="bool" Value="false" Color="Color.Primary"><b>View only</b> <span class="mud-text-secondary">· sales, trends, stock, orders</span></MudRadio></div>
+    </MudRadioGroup>
+    <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.VpnKey"
+                Disabled="@string.IsNullOrWhiteSpace(_name)" OnClick="Create">Create key</BusyButton>
+    @if (_error != null)
+    {
+        <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>
+    }
+
+    @if (_newKey != null)
+    {
+        <MudAlert Severity="Severity.Success" Class="mt-4" Icon="@Icons.Material.Filled.VpnKey">
+            <b>Copy this key now.</b> It won't be shown again. Anyone who has it can use it, so treat it like a password.
+        </MudAlert>
+        @CopyRow("API key", _newKey, "new-api-key")
+    }
+</MudPaper>
+
+<MudPaper Class="pa-4 mb-4" Elevation="2" Style="max-width:900px;">
+    <MudText Typo="Typo.h6" Class="mb-1">Connect Claude</MudText>
+    @CopyRow("Address", Address, "mcp-address")
+    <ol class="mt-3 mb-0 ps-4">
+        <li>In Claude, open <MudLink Href="https://claude.ai/customize/connectors" Target="_blank">Customize, Connectors</MudLink> and choose <b>Add custom connector</b>.</li>
+        <li>Name it Mercurius and paste the address above.</li>
+        <li>For the sign-in method choose <b>API key</b>, paste your key, and send it as <b>Authorization: Bearer</b>. Some accounts show <b>Request headers</b> instead: add <b>authorization</b> with the word Bearer, a space, then the key.</li>
+        <li>Add it, then ask Claude something like “What were my top sellers this week?”</li>
+    </ol>
+</MudPaper>
+
+<MudText Typo="Typo.h6" Class="mb-2">Keys</MudText>
+@if (_keys == null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" Style="max-width:900px;" />
+}
+else if (_keys.Count == 0)
+{
+    <MudText Class="mud-text-secondary">No keys yet.</MudText>
+}
+else
+{
+    @foreach (var key in _keys)
+    {
+        <MudPaper @key="key.Id" Class="pa-3 mb-2" Elevation="1" Style="@($"max-width:900px;{(key.IsActive ? "" : "opacity:.6;")}")" data-testid="api-key-row">
+            <div class="d-flex align-center gap-2">
+                <div style="flex:1; min-width:0;">
+                    <MudText Class="fw-semibold" Style="overflow-wrap:anywhere;">@key.Name <span class="mud-text-secondary">· ends in @key.LastCharacters</span></MudText>
+                    <MudText Typo="Typo.body2" Class="mud-text-secondary" Style="overflow-wrap:anywhere;">
+                        @(key.CanChange ? "View and make changes" : "View only") · made by @key.CreatedBy, @LocalTime.FormatDate(key.CreatedUtc)
+                    </MudText>
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">
+                        @(!key.IsActive ? $"Revoked {LocalTime.FormatDate(key.RevokedUtc ?? key.CreatedUtc)}"
+                            : key.LastUsedUtc is { } used ? $"Last used {LocalTime.FormatDateTime(used)}" : "Not used yet")
+                    </MudText>
+                </div>
+                @if (key.IsActive)
+                {
+                    <BusyButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="@(() => Revoke(key))">Revoke</BusyButton>
+                }
+            </div>
+        </MudPaper>
+    }
+}
+
+@code {
+    private List<ApiKeyDto>? _keys;
+    private string _name = "My Claude";
+    private bool _canChange = true;
+    private string? _newKey;
+    private string? _error;
+
+    private string Address => new Uri(new Uri(Navigation.BaseUri), Host.ServerUrl("/mcp")).ToString();
+
+    private RenderFragment CopyRow(string label, string value, string testId) => __builder =>
+    {
+        <div class="d-flex align-center gap-2 mt-3">
+            <MudTextField T="string" Value="@value" ReadOnly="true" Label="@label" Variant="Variant.Outlined" Margin="Margin.Dense" data-testid="@testId" />
+            <BusyButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="@(() => Copy(label, value))">Copy</BusyButton>
+        </div>
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive) return; // prerendering: the browser loads the data
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _keys = await Api.GetAsync();
+
+    private async Task Create()
+    {
+        (_newKey, _error) = await Api.CreateAsync(_name, _canChange);
+        if (_error == null) await LoadAsync();
+    }
+
+    private async Task Copy(string label, string value)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", value);
+            Snackbar.Add($"{label} copied.", Severity.Success);
+        }
+        catch (JSException)
+        {
+            Snackbar.Add("Couldn't copy. Select the text and copy it yourself.", Severity.Warning);
+        }
+    }
+
+    private async Task Revoke(ApiKeyDto key)
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync("Revoke this key?",
+            $"Claude can no longer use “{key.Name}” (ends in {key.LastCharacters}). This can't be undone, but you can make a new key.",
+            yesText: "Revoke", cancelText: "Cancel");
+        if (confirmed != true) return;
+        var error = await Api.RevokeAsync(key.Id);
+        if (error != null) { Snackbar.Add(error, Severity.Error); return; }
+        Snackbar.Add("Key revoked.", Severity.Success);
+        if (_newKey?.EndsWith(key.LastCharacters) == true) _newKey = null;
+        await LoadAsync();
+    }
+}
