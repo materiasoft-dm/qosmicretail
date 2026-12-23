@@ -35,8 +35,8 @@
     private async Task Save()
     {
         if (string.IsNullOrWhiteSpace(_name)) { _error = "Name is required."; return; }
-        var ok = await Api.UpdateAsync(Existing.Id, new UpdateProductCategoryRequest { Name = _name, Description = _description, IsActive = _isActive });
-        if (!ok) { _error = "Failed to save."; return; }
+        _error = await Api.UpdateAsync(Existing.Id, new UpdateProductCategoryRequest { Name = _name, Description = _description, IsActive = _isActive });
+        if (_error != null) return;
         MudDialog.Close(DialogResult.Ok(true));
     }
 

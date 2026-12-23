@@ -33,12 +33,14 @@
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Name">
-                <PersonAvatar Name="@FullName(context)" PhotoUrl="@context.PhotoUrl" Class="me-2" />
-                @FullName(context)
-                @if (context.IsCurrentUser)
-                {
-                    <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ms-1">You</MudChip>
-                }
+                <span>
+                    <PersonAvatar Name="@FullName(context)" PhotoUrl="@context.PhotoUrl" Class="me-2" />
+                    @FullName(context)
+                    @if (context.IsCurrentUser)
+                    {
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Class="ms-1">You</MudChip>
+                    }
+                </span>
             </MudTd>
             <MudTd DataLabel="Signs in with">@(string.IsNullOrEmpty(context.Email) ? context.UserName : context.Email)</MudTd>
             <MudTd DataLabel="Roles">@(string.IsNullOrEmpty(context.Roles) ? "—" : context.Roles)</MudTd>

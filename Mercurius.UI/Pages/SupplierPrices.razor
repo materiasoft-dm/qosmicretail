@@ -82,7 +82,7 @@ else if (_report != null)
         <MudChip T="string" Variant="Variant.Outlined">@VisibleSuppliers.Count @(VisibleSuppliers.Count == 1 ? "supplier" : "suppliers")</MudChip>
         @if (withSaving.Count > 0)
         {
-            <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined">
+            <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined" Style="white-space: normal; height: auto; padding-block: 4px;">
                 @withSaving.Count @(withSaving.Count == 1 ? "item is" : "items are") cheaper from another supplier than where you last bought
             </MudChip>
         }
@@ -101,7 +101,8 @@ else if (_report != null)
     }
     else
     {
-        <MudPaper Elevation="2" Class="sp-wrap">
+        <MudPaper Elevation="2">
+            <div class="sp-wrap">
             <table class="sp-table" id="supplierPriceTable">
                 <thead>
                     <tr>
@@ -180,6 +181,7 @@ else if (_report != null)
                     }
                 </tbody>
             </table>
+            </div>
         </MudPaper>
         <MudText Typo="Typo.caption" Class="mud-text-secondary d-block mt-2">
             "Received" prices are the unit cost on a shipment recorded as Received; "PO" prices are the estimated unit cost on a purchase order

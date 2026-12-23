@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -39,11 +40,23 @@ namespace Mercurius.Controllers.Api
             return Ok(new ListResultDto<AdjustmentReasonDto> { Items = items, Total = items.Count });
         }
 
+        // Two with the same name can't be told apart in a list. Names already doubled stay editable.
+        private string? NameTaken(string name, int exceptId = 0)
+        {
+            var lower = name.Trim().ToLower();
+            var other = _unitOfWork.Query<AdjustmentReason>().Where(x => x.Id != exceptId && x.Name != null && x.Name.ToLower() == lower)
+                .Select(x => new { x.Name, x.IsActive }).FirstOrDefault();
+            if (other == null) return null;
+            return other.IsActive ? $"There's already a reason named \"{other.Name}\"."
+                : $"There's already a reason named \"{other.Name}\", switched off. Turn it on again instead.";
+        }
+
         [HttpPost]
         public async Task<ActionResult<AdjustmentReasonDto>> Create(CreateAdjustmentReasonRequest request, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "Name is required." });
-            var reason = new AdjustmentReason { Name = request.Name, Description = request.Description, IsInbound = request.IsInbound, IsActive = true };
+            if (NameTaken(request.Name) is { } taken) return BadRequest(new { error = taken });
+            var reason = new AdjustmentReason { Name = request.Name.Trim(), Description = request.Description, IsInbound = request.IsInbound, IsActive = true };
             await _unitOfWork.Repository<AdjustmentReason>().AddAsync(reason, ct);
             await _unitOfWork.SaveChangesAsync(ct);
             return Ok(new AdjustmentReasonDto { Id = reason.Id, Name = reason.Name, Description = reason.Description, IsActive = reason.IsActive, IsInbound = reason.IsInbound });
@@ -56,6 +69,12 @@ namespace Mercurius.Controllers.Api
             if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "Name is required." });
             var reason = await _unitOfWork.Repository<AdjustmentReason>().GetByIdAsync(id, ct);
             if (reason == null) return NotFound();
+            if (!string.Equals(reason.Name, request.Name.Trim(), StringComparison.OrdinalIgnoreCase) && NameTaken(request.Name, id) is { } taken) return BadRequest(new { error = taken });
+            // Past adjustments take their direction from the reason: turning it round would show stock that was added as removed.
+            if (reason.IsInbound != request.IsInbound && _unitOfWork.Query<Adjustment>().Any(a => a.ReasonId == id))
+            {
+                return BadRequest(new { error = $"\"{reason.Name}\" has already been used, so it can't switch between adding and removing stock. Add a new reason instead." });
+            }
 
             reason.Name = request.Name.Trim();
             reason.Description = request.Description ?? string.Empty;

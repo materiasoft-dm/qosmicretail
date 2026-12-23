@@ -2,13 +2,13 @@
 @attribute [Authorize(Policy = ModuleRegistry.Pages.NEWSALE_CREATE)]
 @using Mercurius.Client.Pages.Dialogs
 @inject ProductsApiClient ProductsApi
-@inject ProductCategoriesApiClient CategoriesApi
 @inject SalesApiClient SalesApi
 @inject IJSRuntime JS
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @inject OfflineStoreService OfflineStore
 @inject SyncService Sync
+@inject IScrollManager ScrollManager
 @inject CurrentUserState CurrentUser
 @implements IDisposable
 
@@ -117,9 +117,19 @@
                 </div>
             }
         }
+
+        @* On a phone the ticket is under the whole product list: this stays at the bottom of the screen and goes to it. *@
+        @if (_cart.Count > 0)
+        {
+            <button type="button" class="ticket-bar" id="ticketBar" @onclick="GoToTicketAsync">
+                <span>@CartTotalItems() @(CartTotalItems() == 1 ? "item" : "items")</span>
+                <span class="ticket-bar-total">@Money.Format(CartTotal())</span>
+                <span class="ticket-bar-go">View ticket <i class="bi bi-chevron-down"></i></span>
+            </button>
+        }
     </MudItem>
 
-    <MudItem xs="12" md="4">
+    <MudItem xs="12" md="4" id="ticketPanel" Class="ticket-panel">
         <MudPaper Class="pa-4" Elevation="2" Style="position:sticky; top:20px;">
             <MudAutocomplete T="CustomerOptionDto" @bind-Value="_customer" SearchFunc="SearchCustomersAsync" ToStringFunc="@(c => c?.Name ?? string.Empty)"
                              Label="Customer (optional)" Placeholder="Type a name or phone" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mb-3"
@@ -269,7 +279,7 @@
 
         try
         {
-            _categories = (await CategoriesApi.GetAsync()).Items;
+            _categories = await SalesApi.GetCategoriesAsync();
         }
         catch
         {
@@ -305,20 +315,27 @@
 
     public void Dispose() => Sync.Changed -= OnSyncChanged;
 
+    // Only the newest search may fill the list: an earlier one that answers late is dropped.
+    private int _loadRun;
+
     private async Task LoadProductsAsync()
     {
+        var run = ++_loadRun;
         _loading = true;
         try
         {
             if (!Sync.Status.BrowserOnline) throw new HttpRequestException("offline");
             var result = await ProductsApi.GetForTillAsync(_search, 100, _categoryId);
+            if (run != _loadRun) return;
             _products = result.Items;
             _usingOfflineCatalog = false;
         }
         catch
         {
             // No connection — search the last-synced catalog cached in IndexedDB instead.
+            if (run != _loadRun) return;
             var offline = await OfflineStore.GetAllProductsAsync();
+            if (run != _loadRun) return;
             IEnumerable<OfflineProductDto> filtered = offline;
             if (_categoryId > 0) filtered = filtered.Where(p => p.CategoryId == _categoryId);
             if (!string.IsNullOrWhiteSpace(_search))
@@ -396,6 +413,8 @@
         _isGridView = grid;
         try { await JS.InvokeVoidAsync("localStorage.setItem", "sell_view_mode", grid ? "grid" : "list"); } catch (JSException) { }
     }
+
+    private async Task GoToTicketAsync() => await ScrollManager.ScrollIntoViewAsync("#ticketPanel", ScrollBehavior.Auto);
 
     private int CartQtyFor(int productId) => _cart.FirstOrDefault(l => l.ProductId == productId)?.Quantity ?? 0;
     private int CartTotalItems() => _cart.Sum(l => l.Quantity);

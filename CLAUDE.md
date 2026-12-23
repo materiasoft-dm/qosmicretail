@@ -11,7 +11,9 @@ migration. The `DataQuery*` audit action names stay so old audit rows still disp
 
 ## Do not touch live database data
 
-`appsettings.json` currently holds a real connection string to a live, remote SQL Server (site4now.net shared hosting) — this is not a disposable local dev database. Do not run anything that inserts, updates, deletes, or drops data/schema against it (including "just testing" seed/cleanup scripts, ad-hoc `SqlConnection`/`sqlcmd` commands, or destructive EF Core operations) without the user explicitly asking for that specific action first. Read-only queries against it are fine.
+The live site runs on a remote SQL Server (site4now.net shared hosting) whose connection string is only on that server (`appsettings.Production.json`, not in git). Do not run anything that inserts, updates, deletes, or drops data/schema against it (including "just testing" seed/cleanup scripts, ad-hoc `SqlConnection`/`sqlcmd` commands, or destructive EF Core operations) without the user explicitly asking for that specific action first. Read-only queries against it are fine.
+
+**Localhost uses the local SQL Server** (database `MercuriusLocalDev`, `appsettings.Development.json`). `LocalDatabaseGuard` stops a Development run whose connection string names another machine; `AllowRemoteDatabaseInDevelopment=true` is the only way round it. Don't loosen it.
 
 ## Commands
 
@@ -208,9 +210,11 @@ did. `Mercurius.E2ETests` (Playwright + xUnit) closes that gap by driving a real
 browser against a real instance of the app:
 
 - `Infrastructure/TestServerFixture` launches the **already-built** `Mercurius.dll` (it does not
-  rebuild) on a free port, against a throwaway SQLite database unique to the run
-  (`MERCURIUS_DB=e2e_<guid>`, deleted on teardown) — never the developer's own `mercurius.sqlite`,
-  and never the live site. `ASPNETCORE_ENVIRONMENT` is forced to `Development` so
+  rebuild) on a free port, against a throwaway database unique to the run (`Infrastructure/TestDatabase`): SQLite
+  `e2e_<guid>`, or with `E2E_SQLSERVER` set (`1` = SQL Server on this computer with Windows sign-in, or a connection
+  string) `MercuriusE2E_<guid>` there. **Nothing a test makes is kept**: the database and uploaded photos are deleted after
+  the run, and what a killed run left behind is deleted by the next one a day later. It is never the developer's own
+  database, and never the live site. `ASPNETCORE_ENVIRONMENT` is forced to `Development` so
   `appsettings.Development.json`'s seed admin credentials actually load (the base
   `appsettings.json` ships those blank on purpose — see the secrets-splitting note below).
 - One shared server + one shared Chromium instance run for the whole test run
@@ -227,6 +231,13 @@ browser against a real instance of the app:
 - `SalesTests.CompleteSale_ViaCardPayment_ClearsCartAndShowsConfirmation` and `RolesManagerTests`
   exist specifically to catch the two production bugs above if they're ever reintroduced — don't
   remove or weaken them without a good reason.
+- **Every page is covered**: `EveryScreenTests` opens each one on a computer and a phone size, in a business with some of
+  everything, and fails on a page error, a failed request, a console error, a nameless button or sideways scrolling. A new
+  `@page` must be added to its `Screens` list (a test compares the list with the built app). Feature tests by area:
+  `SellPageTests`, `SettingsRecordsTests`, `StaffAccessTests`, `StockScreensTests`, `CustomersAndOrdersTests`, `OutboxTests`,
+  `AdminToolsTests`. `BlazorTestBase` has helpers to set up through the API (`ApiCreateProductAsync`, `ApiCreateStaffAsync`,
+  `SignInToNewBusinessAsync` for a test that counts rows or changes shared settings) and `GotoInAppAsync`, much quicker than
+  a page load.
 - Set `E2E_HEADED=1` before `dotnet test` to watch the browser locally instead of running headless
   (also slows actions down via `SlowMo` so it's actually followable).
 - The test server's full stdout/stderr (including any unhandled-exception dumps from
@@ -329,7 +340,8 @@ Install page `/install`) and keeps working without a connection. Pieces:
   orders and payments, PO approve/mark-sent, **product edits**. NOT queueable (need the answer, or too
   sensitive from a disconnected PC): creating a product or purchase order (the page opens the new id),
   CSV import, photos, users, roles, settings, security, platform admin. A server refusal (4xx) is never
-  queued. `SyncService`'s own requests set `OfflineWriteHandler.Bypass`. A page that uses the id a create
+  queued. Any other change made without a connection answers 503 with `OfflineWriteHandler.NeedsConnection` ("This needs a
+  connection..."), so a page shows it like any refusal and never has to catch it. `SyncService`'s own requests set `OfflineWriteHandler.Bypass`. A page that uses the id a create
   returns must treat `Id == 0` as "queued" (done for wholesale order + payment).
 - **Server idempotency** (`Mercurius/Filters/IdempotencyFilter.cs`, global MVC filter, table
   `IdempotencyRecords`, kept 30 days): a POST/PUT/PATCH/DELETE with an `Idempotency-Key` runs once. The
@@ -890,6 +902,13 @@ Gotchas hit while building it:
   `logs/mercurius_<date>.log` exclusively), so stop that first. There is no self-registration page
   (the old `/Identity/Account/Register` redirects to sign-in), so the tests create a tenant's
   admin through Platform Admin.
+
+### Names in the Settings lists
+
+Categories, adjustment and refund reasons, suppliers and branches refuse a name already used in the business, any case, switched-off
+ones included (`NameTaken` in each controller; names that were already doubled can still be edited). An adjustment reason that has been used can't
+switch between adding and removing stock, and the only active branch can't be switched off. The till's category filter reads
+`api/sales/categories`, which needs only `NEWSALE_CREATE`.
 
 ### Soft delete, not hard delete
 

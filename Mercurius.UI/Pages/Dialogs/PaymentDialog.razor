@@ -91,19 +91,7 @@
     private List<decimal> _quickAmounts = new();
     private string? _error;
 
-    // Mirrors PaymentPage.xaml.cs's BuildQuickAmounts exactly: total + round tiers >= total,
-    // deduped, ascending, capped at 4.
-    private static readonly decimal[] Tiers = { 20, 50, 100, 500, 1000 };
-
-    protected override void OnInitialized()
-    {
-        var suggestions = new List<decimal> { Total };
-        foreach (var t in Tiers)
-        {
-            if (t >= Total && !suggestions.Contains(t)) suggestions.Add(t);
-        }
-        _quickAmounts = suggestions.Distinct().OrderBy(v => v).Take(4).ToList();
-    }
+    protected override void OnInitialized() => _quickAmounts = CashSuggestions.For(Total);
 
     private void OnCashReceivedChanged(decimal? value)
     {

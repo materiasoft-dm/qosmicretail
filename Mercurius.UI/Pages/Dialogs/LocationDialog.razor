@@ -113,10 +113,10 @@
                 DailySalesTargetAmount = _dailyTarget,
                 IsActive = _isActive
             };
-            var ok = Existing == null
-                ? await Api.CreateAsync(request) != null
+            _error = Existing == null
+                ? (await Api.CreateAsync(request)).Error
                 : await Api.UpdateAsync(Existing.Id, request);
-            if (!ok) { _error = "The branch couldn't be saved."; return; }
+            if (_error != null) return;
             MudDialog.Close(DialogResult.Ok(true));
         }
         finally

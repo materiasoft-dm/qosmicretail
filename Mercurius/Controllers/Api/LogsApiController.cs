@@ -45,12 +45,15 @@ namespace Mercurius.Controllers.Api
                 return NotFound();
             }
 
-            var lines = System.IO.File.ReadAllLines(fullPath)
+            // Shared read/write, like Download: the logger still has today's file open, and Windows refuses a plain read of it.
+            using var reader = new StreamReader(new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            var lines = reader.ReadToEnd().Split('\n')
+                .Select(l => l.TrimEnd('\r'))
                 .Where(l => !string.IsNullOrWhiteSpace(l))
                 .Select(l => new LogLineDto
                 {
                     Text = l,
-                    IsError = l.Contains("[ERROR]") || l.Contains("[CRITICAL]"),
+                    IsError = l.StartsWith("Exception:") || l.Contains("[ERROR]") || l.Contains("[CRITICAL]"),
                     IsWarning = l.Contains("[WARN]"),
                     IsInfo = l.Contains("[INFO]"),
                     IsDebug = l.Contains("[DEBUG]") || l.Contains("[TRACE]")

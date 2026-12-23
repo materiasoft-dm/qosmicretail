@@ -607,3 +607,16 @@ html { touch-action: manipulation; }
 .gc-fees-earned { margin-top: 12px; font-size: 0.875rem; }
 .cw-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 24px; }
 .cw-one .gc-card-value { font-size: 1.6rem; }
+
+/* Order numbers, SKUs and amounts stay on one line in a table: broken up they are hard to read. */
+.mud-table-cell.cell-nowrap { white-space: nowrap; }
+
+/* Phones: a table row is a stack of "label: value" lines. A long value (an email, several buttons) wraps under
+   its label instead of running off the right edge. */
+@media (max-width: 599.98px) {
+    .mud-xs-table .mud-table-body .mud-table-cell {
+        flex-wrap: wrap;
+        gap: 4px 12px;
+        overflow-wrap: anywhere;
+    }
+}

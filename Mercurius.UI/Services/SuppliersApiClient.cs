@@ -19,14 +19,17 @@ namespace Mercurius.Client.Services
             return result ?? new SupplierListResultDto();
         }
 
-        public async Task<SupplierListItemDto?> CreateAsync(CreateSupplierRequest request)
+        /// <returns>What went wrong, or null when saved (or queued, offline).</returns>
+        public async Task<string?> CreateAsync(CreateSupplierRequest request)
         {
             var response = await _http.PostAsJsonAsync("api/suppliers", request);
-            if (!response.IsSuccessStatusCode) return null;
-            return await response.Content.ReadFromJsonAsync<SupplierListItemDto>();
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The supplier couldn't be added.");
         }
 
-        public async Task<bool> UpdateAsync(int id, UpdateSupplierRequest request) =>
-            (await _http.PutAsJsonAsync($"api/suppliers/{id}", request)).IsSuccessStatusCode;
+        public async Task<string?> UpdateAsync(int id, UpdateSupplierRequest request)
+        {
+            var response = await _http.PutAsJsonAsync($"api/suppliers/{id}", request);
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The supplier couldn't be saved.");
+        }
     }
 }

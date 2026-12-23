@@ -7,7 +7,7 @@ namespace Mercurius.E2ETests.Infrastructure;
 
 /// <summary>
 /// Launches a real instance of the Mercurius web app (already-built output, not a rebuild) on a
-/// free port, pointed at a throwaway SQLite database unique to this test run — never the
+/// free port, pointed at a throwaway database unique to this test run (<see cref="TestDatabase"/>) — never the
 /// developer's own mercurius.sqlite, and never the live site. ASPNETCORE_ENVIRONMENT is forced to
 /// Development and this child process receives its test-only seed admin credentials through its
 /// environment, leaving local Development settings free of default passwords.
@@ -23,8 +23,11 @@ public class TestServerFixture : IAsyncLifetime
     public FakeAnthropicServer FakeAnthropic { get; } = new();
 
     private Process? _process;
-    private string _dbName = "";
+    private TestDatabase? _database;
+    public bool OnSqlServer => _database?.OnSqlServer == true;
     private string _mercuriusDir = "";
+    /// <summary>The folder of the built app the tests run.</summary>
+    public string AppDirectory { get; private set; } = "";
     // Product photos uploaded during the run (per-business folders), deleted on teardown.
     private readonly string _imagesDir = Path.Combine(Path.GetTempPath(), $"mercurius-e2e-images-{Guid.NewGuid():N}");
 
@@ -42,9 +45,12 @@ public class TestServerFixture : IAsyncLifetime
                 "cd Mercurius && dotnet build");
         }
 
+        AppDirectory = Path.GetDirectoryName(dllPath)!;
+
         var port = GetFreeTcpPort();
         BaseUrl = $"http://127.0.0.1:{port}";
-        _dbName = $"e2e_{Guid.NewGuid():N}";
+        _database = new TestDatabase(_mercuriusDir);
+        await _database.DeleteLeftoversAsync();
 
         var psi = new ProcessStartInfo
         {
@@ -56,12 +62,8 @@ public class TestServerFixture : IAsyncLifetime
             UseShellExecute = false,
             CreateNoWindow = true,
         };
-        psi.Environment["MERCURIUS_DB"] = _dbName;
-        // Development may opt the interactive local app into SQL Server; E2E runs must remain
-        // isolated in a fresh SQLite file regardless of the developer's normal provider.
-        psi.Environment["DatabaseProvider"] = "Sqlite";
-        psi.Environment.Remove("ConnectionStrings__SqlServer");
-        psi.Environment.Remove("ConnectionStrings__DefaultConnection");
+        // Development runs the local app on SQL Server; E2E runs stay in a database of their own.
+        _database.Configure(psi.Environment);
         psi.Environment["ASPNETCORE_ENVIRONMENT"] = "Development";
         psi.Environment["SeedAdmin__Email"] = AdminEmail;
         psi.Environment["SeedAdmin__Password"] = AdminPassword;
@@ -105,6 +107,7 @@ public class TestServerFixture : IAsyncLifetime
             // otherwise leave this process running — holding Mercurius.dll open (which then fails the
             // next `dotnet build` with MSB3027) and the day's log file locked. Kill it here.
             await StopAsync();
+            await _database.DeleteAsync();
             throw new InvalidOperationException(
                 $"Mercurius server did not start within 60s. Output so far:\n{outputLog}");
         }
@@ -159,14 +162,8 @@ public class TestServerFixture : IAsyncLifetime
         FakeAnthropic.Dispose();
         await StopAsync();
 
-        foreach (var pattern in new[] { $"{_dbName}.sqlite", $"{_dbName}.sqlite-shm", $"{_dbName}.sqlite-wal" })
-        {
-            var path = Path.Combine(_mercuriusDir, pattern);
-            try { if (File.Exists(path)) File.Delete(path); } catch { /* best-effort cleanup */ }
-        }
+        if (_database != null) await _database.DeleteAsync();
         try { if (Directory.Exists(_imagesDir)) Directory.Delete(_imagesDir, recursive: true); } catch { /* best-effort cleanup */ }
-
-        await Task.CompletedTask;
     }
 
     /// <summary>Terminates the test server, if it's still running.</summary>

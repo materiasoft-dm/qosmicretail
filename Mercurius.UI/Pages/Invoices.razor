@@ -48,7 +48,7 @@
         <HeaderContent>
             <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="number" SortDirectionChanged="OnHeaderSort">Invoice #</MudTableSortLabel></MudTh>
             <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="date" InitialDirection="SortDirection.Descending" SortDirectionChanged="OnHeaderSort">Date</MudTableSortLabel></MudTh>
-            <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="due" SortDirectionChanged="OnHeaderSort">Due date</MudTableSortLabel></MudTh>
+            <MudTh Class="inv-due-col"><MudTableSortLabel T="InvoiceListItemDto" SortLabel="due" SortDirectionChanged="OnHeaderSort">Due date</MudTableSortLabel></MudTh>
             <MudTh>Customer</MudTh>
             <MudTh>Items</MudTh>
             <MudTh><MudTableSortLabel T="InvoiceListItemDto" SortLabel="status" SortDirectionChanged="OnHeaderSort">Status</MudTableSortLabel></MudTh>
@@ -58,10 +58,16 @@
             <MudTh Class="inv-card-cell"></MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Invoice #" Class="inv-col">@context.InvoiceNumber</MudTd>
-            <MudTd DataLabel="Date" Class="inv-col">@LocalTime.FormatDateTime(context.InvoiceDate)</MudTd>
+            <MudTd DataLabel="Invoice #" Class="inv-col cell-nowrap">@context.InvoiceNumber</MudTd>
+            <MudTd DataLabel="Date" Class="inv-col cell-nowrap">
+                @LocalTime.FormatDateTime(context.InvoiceDate)
+                @if (HasDueDate(context))
+                {
+                    <div class="inv-due-inline">Due @LocalTime.FormatDate(context.InvoiceDueDate!.Value)</div>
+                }
+            </MudTd>
             @* Sales without a due date store DateTime.MinValue rather than null. *@
-            <MudTd DataLabel="Due date" Class="inv-col">@(HasDueDate(context) ? LocalTime.FormatDate(context.InvoiceDueDate!.Value) : "—")</MudTd>
+            <MudTd DataLabel="Due date" Class="inv-col inv-due-col cell-nowrap">@(HasDueDate(context) ? LocalTime.FormatDate(context.InvoiceDueDate!.Value) : "—")</MudTd>
             <MudTd DataLabel="Customer" Class="inv-col">@CustomerLabel(context)</MudTd>
             <MudTd DataLabel="Items" Class="inv-col inv-items-col">
                 <div class="inv-items" title="@ItemsSummary(context)" data-testid="invoice-items">@ItemsSummary(context)</div>
@@ -75,10 +81,10 @@
                     </MudTooltip>
                 }
             </MudTd>
-            <MudTd DataLabel="Total" Class="inv-col" Style="text-align:right;">@Money.Format(context.TotalAmount)</MudTd>
-            <MudTd DataLabel="Paid amount" Class="inv-col" Style="text-align:right;">@(context.PaidAmount.HasValue ? Money.Format(context.PaidAmount.Value) : "-")</MudTd>
+            <MudTd DataLabel="Total" Class="inv-col cell-nowrap" Style="text-align:right;">@Money.Format(context.TotalAmount)</MudTd>
+            <MudTd DataLabel="Paid amount" Class="inv-col cell-nowrap" Style="text-align:right;">@(context.PaidAmount.HasValue ? Money.Format(context.PaidAmount.Value) : "-")</MudTd>
             <MudTd Class="inv-col" @onclick:stopPropagation="true">
-                <MudButton Size="Size.Small" Href="@($"invoices/{context.Id}")">View</MudButton>
+                <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" Href="@($"invoices/{context.Id}")" aria-label="View" />
             </MudTd>
             @* Phones: the whole invoice as one card (the cells above are hidden there). Tap opens it. *@
             <MudTd Class="inv-card-cell">

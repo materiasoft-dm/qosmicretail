@@ -16,8 +16,8 @@ else if (_order is null)
 }
 else
 {
-    <div class="d-flex justify-space-between align-center mb-4">
-        <div class="d-flex align-center">
+    <div class="d-flex flex-wrap justify-space-between align-center gap-2 mb-4">
+        <div class="d-flex flex-wrap align-center">
             <MudText Typo="Typo.h4">@_order.OrderNumber</MudText>
             <MudChip T="string" Size="Size.Small" Color="@WholesaleStatus.Color(_order.StatusId)" Class="ms-3">@WholesaleStatus.Label(_order.StatusId)</MudChip>
             @if (WholesaleStatus.IsOverdue(_order.DueDate, _order.Balance))
@@ -66,7 +66,7 @@ else
             {
                 <MudPaper Class="pa-4" Elevation="2">
                     <MudText Typo="Typo.h6" Class="mb-2">Record a payment</MudText>
-                    <div class="d-flex align-center gap-2">
+                    <div class="d-flex flex-wrap align-center gap-2">
                         <MudNumericField T="decimal" @bind-Value="_payment" Label="Amount received" Min="0" Format="N2" Variant="Variant.Outlined"
                                          HideSpinButtons="true" Margin="Margin.Dense" Style="max-width:200px;" />
                         <BusyButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => _payment = _order.Balance)">Full balance</BusyButton>

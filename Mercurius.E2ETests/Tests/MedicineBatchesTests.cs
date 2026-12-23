@@ -32,8 +32,7 @@ public class MedicineBatchesTests : BlazorTestBase
         var lotNumber = $"LOT-{Guid.NewGuid():N}"[..12];
         await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Add Batch" }).ClickAsync();
         await FillFieldAsync("Batch #", lotNumber);
-        // Expiry is a MudDatePicker, whose text box is readonly and only settable through the picker
-        // overlay; the form already defaults it to a year out, which is what this test needs.
+        // Left without an expiry: it must be saved as "No expiry", not as a date nobody chose.
         await FillFieldAsync("Unit cost", "5.00");
         await FillFieldAsync("Unit sale price", "9.99");
         await FillFieldAsync("Quantity", "50");
@@ -42,7 +41,8 @@ public class MedicineBatchesTests : BlazorTestBase
         var batchRow = Page.Locator(".mud-table-body tr.mud-table-row").Filter(new LocatorFilterOptions { HasTextString = lotNumber });
         await Assertions.Expect(batchRow).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(batchRow).ToContainTextAsync("₱9.99");
-        await Assertions.Expect(batchRow).ToContainTextAsync("50.0 / 50.0");
+        await Assertions.Expect(batchRow).ToContainTextAsync("50 / 50");
+        await Assertions.Expect(batchRow).ToContainTextAsync("No expiry");
         await AssertNoBlazorErrorAsync();
     }
 }

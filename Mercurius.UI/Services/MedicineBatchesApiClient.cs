@@ -8,15 +8,19 @@ namespace Mercurius.Client.Services
         private readonly HttpClient _http;
         public MedicineBatchesApiClient(HttpClient http) => _http = http;
 
-        public async Task<MedicineBatchListResultDto?> GetAsync(int productId) =>
-            await _http.GetFromJsonAsync<MedicineBatchListResultDto>($"api/medicine-batches?productId={productId}");
+        /// <returns>Null when there is no such product.</returns>
+        public async Task<MedicineBatchListResultDto?> GetAsync(int productId)
+        {
+            var response = await _http.GetAsync($"api/medicine-batches?productId={productId}");
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<MedicineBatchListResultDto>();
+        }
 
         public async Task<(bool Success, string? Error)> CreateAsync(CreateMedicineBatchRequest request)
         {
             var response = await _http.PostAsJsonAsync("api/medicine-batches", request);
-            if (response.IsSuccessStatusCode) return (true, null);
-            var body = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>();
-            return (false, body != null && body.TryGetValue("error", out var e) ? e : "Failed to create batch.");
+            return response.IsSuccessStatusCode ? (true, null) : (false, await ApiErrors.ReadAsync(response, "The stock couldn't be added."));
         }
 
         public async Task DeleteAsync(int id) => await _http.DeleteAsync($"api/medicine-batches/{id}");

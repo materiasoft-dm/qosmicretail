@@ -45,8 +45,10 @@ else
         else
         {
             <div class="d-flex align-center flex-wrap gap-2">
+                <div style="flex: 1 1 260px; max-width: 420px;">
                 <MudTextField @bind-Value="_token" Label="Access token" InputType="InputType.Password" Variant="Variant.Outlined"
-                              Margin="Margin.Dense" Style="min-width:340px;" Immediate="true" data-testid="loyverse-token" />
+                              Margin="Margin.Dense" Immediate="true" data-testid="loyverse-token" />
+                </div>
                 <BusyButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@string.IsNullOrWhiteSpace(_token)"
                             OnClick="SaveTokenAsync" data-testid="loyverse-save">Save token</BusyButton>
                 @if (_settings.HasToken)

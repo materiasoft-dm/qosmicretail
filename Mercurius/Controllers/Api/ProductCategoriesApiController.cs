@@ -40,14 +40,26 @@ namespace Mercurius.Controllers.Api
             return Ok(new ListResultDto<ProductCategoryDto> { Items = items, Total = items.Count });
         }
 
+        // Two with the same name can't be told apart in a list. Names already doubled stay editable.
+        private string? NameTaken(string name, int exceptId = 0)
+        {
+            var lower = name.Trim().ToLower();
+            var other = _unitOfWork.Query<ProductCategory>().Where(x => x.Id != exceptId && x.Name != null && x.Name.ToLower() == lower)
+                .Select(x => new { x.Name, x.IsActive }).FirstOrDefault();
+            if (other == null) return null;
+            return other.IsActive ? $"There's already a category named \"{other.Name}\"."
+                : $"There's already a category named \"{other.Name}\", switched off. Turn it on again instead.";
+        }
+
         [HttpPost]
         public async Task<ActionResult<ProductCategoryDto>> Create(CreateProductCategoryRequest request, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "Name is required." });
+            if (NameTaken(request.Name) is { } taken) return BadRequest(new { error = taken });
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             var category = new ProductCategory
             {
-                Name = request.Name,
+                Name = request.Name.Trim(),
                 Description = request.Description,
                 IsActive = true,
                 CreatedDate = DateTime.UtcNow,
@@ -66,6 +78,7 @@ namespace Mercurius.Controllers.Api
             if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "Name is required." });
             var category = await _unitOfWork.Repository<ProductCategory>().GetByIdAsync(id, ct);
             if (category == null) return NotFound();
+            if (!string.Equals(category.Name, request.Name.Trim(), StringComparison.OrdinalIgnoreCase) && NameTaken(request.Name, id) is { } taken) return BadRequest(new { error = taken });
 
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             category.Name = request.Name.Trim();

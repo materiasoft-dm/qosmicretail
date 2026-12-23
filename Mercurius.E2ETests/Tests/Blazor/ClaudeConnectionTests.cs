@@ -17,7 +17,6 @@ public class ClaudeConnectionTests : BlazorTestBase
 {
     public ClaudeConnectionTests(MercuriusCollectionFixture fixture) : base(fixture) { }
 
-    private static string Stamp() => Guid.NewGuid().ToString("N")[..8];
 
     private async Task<string> CreateKeyAsync(IAPIRequestContext api, bool canChange)
     {

@@ -6,13 +6,23 @@
 
 <PageTitle>@Title</PageTitle>
 
+@if (_notFound)
+{
+    <MudAlert Severity="Severity.Warning">That product doesn't exist, or isn't visible to your account.</MudAlert>
+    <MudButton Class="mt-3" Href="products" StartIcon="@Icons.Material.Filled.ArrowBack">Back to products</MudButton>
+    return;
+}
+
 <BackButton Fallback="@($"products/{ProductId}")" />
 
-<div class="d-flex justify-content-between align-items-center mb-4">
+<div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-4">
     <MudText Typo="Typo.h4">@Title — @(_result?.ProductName ?? "...")</MudText>
-    <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _showCreate = true)">
-        @(TracksExpiry ? "Add Batch" : "Add stock")
-    </BusyButton>
+    @if (_canAdd)
+    {
+        <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="ShowCreate">
+            @(TracksExpiry ? "Add Batch" : "Add stock")
+        </BusyButton>
+    }
 </div>
 
 @if (_showCreate)
@@ -22,7 +32,7 @@
             @if (TracksExpiry)
             {
             <MudItem xs="12" md="2"><MudTextField @bind-Value="_batchNumber" Label="Batch #" Variant="Variant.Outlined" /></MudItem>
-            <MudItem xs="12" md="2"><MudDatePicker @bind-Date="_expiryDate" Label="Expiry" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="2"><MudDatePicker @bind-Date="_expiryDate" Label="Expiry" DateFormat="yyyy-MM-dd" Clearable="true" HelperText="Blank = no expiry" Variant="Variant.Outlined" /></MudItem>
             }
             <MudItem xs="12" md="2"><MudNumericField @bind-Value="_unitCost" Min="0" Format="N2" Label="Unit cost" Variant="Variant.Outlined" /></MudItem>
             <MudItem xs="12" md="2"><MudNumericField @bind-Value="_unitSalePrice" Min="0" Format="N2" Label="Unit sale price" Variant="Variant.Outlined" /></MudItem>
@@ -58,10 +68,10 @@
             <MudTd DataLabel="Batch #">@context.BatchNumber</MudTd>
             <MudTd DataLabel="Expiry">@(context.ExpiryDate.Year >= 9000 ? "No expiry" : context.ExpiryDate.ToString("yyyy-MM-dd"))</MudTd>
             }
-            <MudTd DataLabel="Received">@context.ReceivedDate.ToString("yyyy-MM-dd")</MudTd>
+            <MudTd DataLabel="Received">@LocalTime.FormatDate(context.ReceivedDate)</MudTd>
             <MudTd DataLabel="Cost" Style="text-align:right;">@Money.Format(context.UnitCost)</MudTd>
             <MudTd DataLabel="Sale price" Style="text-align:right;">@Money.Format(context.UnitSalePrice)</MudTd>
-            <MudTd DataLabel="Remaining / Initial" Style="text-align:right;">@context.RemainingQuantity / @context.InitialQuantity</MudTd>
+            <MudTd DataLabel="Remaining / Initial" Style="text-align:right;">@context.RemainingQuantity.ToString("0.##") / @context.InitialQuantity.ToString("0.##")</MudTd>
         </RowTemplate>
         <NoRecordsContent>
             <MudText>@(TracksExpiry ? "No batches yet." : "No deliveries yet.")</MudText>
@@ -82,12 +92,17 @@
     private MedicineBatchListResultDto? _result;
     private bool _showCreate;
     private string _batchNumber = string.Empty;
-    private DateTime? _expiryDate = DateTime.Today.AddYears(1);
+    private DateTime? _expiryDate;
     private decimal _unitCost, _unitSalePrice, _initialQuantity;
     private string? _error;
+    private bool _notFound;
+    private bool _canAdd;
+
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     protected override async Task OnInitializedAsync()
     {
+        _canAdd = (await AuthState).User.Can(ModuleRegistry.Pages.PRODUCTS_EDIT);
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
         await LoadAsync();
     }
@@ -96,6 +111,16 @@
         var result = await Api.GetAsync(ProductId);
         if (!TracksExpiry && result != null) result.Items = result.Items.OrderBy(b => b.ReceivedDate).ToList();
         _result = result;
+        _notFound = result == null;
+    }
+
+    private void ShowCreate()
+    {
+        _error = null;
+        _batchNumber = string.Empty;
+        _expiryDate = null;
+        _unitCost = _unitSalePrice = _initialQuantity = 0;
+        _showCreate = true;
     }
 
     private async Task Submit()
@@ -104,14 +129,13 @@
         {
             ProductId = ProductId,
             BatchNumber = _batchNumber,
-            ExpiryDate = _expiryDate ?? DateTime.Today.AddYears(1),
+            ExpiryDate = _expiryDate ?? new DateTime(9999, 12, 31), // the server's "no expiry" (MedicineBatch.NoExpiry)
             UnitCost = _unitCost,
             UnitSalePrice = _unitSalePrice,
             InitialQuantity = _initialQuantity
         });
         if (!success) { _error = error; return; }
         _showCreate = false;
-        _batchNumber = string.Empty; _unitCost = _unitSalePrice = _initialQuantity = 0;
         Snackbar.Add(TracksExpiry ? "Batch added." : "Stock added.", Severity.Success);
         await LoadAsync();
     }

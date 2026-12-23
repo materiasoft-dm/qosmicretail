@@ -13,7 +13,6 @@ public class BlazorProductsTests : BlazorTestBase
     private static readonly byte[] MinimalPng = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
 
-    private static string Stamp() => Guid.NewGuid().ToString("N")[..8];
 
     [Fact]
     public async Task ProductList_LoadsAndSortsByPrice()

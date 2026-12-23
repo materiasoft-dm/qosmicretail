@@ -211,24 +211,4 @@ public class BlazorOfflineTests : BlazorTestBase
         await Assertions.Expect(Page.Locator("#syncIndicator")).ToHaveCountAsync(0, new LocatorAssertionsToHaveCountOptions { Timeout = 60000 });
         Assert.Equal(88m, (await (await Context.APIRequest.GetAsync($"/api/products/{id}")).JsonAsync())!.Value.GetProperty("currentSalePrice").GetDecimal());
     }
-
-    // Polls an async check in the page until it's true. (WaitForFunction takes an async function's
-    // Promise as "truthy" straight away, so it can't wait on IndexedDB or the Cache API.)
-    private async Task WaitUntilAsync(string asyncCheck, int timeoutMs = OfflineTimeoutMs)
-    {
-        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-        while (true)
-        {
-            if (await Page.EvaluateAsync<bool>(asyncCheck)) return;
-            if (DateTime.UtcNow > deadline) throw new TimeoutException($"Timed out after {timeoutMs} ms waiting for: {asyncCheck}");
-            await Task.Delay(500);
-        }
-    }
-
-    // A client-side navigation (no page load), the way a click inside the running app moves.
-    private async Task GotoInAppAsync(string path)
-    {
-        await Page.EvaluateAsync("p => Blazor.navigateTo(p)", "/" + path);
-        await Page.WaitForURLAsync(new System.Text.RegularExpressions.Regex($"/{path}$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
-    }
 }

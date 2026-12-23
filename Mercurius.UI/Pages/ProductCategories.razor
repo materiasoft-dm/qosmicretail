@@ -81,8 +81,8 @@
     private async Task Submit()
     {
         if (string.IsNullOrWhiteSpace(_name)) { _error = "Name is required."; return; }
-        var created = await Api.CreateAsync(new CreateProductCategoryRequest { Name = _name, Description = _description });
-        if (created == null) { _error = "Failed to create."; return; }
+        (_, _error) = await Api.CreateAsync(new CreateProductCategoryRequest { Name = _name, Description = _description });
+        if (_error != null) return;
         _showCreate = false;
         Snackbar.Add("Category created.", Severity.Success);
         await LoadAsync();

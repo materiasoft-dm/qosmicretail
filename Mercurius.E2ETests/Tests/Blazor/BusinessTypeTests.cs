@@ -17,7 +17,6 @@ public class BusinessTypeTests : BlazorTestBase
 
     public BusinessTypeTests(MercuriusCollectionFixture fixture) : base(fixture) { }
 
-    private static string Stamp() => Guid.NewGuid().ToString("N")[..8];
 
     private static async Task<JsonElement> JsonOf(IAPIResponse response)
     {

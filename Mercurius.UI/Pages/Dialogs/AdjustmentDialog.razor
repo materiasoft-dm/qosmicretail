@@ -1,4 +1,5 @@
 @inject AdjustmentsApiClient Api
+@inject OfflineStoreService OfflineStore
 
 <MudDialog>
     <DialogContent>
@@ -48,10 +49,34 @@
     private bool _busy;
     private string? _error;
 
-    protected override async Task OnInitializedAsync() => _reasons = await Api.GetReasonsAsync();
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _reasons = await Api.GetReasonsAsync();
+        }
+        catch (HttpRequestException)
+        {
+            _error = "The list of reasons needs a connection: it hasn't been opened on this device yet.";
+        }
+    }
 
-    private async Task<IEnumerable<ProductOptionDto>> SearchProductsAsync(string? value, CancellationToken token) =>
-        await Api.GetProductsAsync(value, token);
+    private async Task<IEnumerable<ProductOptionDto>> SearchProductsAsync(string? value, CancellationToken token)
+    {
+        try
+        {
+            return await Api.GetProductsAsync(value, token);
+        }
+        catch (HttpRequestException)
+        {
+            // Offline: this device's copy of the catalog, like the till. The adjustment itself is queued.
+            var term = value?.Trim() ?? string.Empty;
+            return (await OfflineStore.GetAllProductsAsync())
+                .Where(p => p.Name.Contains(term, StringComparison.OrdinalIgnoreCase) || p.ProductCode.Contains(term, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(p => p.Name).Take(50)
+                .Select(p => new ProductOptionDto { Id = p.Id, Name = p.Name, ProductCode = p.ProductCode });
+        }
+    }
 
     private static string DescribeProduct(ProductOptionDto? product) =>
         product == null ? string.Empty : $"{product.Name} ({product.ProductCode})";

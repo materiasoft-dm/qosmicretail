@@ -16,8 +16,18 @@
     </BusyButton>
 </div>
 
+<div class="mb-4" style="max-width:320px;">
+    <MudSelect T="int" Value="_categoryId" ValueChanged="@(v => { _categoryId = v; _more.Reset(); })" Label="Category" Variant="Variant.Outlined">
+        <MudSelectItem T="int" Value="0">All categories</MudSelectItem>
+        @foreach (var c in (_result?.Items ?? new()).Select(f => (f.CategoryId, f.CategoryName)).Distinct().OrderBy(c => c.CategoryName))
+        {
+            <MudSelectItem T="int" Value="@c.CategoryId">@c.CategoryName</MudSelectItem>
+        }
+    </MudSelect>
+</div>
+
 <MudPaper Class="pa-2" Elevation="2">
-    <MudTable Items="@(_more.Take(_result?.Items))" Loading="@(_result is null)" Hover="true" Dense="true">
+    <MudTable Items="@(_more.Take(Visible))" Loading="@(_result is null)" Hover="true" Dense="true">
         <HeaderContent>
             <MudTh>Category</MudTh>
             <MudTh>Field name</MudTh>
@@ -48,7 +58,7 @@
             <MudText>No custom fields yet.</MudText>
         </NoRecordsContent>
     </MudTable>
-    <InfiniteScroll Shown="_more.ShownOf(_result?.Items)" Total="@(_result?.Items?.Count ?? 0)" OnLoadMore="_more.LoadMoreAsync" />
+    <InfiniteScroll Shown="_more.ShownOf(Visible)" Total="@Visible.Count" OnLoadMore="_more.LoadMoreAsync" />
 </MudPaper>
 
 @code {
@@ -65,6 +75,9 @@
     }
 
     private async Task LoadAsync() => _result = await Api.GetAsync();
+
+    private int _categoryId;
+    private List<CategoryFieldDto> Visible => (_result?.Items ?? new()).Where(f => _categoryId == 0 || f.CategoryId == _categoryId).ToList();
 
     // Null adds a field; otherwise edits it.
     private async Task OpenAsync(CategoryFieldDto? field)

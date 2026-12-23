@@ -46,15 +46,11 @@
             return;
         }
 
-        var success = Existing == null
-            ? await Api.CreateAsync(new CreateRefundReasonRequest { Name = _name, Description = _description }) != null
+        _error = Existing == null
+            ? (await Api.CreateAsync(new CreateRefundReasonRequest { Name = _name, Description = _description })).Error
             : await Api.UpdateAsync(Existing.Id, new UpdateRefundReasonRequest { Name = _name, Description = _description, IsActive = _isActive });
 
-        if (!success)
-        {
-            _error = "Failed to save.";
-            return;
-        }
+        if (_error != null) return;
 
         MudDialog.Close(DialogResult.Ok(true));
     }

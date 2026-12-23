@@ -47,10 +47,10 @@
         _busy = true;
         try
         {
-            var ok = Existing == null
-                ? await Api.CreateAsync(new CreateSupplierRequest { Name = _name }) != null
+            _error = Existing == null
+                ? await Api.CreateAsync(new CreateSupplierRequest { Name = _name })
                 : await Api.UpdateAsync(Existing.Id, new UpdateSupplierRequest { Name = _name, IsActive = _isActive });
-            if (!ok) { _error = "The supplier couldn't be saved."; return; }
+            if (_error != null) return;
             MudDialog.Close(DialogResult.Ok(true));
         }
         finally

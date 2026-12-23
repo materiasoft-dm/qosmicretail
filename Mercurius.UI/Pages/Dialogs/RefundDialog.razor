@@ -151,20 +151,18 @@
         _savingReason = true;
         try
         {
-            var created = await ReasonsApi.CreateAsync(new CreateRefundReasonRequest { Name = name });
+            var (created, error) = await ReasonsApi.CreateAsync(new CreateRefundReasonRequest { Name = name });
             if (created == null)
             {
-                _reasonError = "The reason could not be added. You may not have permission, or it may already exist.";
+                // Creating a reason hands back a new id, so it can't be saved for later like the refund itself.
+                _reasonError = error == OfflineWriteHandler.NeedsConnection
+                    ? "No connection: a new reason can only be added online. You can still refund with an existing reason."
+                    : error;
                 return;
             }
             Reasons.Add(new RefundReasonOptionDto { Id = created.Id, Name = created.Name });
             _reasonId = created.Id;
             CancelAddReason();
-        }
-        catch (HttpRequestException)
-        {
-            // Creating a reason hands back a new id, so it can't be saved for later like the refund itself.
-            _reasonError = "No connection: a new reason can only be added online. You can still refund with an existing reason.";
         }
         finally
         {

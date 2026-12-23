@@ -8,7 +8,6 @@ public class BlazorAdminTests : BlazorTestBase
 {
     public BlazorAdminTests(MercuriusCollectionFixture fixture) : base(fixture) { }
 
-    private static string Stamp() => Guid.NewGuid().ToString("N")[..8];
 
     private ILocator Rows => Page.Locator(".mud-table-body tr.mud-table-row");
 
@@ -76,9 +75,12 @@ public class BlazorAdminTests : BlazorTestBase
         await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("Setting up a Windows terminal", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("Setting up an Android device");
 
-        // The E2E server runs on SQLite, so daily snapshots exist and are listed.
-        await GotoAppAsync("database-backups");
-        await Assertions.Expect(Page.Locator("article.content table")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        // On SQLite daily snapshots exist and are listed (SQL Server has its own backups, and no page for them).
+        if (!Fixture.Server.OnSqlServer)
+        {
+            await GotoAppAsync("database-backups");
+            await Assertions.Expect(Page.Locator("article.content table")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+        }
 
         // The seed admin holds Database Administrator, which carries Server Logs.
         await GotoAppAsync("logs");

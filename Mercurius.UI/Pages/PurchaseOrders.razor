@@ -16,8 +16,23 @@
     }
 </div>
 
+<div class="d-flex flex-wrap gap-3 mb-4">
+    <div style="flex: 1 1 240px; max-width:360px;">
+    <MudTextField T="string" Value="_search" ValueChanged="@(v => { _search = v ?? string.Empty; _more.Reset(); })" Label="Search order # or supplier" Variant="Variant.Outlined"
+                  Immediate="true" DebounceInterval="200" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+    </div>
+    <div style="flex: 1 1 180px; max-width:220px;">
+    <MudSelect T="string" Value="_status" ValueChanged="@(v => { _status = v; _more.Reset(); })" Label="Status" Variant="Variant.Outlined" Clearable="true">
+        @foreach (var status in (_result?.Items ?? new()).Select(o => o.Status).Distinct())
+        {
+            <MudSelectItem T="string" Value="@status">@PurchaseOrderStatus.Label(status)</MudSelectItem>
+        }
+    </MudSelect>
+    </div>
+</div>
+
 <MudPaper Class="pa-2" Elevation="2">
-    <MudTable T="PurchaseOrderListItemDto" Items="@(_more.Take(_result?.Items))" Loading="@(_result is null)" Hover="true" Dense="true"
+    <MudTable T="PurchaseOrderListItemDto" Items="@(_more.Take(Visible))" Loading="@(_result is null)" Hover="true" Dense="true"
               OnRowClick="@((TableRowClickEventArgs<PurchaseOrderListItemDto> e) => Nav.NavigateTo($"purchase-orders/{e.Item?.Id}"))" RowStyle="cursor:pointer;">
         <HeaderContent>
             <MudTh>Order #</MudTh>
@@ -33,7 +48,7 @@
             <MudTd DataLabel="Status">
                 <MudChip T="string" Size="Size.Small" Color="@PurchaseOrderStatus.Color(context.Status)">@PurchaseOrderStatus.Label(context.Status)</MudChip>
             </MudTd>
-            <MudTd DataLabel="Actions" Style="text-align:right; white-space:nowrap;">
+            <MudTd DataLabel="@(HasActions(context) ? "Actions" : "")" Style="text-align:right; white-space:nowrap;">
                 @* Stops the row's own click (open details) from also firing under these buttons. *@
                 <div class="d-inline-flex gap-1" @onclick:stopPropagation="true">
                     @if (PurchaseOrderStatus.CanReceive(context.Status) && _user.Can(ModuleRegistry.Pages.SHIPMENT_CREATE))
@@ -58,10 +73,10 @@
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <MudText>No purchase orders yet.</MudText>
+            <MudText>@(_result?.Items.Count > 0 ? "No purchase orders match." : "No purchase orders yet.")</MudText>
         </NoRecordsContent>
     </MudTable>
-    <InfiniteScroll Shown="_more.ShownOf(_result?.Items)" Total="@(_result?.Items?.Count ?? 0)" OnLoadMore="_more.LoadMoreAsync" />
+    <InfiniteScroll Shown="_more.ShownOf(Visible)" Total="@Visible.Count" OnLoadMore="_more.LoadMoreAsync" />
 </MudPaper>
 
 @code {
@@ -86,6 +101,19 @@
         await LoadAsync();
     }
     private async Task LoadAsync() => _result = await Api.GetAsync();
+
+    // The list is loaded in full, so searching it needs no connection.
+    private string _search = string.Empty;
+    private string? _status;
+    private List<PurchaseOrderListItemDto> Visible => (_result?.Items ?? new())
+        .Where(o => string.IsNullOrEmpty(_status) || o.Status == _status)
+        .Where(o => string.IsNullOrWhiteSpace(_search) || o.OrderNumber.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)
+            || o.SupplierName.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private bool HasActions(PurchaseOrderListItemDto order) => order.CanEdit
+        || (PurchaseOrderStatus.CanReceive(order.Status) && _user.Can(ModuleRegistry.Pages.SHIPMENT_CREATE))
+        || (order.Status == PurchaseOrderStatus.PendingApproval && _canApprove)
+        || (order.Status == PurchaseOrderStatus.Approved && _canEdit);
 
     private async Task RunAsync(Func<Task<(bool Success, string? Error)>> action, string successMessage)
     {

@@ -272,3 +272,20 @@
         display: none;
     }
 }
+
+/* The due date (only wholesale orders have one) has its own column where there is room; on a laptop it goes under the date. */
+.inv-wrap ::deep .inv-due-inline {
+    display: none;
+    font-size: 0.75rem;
+    color: var(--mud-palette-text-secondary);
+}
+
+@media (max-width: 1599.98px) {
+    .inv-wrap ::deep .inv-due-col {
+        display: none;
+    }
+
+    .inv-wrap ::deep .inv-due-inline {
+        display: block;
+    }
+}

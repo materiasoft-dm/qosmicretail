@@ -11,6 +11,9 @@ namespace Mercurius.Client.Services
         public async Task<List<CustomerOptionDto>> GetCustomersAsync(string? search, CancellationToken ct = default) =>
             await _http.GetFromJsonAsync<List<CustomerOptionDto>>("api/sales/customers?search=" + Uri.EscapeDataString(search ?? string.Empty), ct) ?? new();
 
+        public async Task<List<Mercurius.Shared.Configuration.ProductCategoryDto>> GetCategoriesAsync() =>
+            await _http.GetFromJsonAsync<List<Mercurius.Shared.Configuration.ProductCategoryDto>>("api/sales/categories") ?? new();
+
         public async Task<List<DiscountOptionDto>> GetDiscountsAsync() =>
             await _http.GetFromJsonAsync<List<DiscountOptionDto>>("api/sales/discounts") ?? new();
 

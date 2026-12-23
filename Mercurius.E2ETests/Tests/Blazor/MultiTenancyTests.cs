@@ -21,7 +21,6 @@ public class MultiTenancyTests : BlazorTestBase
 
     private const string TenantPassword = "Tenant@12345";
 
-    private static string Stamp() => DateTime.UtcNow.ToString("HHmmssfff") + Random.Shared.Next(100, 999);
 
     private static JsonElement Json(string text) => JsonDocument.Parse(text).RootElement;
 

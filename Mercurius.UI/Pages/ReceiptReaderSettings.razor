@@ -25,6 +25,7 @@ else
         </MudText>
 
         <MudRadioGroup T="string" Value="_selected" ValueChanged="OnSelected" data-testid="reader-models">
+            <div class="d-flex flex-column">
             @foreach (var group in ReceiptReaderModels.Options.GroupBy(o => o.Provider))
             {
                 <MudText Typo="Typo.subtitle2" Class="mt-2">@group.Key</MudText>
@@ -43,6 +44,7 @@ else
                     </div>
                 }
             }
+            </div>
         </MudRadioGroup>
 
         @if (_selected == Custom)
@@ -176,9 +178,11 @@ else
         else
         {
             <div class="d-flex align-center flex-wrap gap-2">
+                <div style="flex: 1 1 260px; max-width: 420px;">
                 <MudTextField T="string" Value="@(_keys.GetValueOrDefault(provider) ?? "")" ValueChanged="@(v => _keys[provider] = v)"
                               Label="API key" InputType="InputType.Password" Variant="Variant.Outlined" Margin="Margin.Dense"
-                              Style="min-width:340px;" Immediate="true" data-testid="@($"reader-key-{provider}")" />
+                              Immediate="true" data-testid="@($"reader-key-{provider}")" />
+                </div>
                 <BusyButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@string.IsNullOrWhiteSpace(_keys.GetValueOrDefault(provider))"
                             OnClick="@(() => SaveKeyAsync(provider))" data-testid="@($"reader-save-key-{provider}")">Save key</BusyButton>
                 @if (hasKey)

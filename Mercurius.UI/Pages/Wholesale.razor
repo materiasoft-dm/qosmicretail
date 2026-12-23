@@ -30,7 +30,7 @@
             <MudTh Style="text-align:right;">Balance</MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Order #">@context.OrderNumber</MudTd>
+            <MudTd DataLabel="Order #" Class="cell-nowrap">@context.OrderNumber</MudTd>
             <MudTd DataLabel="Date">@LocalTime.FormatDateTime(context.OrderDate)</MudTd>
             <MudTd DataLabel="Customer">@context.CustomerName</MudTd>
             <MudTd DataLabel="Due date">
@@ -49,9 +49,9 @@
                     </MudTooltip>
                 }
             </MudTd>
-            <MudTd DataLabel="Total" Style="text-align:right;">@Money.Format(context.Total)</MudTd>
-            <MudTd DataLabel="Paid" Style="text-align:right;">@Money.Format(context.PaidAmount)</MudTd>
-            <MudTd DataLabel="Balance" Style="text-align:right;">@Money.Format(context.Balance)</MudTd>
+            <MudTd DataLabel="Total" Class="cell-nowrap" Style="text-align:right;">@Money.Format(context.Total)</MudTd>
+            <MudTd DataLabel="Paid" Class="cell-nowrap" Style="text-align:right;">@Money.Format(context.PaidAmount)</MudTd>
+            <MudTd DataLabel="Balance" Class="cell-nowrap" Style="text-align:right;">@Money.Format(context.Balance)</MudTd>
         </RowTemplate>
         <NoRecordsContent>
             <MudText>No wholesale orders yet.</MudText>

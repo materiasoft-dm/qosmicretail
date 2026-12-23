@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -47,6 +48,17 @@ namespace Mercurius.Controllers.Api
             return Ok(new SupplierListResultDto { Items = items, Total = total });
         }
 
+        // Two with the same name can't be told apart in a list. Names already doubled stay editable.
+        private string? NameTaken(string name, int exceptId = 0)
+        {
+            var lower = name.Trim().ToLower();
+            var other = _unitOfWork.Query<Supplier>().Where(x => x.Id != exceptId && x.Name != null && x.Name.ToLower() == lower)
+                .Select(x => new { x.Name, x.IsActive }).FirstOrDefault();
+            if (other == null) return null;
+            return other.IsActive ? $"There's already a supplier named \"{other.Name}\"."
+                : $"There's already a supplier named \"{other.Name}\", switched off. Turn it on again instead.";
+        }
+
         [HttpPost]
         public async Task<ActionResult<SupplierListItemDto>> Create(CreateSupplierRequest request, CancellationToken ct = default)
         {
@@ -55,6 +67,7 @@ namespace Mercurius.Controllers.Api
                 return BadRequest(new { error = "Name is required." });
             }
 
+            if (NameTaken(request.Name) is { } taken) return BadRequest(new { error = taken });
             var supplier = new Supplier { Name = request.Name.Trim(), IsActive = true };
             await _unitOfWork.Repository<Supplier>().AddAsync(supplier, ct);
             await _unitOfWork.SaveChangesAsync(ct);
@@ -68,6 +81,7 @@ namespace Mercurius.Controllers.Api
             if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "Name is required." });
             var supplier = await _unitOfWork.Repository<Supplier>().GetByIdAsync(id, ct);
             if (supplier == null) return NotFound();
+            if (!string.Equals(supplier.Name, request.Name.Trim(), StringComparison.OrdinalIgnoreCase) && NameTaken(request.Name, id) is { } taken) return BadRequest(new { error = taken });
 
             supplier.Name = request.Name.Trim();
             supplier.IsActive = request.IsActive;

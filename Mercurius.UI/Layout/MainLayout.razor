@@ -148,7 +148,7 @@
                 <ChildContent>@Body</ChildContent>
                 <ErrorContent Context="error">
                     <div class="page-error" role="alert" id="pageError">
-                        @if (Sync.Status.IsOffline || error is HttpRequestException)
+                        @if (Sync.Status.IsOffline || error is HttpRequestException { StatusCode: null })
                         {
                             <i class="bi bi-wifi-off page-error-icon"></i>
                             <h2>This page needs a connection</h2>

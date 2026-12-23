@@ -51,9 +51,10 @@ public class IdempotencyTests : BlazorTestBase
         await LoginAsAdminAsync();
         var name = $"Idem Supplier {Guid.NewGuid():N}"[..28];
 
-        await PostSupplierAsync(name, Guid.NewGuid().ToString("N"));
-        await PostSupplierAsync(name, Guid.NewGuid().ToString("N"));
-        await PostSupplierAsync(name, null);
+        // Three suppliers can't share one name, so each has its own ending.
+        await PostSupplierAsync(name + " A", Guid.NewGuid().ToString("N"));
+        await PostSupplierAsync(name + " B", Guid.NewGuid().ToString("N"));
+        await PostSupplierAsync(name + " C", null);
 
         Assert.Equal(3, await CountSuppliersAsync(name));
     }

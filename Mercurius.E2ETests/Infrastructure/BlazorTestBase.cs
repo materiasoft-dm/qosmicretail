@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Microsoft.Playwright;
+using Xunit;
 
 namespace Mercurius.E2ETests.Infrastructure;
 
@@ -63,9 +65,9 @@ public abstract class BlazorTestBase : MercuriusTestBase
     }
 
     /// <summary>Opens a MudSelect by its label and picks an option by its text.</summary>
-    protected async Task SelectOptionAsync(string label, string option)
+    protected async Task SelectOptionAsync(string label, string option, ILocator? within = null)
     {
-        await Page.Locator(".mud-select").Filter(new LocatorFilterOptions { Has = Page.Locator($"label:has-text('{label}')") })
+        await (within ?? Page.Locator("body")).Locator(".mud-select").Filter(new LocatorFilterOptions { Has = Page.Locator($"label:has-text('{label}')") })
             .First.ClickAsync();
         await Page.Locator(".mud-popover-open .mud-list-item").Filter(new LocatorFilterOptions { HasTextString = option })
             .First.ClickAsync();
@@ -118,6 +120,112 @@ public abstract class BlazorTestBase : MercuriusTestBase
         await Assertions.Expect(Page.Locator(".mud-table-body")).ToContainTextAsync(name,
             new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
         return name;
+    }
+
+    /// <summary>Moves inside the running app, like a click on a link: much quicker than loading the page again.</summary>
+    protected async Task GotoInAppAsync(string path)
+    {
+        await Page.EvaluateAsync("p => Blazor.navigateTo(p)", "/" + path);
+        await Page.WaitForURLAsync(url => new Uri(url).PathAndQuery.TrimStart('/') == path, new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+    }
+
+    /// <summary>Repeats an async check in the page until it's true. (WaitForFunctionAsync takes a Promise as true at once.)</summary>
+    protected async Task WaitUntilAsync(string asyncCheck, int timeoutMs = 30000)
+    {
+        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (!await Page.EvaluateAsync<bool>(asyncCheck))
+        {
+            if (DateTime.UtcNow > deadline) throw new TimeoutException($"Timed out after {timeoutMs} ms waiting for: {asyncCheck}");
+            await Task.Delay(500);
+        }
+    }
+
+    protected static string Stamp() => Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>A table row containing the text.</summary>
+    protected ILocator Row(string text) =>
+        Page.Locator(".mud-table-body tr.mud-table-row").Filter(new LocatorFilterOptions { HasTextString = text });
+
+    protected ILocator Dialog => Page.Locator(".mud-dialog");
+
+    protected static ILocator ButtonIn(ILocator scope, string name) =>
+        scope.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = name, Exact = true });
+
+    protected ILocator Button(string name) => ButtonIn(Page.Locator("article.content"), name);
+
+    protected static Task ExpectTextAsync(ILocator locator, string text) =>
+        Assertions.Expect(locator).ToContainTextAsync(text, new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+
+    protected static Task ExpectCountAsync(ILocator locator, int count) =>
+        Assertions.Expect(locator).ToHaveCountAsync(count, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
+
+    protected static Task ExpectVisibleAsync(ILocator locator) =>
+        Assertions.Expect(locator).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
+
+    // The app's own API as whoever is signed in, to set up what a test isn't about.
+    protected async Task<JsonElement> ApiGetAsync(string url) => await JsonOfAsync(await Page.APIRequest.GetAsync(url));
+
+    protected async Task<JsonElement> ApiPostAsync(string url, object body) =>
+        await JsonOfAsync(await Page.APIRequest.PostAsync(url, new APIRequestContextOptions { DataObject = body }));
+
+    private static async Task<JsonElement> JsonOfAsync(IAPIResponse response)
+    {
+        var text = await response.TextAsync();
+        Assert.True(response.Ok, $"{response.Url} answered {response.Status}: {text}");
+        return text.Length == 0 ? default : JsonDocument.Parse(text).RootElement.Clone();
+    }
+
+    /// <summary>A product with stock, made through the API. Returns its id.</summary>
+    protected async Task<int> ApiCreateProductAsync(string name, decimal price = 10, decimal stock = 0, decimal cost = 5, decimal? wholesalePrice = null)
+    {
+        var product = await ApiPostAsync("/api/products", new
+        {
+            name, productCode = $"SKU-{Stamp()}", currentCostPrice = cost, markUpPercentage = 0, currentSalePrice = price, wholesalePrice, lowStockCount = 0
+        });
+        var id = product.GetProperty("id").GetInt32();
+        if (stock > 0)
+        {
+            await ApiPostAsync("/api/medicine-batches", new
+            {
+                productId = id, batchNumber = "E2E", expiryDate = "9999-12-31", unitCost = cost, unitSalePrice = price, initialQuantity = stock
+            });
+        }
+        return id;
+    }
+
+    protected async Task<int> ApiCreateSupplierAsync(string name) =>
+        (await ApiPostAsync("/api/suppliers", new { name })).GetProperty("id").GetInt32();
+
+    protected const string StaffPassword = "Staff#Pass12";
+
+    /// <summary>A new user in the current business with a role of its own holding just these permissions. Returns the email.</summary>
+    protected async Task<string> ApiCreateStaffAsync(string firstName, params string[] pages)
+    {
+        var stamp = Stamp();
+        var role = await ApiPostAsync("/api/roles", new { name = $"E2E {firstName} {stamp}", pages });
+        var email = $"{firstName.ToLowerInvariant()}-{stamp}@example.com";
+        await ApiPostAsync("/api/users", new
+        {
+            email, firstName, lastName = stamp, password = StaffPassword, roleIds = new[] { role.GetProperty("id").GetString() }, requirePasswordChange = false
+        });
+        return email;
+    }
+
+    /// <summary>
+    /// Makes a business of its own through Platform Admin and signs in as its administrator, for a test that
+    /// counts rows or changes settings the other tests share. Needs the platform admin signed in.
+    /// </summary>
+    protected async Task<string> SignInToNewBusinessAsync(string businessType = "pharmacy")
+    {
+        var stamp = Stamp();
+        var email = $"owner-{stamp}@example.com";
+        await ApiPostAsync("/api/platform/tenants", new
+        {
+            tenantName = $"E2E Shop {stamp}", businessType, firstLocationName = "Main", adminEmail = email, adminPassword = StaffPassword, requirePasswordChange = false
+        });
+        await Context.ClearCookiesAsync();
+        await LoginAsync(email, StaffPassword);
+        return email;
     }
 
     /// <summary>Blazor shows #blazor-error-ui whenever a component throws an unhandled exception.</summary>

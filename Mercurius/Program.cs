@@ -48,6 +48,10 @@ var sqliteConnectionString = string.IsNullOrWhiteSpace(configuredSqliteConnectio
     ? $"Data Source={Path.Combine(builder.Environment.ContentRootPath, $"{dbName}.sqlite")}"
     : configuredSqliteConnectionString;
 var sqlServerConnectionString = builder.Configuration.GetConnectionString("SqlServer");
+if (useSqlServer && builder.Environment.IsDevelopment() && !builder.Configuration.GetValue<bool>("AllowRemoteDatabaseInDevelopment"))
+{
+    Mercurius.Services.LocalDatabaseGuard.Check(sqlServerConnectionString); // localhost never runs on the live database
+}
 
 // Resolves the tenant boundary MercuriusDbContext's global query filter (and EfRepository's
 // auto-stamping) rely on — see MULTITENANCY_ARCHITECTURE.md. Registered before AddDbContext so

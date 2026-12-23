@@ -418,11 +418,12 @@
         transform: translateX(-100%);
         transition: transform 0.25s ease;
         z-index: 1050;
-        box-shadow: 2px 0 12px rgba(12, 10, 9, 0.18);
     }
 
+        /* The shadow only while it's open: from off screen it showed as a grey edge down every page. */
         .sidebar-nav.mobile-open {
             transform: translateX(0);
+            box-shadow: 2px 0 12px rgba(12, 10, 9, 0.18);
         }
 }
 

@@ -119,7 +119,7 @@
                                     <MudText Class="fw-semibold" Style="overflow-wrap:anywhere;">“@item.ReceiptText”</MudText>
                                     <MudText Typo="Typo.caption" Class="mud-text-secondary">@UnmatchedDetails(item)</MudText>
                                 </div>
-                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small" Title="Not a product line"
+                                <MudIconButton Icon="@Icons.Material.Filled.Close" Size="Size.Small"
                                                aria-label="@($"Ignore {item.ReceiptText}")" OnClick="@(() => _unmatchedReceiptLines.Remove(item))" />
                             </div>
                             <MudAutocomplete T="ReceivableProductDto" Value="null" ValueChanged="@(p => MatchReceiptLine(item, p))" SearchFunc="SearchProductsAsync"
@@ -198,8 +198,11 @@
     </MudPaper>
 }
 
+<MudTextField T="string" Value="_search" ValueChanged="@(v => { _search = v ?? string.Empty; _more.Reset(); })" Label="Search supplier, tracking # or status" Variant="Variant.Outlined"
+              Immediate="true" DebounceInterval="200" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mb-4" Style="max-width:360px;" />
+
 <MudPaper Class="pa-2" Elevation="2">
-    <MudTable Items="@(_more.Take(_result?.Items))" Loading="@(_result is null)" Hover="true" Dense="true">
+    <MudTable Items="@(_more.Take(Visible))" Loading="@(_result is null)" Hover="true" Dense="true">
         <HeaderContent>
             <MudTh>Status</MudTh>
             <MudTh>Arrival date</MudTh>
@@ -215,10 +218,10 @@
             <MudTd DataLabel="Units received" Style="text-align:right;">@(context.UnitsReceived > 0 ? context.UnitsReceived.ToString("0.##") : "—")</MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <MudText>No shipments yet.</MudText>
+            <MudText>@(_result?.Items.Count > 0 ? "No shipments match." : "No shipments yet.")</MudText>
         </NoRecordsContent>
     </MudTable>
-    <InfiniteScroll Shown="_more.ShownOf(_result?.Items)" Total="@(_result?.Items?.Count ?? 0)" OnLoadMore="_more.LoadMoreAsync" />
+    <InfiniteScroll Shown="_more.ShownOf(Visible)" Total="@Visible.Count" OnLoadMore="_more.LoadMoreAsync" />
 </MudPaper>
 
 @code {
@@ -286,6 +289,11 @@
     }
 
     private async Task LoadAsync() => _result = await Api.GetAsync();
+
+    // The list is loaded in full, so searching it needs no connection.
+    private string _search = string.Empty;
+    private List<ShipmentListItemDto> Visible => (_result?.Items ?? new()).Where(s => string.IsNullOrWhiteSpace(_search)
+        || new[] { s.SupplierName, s.TrackingNumber, s.StatusName }.Any(v => v.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
 
     private static Color StatusColor(string status) => status switch
     {

@@ -50,6 +50,16 @@ namespace Mercurius.Controllers.Api
             return Ok(items);
         }
 
+        // The till's category filter. Anyone who can sell needs it; managing categories is Settings → Product Categories.
+        [HttpGet("categories")]
+        public ActionResult<List<Mercurius.Shared.Configuration.ProductCategoryDto>> GetCategories(CancellationToken ct = default)
+        {
+            ct.ThrowIfCancellationRequested();
+            return Ok(_unitOfWork.Query<ProductCategory>().Where(c => c.IsActive).OrderBy(c => c.Name)
+                .Select(c => new Mercurius.Shared.Configuration.ProductCategoryDto { Id = c.Id, Name = c.Name ?? string.Empty, IsActive = true })
+                .ToList());
+        }
+
         // The discounts a cashier can apply. Anyone who can sell may use them; setting them up is Settings → Discounts.
         [HttpGet("discounts")]
         public ActionResult<List<DiscountOptionDto>> GetDiscounts(CancellationToken ct = default)

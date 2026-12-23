@@ -101,7 +101,7 @@ else
                                            aria-label="@(widget.FullWidth ? "Half width" : "Full width")" OnClick="@(() => widget.FullWidth = !widget.FullWidth)" />
                             @if (IsTargetWidget(widget.WidgetId) && CanEditTargets)
                             {
-                                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit targets" Title="Edit targets"
+                                <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit targets"
                                                Class="edit-targets" OnClick="EditTargetsAsync" />
                             }
                             <MudIconButton Icon="@Icons.Material.Filled.VisibilityOff" Size="Size.Small" aria-label="Hide" OnClick="@(() => widget.Hidden = true)" />

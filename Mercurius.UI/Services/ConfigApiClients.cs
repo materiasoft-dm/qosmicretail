@@ -15,14 +15,20 @@ namespace Mercurius.Client.Services
             return await _http.GetFromJsonAsync<ListResultDto<AdjustmentReasonDto>>(url) ?? new();
         }
 
-        public async Task<AdjustmentReasonDto?> CreateAsync(CreateAdjustmentReasonRequest request)
+        public async Task<(AdjustmentReasonDto? Created, string? Error)> CreateAsync(CreateAdjustmentReasonRequest request)
         {
             var response = await _http.PostAsJsonAsync("api/adjustment-reasons", request);
-            return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<AdjustmentReasonDto>() : null;
+            return response.IsSuccessStatusCode
+                ? (await response.Content.ReadFromJsonAsync<AdjustmentReasonDto>(), null)
+                : (null, await ApiErrors.ReadAsync(response, "The reason couldn't be added."));
         }
 
-        public async Task<bool> UpdateAsync(int id, UpdateAdjustmentReasonRequest request) =>
-            (await _http.PutAsJsonAsync($"api/adjustment-reasons/{id}", request)).IsSuccessStatusCode;
+        /// <returns>What went wrong, or null when saved.</returns>
+        public async Task<string?> UpdateAsync(int id, UpdateAdjustmentReasonRequest request)
+        {
+            var response = await _http.PutAsJsonAsync($"api/adjustment-reasons/{id}", request);
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The reason couldn't be saved.");
+        }
     }
 
     public class ProductCategoriesApiClient
@@ -36,14 +42,20 @@ namespace Mercurius.Client.Services
             return await _http.GetFromJsonAsync<ListResultDto<ProductCategoryDto>>(url) ?? new();
         }
 
-        public async Task<ProductCategoryDto?> CreateAsync(CreateProductCategoryRequest request)
+        public async Task<(ProductCategoryDto? Created, string? Error)> CreateAsync(CreateProductCategoryRequest request)
         {
             var response = await _http.PostAsJsonAsync("api/product-categories", request);
-            return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<ProductCategoryDto>() : null;
+            return response.IsSuccessStatusCode
+                ? (await response.Content.ReadFromJsonAsync<ProductCategoryDto>(), null)
+                : (null, await ApiErrors.ReadAsync(response, "The category couldn't be added."));
         }
 
-        public async Task<bool> UpdateAsync(int id, UpdateProductCategoryRequest request) =>
-            (await _http.PutAsJsonAsync($"api/product-categories/{id}", request)).IsSuccessStatusCode;
+        /// <returns>What went wrong, or null when saved.</returns>
+        public async Task<string?> UpdateAsync(int id, UpdateProductCategoryRequest request)
+        {
+            var response = await _http.PutAsJsonAsync($"api/product-categories/{id}", request);
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The category couldn't be saved.");
+        }
     }
 
     public class LocationsApiClient
@@ -57,14 +69,20 @@ namespace Mercurius.Client.Services
             return await _http.GetFromJsonAsync<ListResultDto<LocationDto>>(url) ?? new();
         }
 
-        public async Task<LocationDto?> CreateAsync(CreateLocationRequest request)
+        public async Task<(LocationDto? Created, string? Error)> CreateAsync(CreateLocationRequest request)
         {
             var response = await _http.PostAsJsonAsync("api/locations", request);
-            return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<LocationDto>() : null;
+            return response.IsSuccessStatusCode
+                ? (await response.Content.ReadFromJsonAsync<LocationDto>(), null)
+                : (null, await ApiErrors.ReadAsync(response, "The branch couldn't be added."));
         }
 
-        public async Task<bool> UpdateAsync(int id, UpdateLocationRequest request) =>
-            (await _http.PutAsJsonAsync($"api/locations/{id}", request)).IsSuccessStatusCode;
+        /// <returns>What went wrong, or null when saved.</returns>
+        public async Task<string?> UpdateAsync(int id, UpdateLocationRequest request)
+        {
+            var response = await _http.PutAsJsonAsync($"api/locations/{id}", request);
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The branch couldn't be saved.");
+        }
     }
 
     public class RefundReasonsApiClient
@@ -78,14 +96,20 @@ namespace Mercurius.Client.Services
             return await _http.GetFromJsonAsync<ListResultDto<RefundReasonDto>>(url) ?? new();
         }
 
-        public async Task<RefundReasonDto?> CreateAsync(CreateRefundReasonRequest request)
+        public async Task<(RefundReasonDto? Created, string? Error)> CreateAsync(CreateRefundReasonRequest request)
         {
             var response = await _http.PostAsJsonAsync("api/refund-reasons", request);
-            return response.IsSuccessStatusCode ? await response.Content.ReadFromJsonAsync<RefundReasonDto>() : null;
+            return response.IsSuccessStatusCode
+                ? (await response.Content.ReadFromJsonAsync<RefundReasonDto>(), null)
+                : (null, await ApiErrors.ReadAsync(response, "The reason couldn't be added."));
         }
 
-        public async Task<bool> UpdateAsync(int id, UpdateRefundReasonRequest request) =>
-            (await _http.PutAsJsonAsync($"api/refund-reasons/{id}", request)).IsSuccessStatusCode;
+        /// <returns>What went wrong, or null when saved.</returns>
+        public async Task<string?> UpdateAsync(int id, UpdateRefundReasonRequest request)
+        {
+            var response = await _http.PutAsJsonAsync($"api/refund-reasons/{id}", request);
+            return response.IsSuccessStatusCode ? null : await ApiErrors.ReadAsync(response, "The reason couldn't be saved.");
+        }
     }
 
     public class DiscountsApiClient

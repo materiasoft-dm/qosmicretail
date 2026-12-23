@@ -254,6 +254,9 @@ else
     private string? _loadError;
     private CancellationTokenSource? _debounce;
     private int _loadVersion;
+    // Counted since the search last changed. A search still loading then leaves them out of "To count", which would
+    // take the row away right after it was saved.
+    private readonly HashSet<int> _justCounted = new();
 
     // Counts can be entered while the month's count is a draft (or not started). Offline the status
     // isn't known: entering is allowed, and the server refuses it later if the count was submitted.
@@ -360,7 +363,11 @@ else
     private async Task ReloadAsync(bool newMonth = false)
     {
         _page = 1;
-        if (newMonth) _rows.Clear();
+        if (newMonth)
+        {
+            _rows.Clear();
+            _justCounted.Clear();
+        }
         await LoadAsync(append: false);
     }
 
@@ -392,7 +399,8 @@ else
             _data = result;
             _total = result.Total;
             SyncRows(result.Items);
-            _items = append ? _items.Concat(result.Items).ToList() : result.Items;
+            var kept = _items.Where(i => _justCounted.Contains(i.ProductId) && result.Items.All(r => r.ProductId != i.ProductId));
+            _items = append ? _items.Concat(result.Items).ToList() : kept.Concat(result.Items).ToList();
         }
         catch (HttpRequestException)
         {
@@ -430,6 +438,7 @@ else
     private async Task OnSearchChanged(string? value)
     {
         _search = value ?? string.Empty;
+        _justCounted.Clear();
         _debounce?.Cancel();
         _debounce = new CancellationTokenSource();
         var token = _debounce.Token;
@@ -461,6 +470,7 @@ else
     private async Task OnFilterChanged(string? value)
     {
         _filter = value ?? "uncounted";
+        _justCounted.Clear();
         await ReloadAsync();
     }
 
@@ -505,6 +515,7 @@ else
         row.QueuedQuantity = queued ? counted : null;
         if (queued) return;
         row.Line = line;
+        _justCounted.Add(item.ProductId);
         if (_data != null)
         {
             if (_data.Status == StockCountStatus.NotStarted)

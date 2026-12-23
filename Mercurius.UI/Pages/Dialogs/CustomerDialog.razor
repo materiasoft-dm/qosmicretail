@@ -7,6 +7,10 @@
         {
             <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
         }
+        else if (_loadError != null)
+        {
+            <MudAlert Severity="Severity.Warning">@_loadError</MudAlert>
+        }
         else
         {
             <MudGrid Spacing="2">
@@ -54,7 +58,7 @@
     </DialogContent>
     <DialogActions>
         <BusyButton OnClick="Cancel">Cancel</BusyButton>
-        <BusyButton Color="Color.Primary" Variant="Variant.Filled" Disabled="_loading" Busy="_busy" OnClick="SaveAsync">
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_loading || _loadError != null)" Busy="_busy" OnClick="SaveAsync">
             @(CustomerId.HasValue ? "Save changes" : "Add customer")
         </BusyButton>
     </DialogActions>
@@ -74,19 +78,21 @@
     private bool _loading;
     private bool _busy;
     private string? _error;
+    private string? _loadError;
 
     protected override async Task OnInitializedAsync()
     {
         if (!CustomerId.HasValue) return;
         _loading = true;
-        var existing = await Api.GetDetailAsync(CustomerId.Value);
-        if (existing == null)
+        try
         {
-            _error = "That customer no longer exists.";
+            var existing = await Api.GetDetailAsync(CustomerId.Value);
+            if (existing == null) _loadError = "That customer no longer exists.";
+            else _model = existing;
         }
-        else
+        catch (HttpRequestException)
         {
-            _model = existing;
+            _loadError = "This customer's details need a connection: they haven't been opened on this device yet.";
         }
         _loading = false;
     }

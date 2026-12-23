@@ -75,7 +75,7 @@
             <MudTh Class="prod-card-cell"></MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="SKU" Class="prod-col">@context.ProductCode</MudTd>
+            <MudTd DataLabel="SKU" Class="prod-col cell-nowrap">@context.ProductCode</MudTd>
             <MudTd DataLabel="Name" Class="prod-col">
                 <div>@context.Name</div>
                 @if (!string.IsNullOrEmpty(context.Barcode))
@@ -84,8 +84,8 @@
                 }
             </MudTd>
             <MudTd DataLabel="Category" Class="prod-col">@context.Category</MudTd>
-            <MudTd DataLabel="Cost price" Class="prod-col" Style="text-align:right;">@(context.CostPrice.HasValue ? Money.Format(context.CostPrice.Value) : "-")</MudTd>
-            <MudTd DataLabel="Sale price" Class="prod-col" Style="text-align:right;">@(context.SalePrice.HasValue ? Money.Format(context.SalePrice.Value) : "-")</MudTd>
+            <MudTd DataLabel="Cost price" Class="prod-col cell-nowrap" Style="text-align:right;">@(context.CostPrice.HasValue ? Money.Format(context.CostPrice.Value) : "-")</MudTd>
+            <MudTd DataLabel="Sale price" Class="prod-col cell-nowrap" Style="text-align:right;">@(context.SalePrice.HasValue ? Money.Format(context.SalePrice.Value) : "-")</MudTd>
             <MudTd DataLabel="Stock" Class="prod-col" Style="text-align:right;">
                 <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@(IsLow(context) ? Color.Error : Color.Success)">
                     @context.Stock.ToString("0.##")

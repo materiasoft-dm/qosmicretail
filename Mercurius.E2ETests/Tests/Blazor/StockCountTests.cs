@@ -17,7 +17,7 @@ public class StockCountTests : BlazorTestBase
 
     private const string CountPage = "Monthly Stock Count";
     private const string ApprovePage = "Monthly Stock Count - Approve";
-    private const string StaffPassword = "Count-Staff-1!";
+    private new const string StaffPassword = "Count-Staff-1!";
 
     private static string? ShotDir => Environment.GetEnvironmentVariable("E2E_SCREENSHOT_DIR");
 
@@ -276,17 +276,5 @@ public class StockCountTests : BlazorTestBase
         var item = sheet.GetProperty("items").EnumerateArray().Single(i => i.GetProperty("productId").GetInt32() == id);
         Assert.Equal(7m, item.GetProperty("count").GetProperty("countedQuantity").GetDecimal());
         Assert.Equal("Draft", sheet.GetProperty("status").GetString());
-    }
-
-    // Polls a JS condition (WaitForFunctionAsync treats an async function's Promise as truthy).
-    private async Task WaitUntilAsync(string asyncPredicate, int timeoutMs = 60000)
-    {
-        var deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-        while (DateTime.UtcNow < deadline)
-        {
-            if (await Page.EvaluateAsync<bool>(asyncPredicate)) return;
-            await Page.WaitForTimeoutAsync(250);
-        }
-        throw new TimeoutException("Condition not met: " + asyncPredicate);
     }
 }

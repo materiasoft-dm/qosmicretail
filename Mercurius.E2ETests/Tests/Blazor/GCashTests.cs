@@ -15,7 +15,6 @@ public class GCashTests : BlazorTestBase
     public GCashTests(MercuriusCollectionFixture fixture) : base(fixture) { }
 
     private static string? ShotDir => Environment.GetEnvironmentVariable("E2E_SCREENSHOT_DIR");
-    private ILocator Dialog => Page.Locator(".mud-dialog");
     private static readonly LocatorAssertionsToContainTextOptions Slow = new() { Timeout = UiTimeoutMs };
 
     private async Task ShotAsync(string name)

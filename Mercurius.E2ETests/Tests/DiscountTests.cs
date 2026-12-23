@@ -12,8 +12,6 @@ public class DiscountTests : BlazorTestBase
 {
     public DiscountTests(MercuriusCollectionFixture fixture) : base(fixture) { }
 
-    private ILocator Dialog => Page.Locator(".mud-dialog");
-    private ILocator Row(string name) => Page.Locator(".mud-table-body tr.mud-table-row").Filter(new LocatorFilterOptions { HasTextString = name });
 
     private async Task SaveAsync() =>
         await Dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Save" }).ClickAsync();
@@ -320,11 +318,6 @@ public class DiscountTests : BlazorTestBase
         await Page.WaitForFunctionAsync("() => navigator.serviceWorker && navigator.serviceWorker.controller !== null");
         await Page.ReloadAsync();
         await WaitForInteractiveAsync();
-        async Task WaitUntilAsync(string check)
-        {
-            for (var i = 0; i < 60 && !await Page.EvaluateAsync<bool>(check); i++) await Page.WaitForTimeoutAsync(500);
-            Assert.True(await Page.EvaluateAsync<bool>(check), check);
-        }
         await WaitUntilAsync($"async () => (await window.mercuriusOfflineStore.getAllProducts()).some(p => p.name === '{product}')");
         await WaitUntilAsync("async () => !!(await (await caches.open('mercurius-pages')).match('/sell'))");
         await WaitUntilAsync($$"""

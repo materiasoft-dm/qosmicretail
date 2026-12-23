@@ -81,6 +81,12 @@ namespace Mercurius.Middleware
                 context.Response.StatusCode = StatusCodes.Status400BadRequest;
                 await context.Response.WriteAsJsonAsync(new { error = "A record in this request wasn't found." });
             }
+            catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+            {
+                // The person left the page or lost the connection while it was loading: nobody to answer, and not a
+                // fault. These used to fill the log with "unhandled exceptions" that hid the real ones.
+                _logger.LogDebug("Request abandoned: {Method} {Path}", context.Request.Method, context.Request.Path);
+            }
             catch (Exception ex)
             {
                 await HandleExceptionAsync(context, ex);

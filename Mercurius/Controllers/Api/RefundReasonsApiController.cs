@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -41,11 +42,23 @@ namespace Mercurius.Controllers.Api
             return Ok(new ListResultDto<RefundReasonDto> { Items = items, Total = items.Count });
         }
 
+        // Two with the same name can't be told apart in a list. Names already doubled stay editable.
+        private string? NameTaken(string name, int exceptId = 0)
+        {
+            var lower = name.Trim().ToLower();
+            var other = _unitOfWork.Query<RefundReason>().Where(x => x.Id != exceptId && x.Name != null && x.Name.ToLower() == lower)
+                .Select(x => new { x.Name, x.IsActive }).FirstOrDefault();
+            if (other == null) return null;
+            return other.IsActive ? $"There's already a reason named \"{other.Name}\"."
+                : $"There's already a reason named \"{other.Name}\", switched off. Turn it on again instead.";
+        }
+
         [HttpPost]
         public async Task<ActionResult<RefundReasonDto>> Create(CreateRefundReasonRequest request, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "Name is required." });
-            var reason = new RefundReason { Name = request.Name, Description = request.Description, IsActive = true };
+            if (NameTaken(request.Name) is { } taken) return BadRequest(new { error = taken });
+            var reason = new RefundReason { Name = request.Name.Trim(), Description = request.Description, IsActive = true };
             await _unitOfWork.Repository<RefundReason>().AddAsync(reason, ct);
             await _unitOfWork.SaveChangesAsync(ct);
             return Ok(new RefundReasonDto { Id = reason.Id, Name = reason.Name, Description = reason.Description, IsActive = reason.IsActive });
@@ -57,8 +70,9 @@ namespace Mercurius.Controllers.Api
             var reason = await _unitOfWork.Repository<RefundReason>().GetByIdAsync(id, ct);
             if (reason == null) return NotFound();
             if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "Name is required." });
+            if (!string.Equals(reason.Name, request.Name.Trim(), StringComparison.OrdinalIgnoreCase) && NameTaken(request.Name, id) is { } taken) return BadRequest(new { error = taken });
 
-            reason.Name = request.Name;
+            reason.Name = request.Name.Trim();
             reason.Description = request.Description;
             reason.IsActive = request.IsActive;
             await _unitOfWork.Repository<RefundReason>().UpdateAsync(reason, ct);

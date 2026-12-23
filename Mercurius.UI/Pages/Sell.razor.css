@@ -25,3 +25,45 @@
     border-radius: 8px;
     background: var(--mud-palette-background-gray);
 }
+
+/* Phones and small tablets, where the ticket sits under the products (MudBlazor's md starts at 960px):
+   sticks to the bottom of the screen while the products are on it, then gives way to the ticket. */
+.ticket-bar {
+    display: none;
+}
+
+@media (max-width: 959.98px) {
+    .ticket-bar {
+        position: sticky;
+        bottom: calc(12px + env(safe-area-inset-bottom));
+        z-index: 5;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        width: 100%;
+        min-height: 52px;
+        margin-top: 16px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 12px;
+        background: var(--mud-palette-primary);
+        color: var(--mud-palette-primary-text);
+        box-shadow: 0 6px 20px rgba(12, 10, 9, 0.28);
+        font: inherit;
+        cursor: pointer;
+    }
+
+    .ticket-bar-total {
+        font-weight: 700;
+        font-size: 1.1rem;
+    }
+
+    .ticket-bar-go {
+        margin-left: auto;
+        white-space: nowrap;
+    }
+
+    ::deep .ticket-panel {
+        scroll-margin-top: 72px;
+    }
+}

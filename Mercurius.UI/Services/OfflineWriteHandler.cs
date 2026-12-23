@@ -14,7 +14,7 @@ namespace Mercurius.Client.Services
     ///     carries on as if it had worked: SyncService sends it, in order, when it can.
     /// Only the list below can be queued. Anything that needs the answer to carry on (creating a product or
     /// a purchase order, whose new id the page opens) or that shouldn't be changed from a laptop with no
-    /// connection (users, roles, settings, security) is sent normally and simply fails when offline.
+    /// connection (users, roles, settings, security) is sent normally and answered with "needs a connection" when offline.
     /// A refusal from the server (400, 403, 404, 409...) is never queued: it comes back to the page as usual.
     /// </summary>
     public sealed class OfflineWriteHandler : DelegatingHandler
@@ -60,7 +60,10 @@ namespace Mercurius.Client.Services
             var bypass = request.Options.TryGetValue(Bypass, out var b) && b;
             var match = bypass || request.RequestUri == null ? null
                 : Allowed.FirstOrDefault(a => a.Method == request.Method.Method && a.Path.IsMatch(request.RequestUri.AbsolutePath));
-            if (match == null) return await base.SendAsync(request, cancellationToken);
+            if (match == null)
+            {
+                return bypass || !IsOnlineOnlyChange(request) ? await base.SendAsync(request, cancellationToken) : await SendOnlineOnlyAsync(request, cancellationToken);
+            }
 
             // The body is read first: it has to be kept to resend, and a failed send consumes it.
             var body = request.Content == null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
@@ -86,6 +89,31 @@ namespace Mercurius.Client.Services
         }
 
         private const string IdempotencyHeader = "Idempotency-Key";
+
+        // A read may have a saved copy, and a sale has its own way to the outbox (SalesApiClient.CheckoutAsync).
+        private static bool IsOnlineOnlyChange(HttpRequestMessage request) =>
+            request.Method != HttpMethod.Get && request.Method != HttpMethod.Head
+            && !string.Equals(request.RequestUri?.AbsolutePath, "/api/sales/checkout", StringComparison.OrdinalIgnoreCase);
+
+        // A change that can't be queued is refused with a message, like a refusal from the server, so the form
+        // that sent it says why. Thrown out of a dialog, the error would stop the whole app.
+        private async Task<HttpResponseMessage> SendOnlineOnlyAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            try
+            {
+                return await base.SendAsync(request, cancellationToken);
+            }
+            catch (HttpRequestException)
+            {
+                return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                {
+                    RequestMessage = request,
+                    Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new { error = NeedsConnection }), Encoding.UTF8, "application/json")
+                };
+            }
+        }
+
+        public const string NeedsConnection = "This needs a connection. Try again when you're back online.";
 
         private async Task<HttpResponseMessage> QueueAsync(HttpRequestMessage request, Queueable match, string id, string body, bool authRequired)
         {

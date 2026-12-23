@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -71,6 +72,17 @@ namespace Mercurius.Controllers.Api
             return Ok(new ListResultDto<LocationDto> { Items = items, Total = items.Count });
         }
 
+        // Two with the same name can't be told apart in a list. Names already doubled stay editable.
+        private string? NameTaken(string name, int exceptId = 0)
+        {
+            var lower = name.Trim().ToLower();
+            var other = _unitOfWork.Query<Location>().Where(x => x.Id != exceptId && x.Name != null && x.Name.ToLower() == lower)
+                .Select(x => new { x.Name, x.IsActive }).FirstOrDefault();
+            if (other == null) return null;
+            return other.IsActive ? $"There's already a branch named \"{other.Name}\"."
+                : $"There's already a branch named \"{other.Name}\", switched off. Turn it on again instead.";
+        }
+
         // Updates the location together with the Address and ContactInformation rows it owns.
         // IsActive=false is the delete (soft) — a hard delete fails once any invoice or stock row
         // points at the branch.
@@ -80,6 +92,11 @@ namespace Mercurius.Controllers.Api
             if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "Name is required." });
             var location = await _unitOfWork.Repository<Location>().GetByIdAsync(id, ct);
             if (location == null) return NotFound();
+            if (!string.Equals(location.Name, request.Name.Trim(), StringComparison.OrdinalIgnoreCase) && NameTaken(request.Name, id) is { } taken) return BadRequest(new { error = taken });
+            if (location.IsActive && !request.IsActive && !_unitOfWork.Query<Location>().Any(l => l.Id != id && l.IsActive))
+            {
+                return BadRequest(new { error = "This is your only active branch, so it can't be switched off. Add or turn on another branch first." });
+            }
 
             location.Name = request.Name.Trim();
             location.IsActive = request.IsActive;
@@ -147,6 +164,7 @@ namespace Mercurius.Controllers.Api
         public async Task<ActionResult<LocationDto>> Create(CreateLocationRequest request, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "Name is required." });
+            if (NameTaken(request.Name) is { } taken) return BadRequest(new { error = taken });
 
             var address = new Address
             {
