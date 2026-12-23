@@ -771,6 +771,8 @@ suppliers are shared by its branches, sales/adjustments/shipments record their b
   friendly message.
 - **Unique numbers are per business**: `(TenantId, InvoiceNumber)`, `(TenantId, SyncId)` on Product, Invoice,
   InvoiceItem, ShipmentArrival (migration `TenantScopedUniqueNumbers`). Two Loyverse shops share receipt numbers.
+- **A new tenant's address and contact number** also go on its first branch (address line 1, phone), which is what receipts print.
+  After that they are separate: editing the tenant doesn't touch its branches.
 - **Branch**: `CurrentLocation.GetIdAsync` only ever returns one of the user's own tenant's branches (falls back
   to its first). The Loyverse sync and CSV import re-check the branch inside the job's tenant and refuse a job
   with no tenant.

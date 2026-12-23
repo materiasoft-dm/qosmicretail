@@ -101,11 +101,12 @@ namespace Mercurius.Services.Admin
                 await _unitOfWork.Repository<Tenant>().AddAsync(tenant, ct);
                 await _unitOfWork.SaveChangesAsync(ct);
 
-                var address = new Address { TenantId = tenant.Id, IsActive = true };
+                // The first branch starts with the business's address and number: receipts print the branch's.
+                var address = new Address { TenantId = tenant.Id, Line1 = tenant.Address ?? string.Empty, IsActive = true };
                 await _unitOfWork.Repository<Address>().AddAsync(address, ct);
                 await _unitOfWork.SaveChangesAsync(ct);
 
-                var contactInformation = new ContactInformation { TenantId = tenant.Id };
+                var contactInformation = new ContactInformation { TenantId = tenant.Id, PhoneNumber = tenant.ContactNumber ?? string.Empty };
                 await _unitOfWork.Repository<ContactInformation>().AddAsync(contactInformation, ct);
                 await _unitOfWork.SaveChangesAsync(ct);
 

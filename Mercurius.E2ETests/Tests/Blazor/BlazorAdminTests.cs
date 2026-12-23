@@ -123,6 +123,11 @@ public class BlazorAdminTests : BlazorTestBase
         await Assertions.Expect(Page.Locator("#branchSwitcher .branch-name")).ToHaveTextAsync($"Branch {stamp}", new LocatorAssertionsToHaveTextOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(Page.GetByText("No products found.")).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
 
+        // The branch took over the address and number typed on the form, so its receipts print them.
+        var me = (await (await Page.APIRequest.GetAsync("/api/account/me")).JsonAsync())!.Value;
+        Assert.Equal("12 Rizal Ave, Manila", me.GetProperty("currentLocationAddress").GetString());
+        Assert.Equal("0917 555 0101", me.GetProperty("currentLocationPhone").GetString());
+
         // A permission failure is challenged by the cookie auth handler (AccessDeniedPath in
         // Program.cs), so a full page load lands on the account area's "No access" page with the
         // attempted URL kept in ReturnUrl — not on a sign-in page, which is what would loop.
