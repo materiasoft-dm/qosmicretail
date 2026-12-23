@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = ModuleRegistry.Pages.ADMIN_ROLES_MANAGEMENT)]
 @inject RolesApiClient Api
 @inject ISnackbar Snackbar
+@inject IDialogService DialogService
 @inject AuthenticationStateProvider Auth
 
 <PageTitle>Roles Manager</PageTitle>
@@ -48,6 +49,11 @@
     </MudPaper>
 }
 
+@if (_deleteError != null)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4" ShowCloseIcon="true" CloseIconClicked="@(() => _deleteError = null)">@_deleteError</MudAlert>
+}
+
 <MudPaper Class="pa-2" Elevation="2">
     <MudTable Items="@(_result?.Items ?? new())" Loading="@(_result is null)" Hover="true" Dense="true">
         <HeaderContent>
@@ -67,7 +73,7 @@
                 {
                     <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="Edit permissions" OnClick="@(() => ShowEdit(context))" />
                 }
-                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" aria-label="Delete role" OnClick="@(() => Delete(context.Id))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" Size="Size.Small" aria-label="Delete role" OnClick="@(() => Delete(context))" />
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
@@ -87,6 +93,7 @@
     private RoleDto? _editing;
     private string _roleName = string.Empty;
     private string? _error;
+    private string? _deleteError;
 
     protected override async Task OnInitializedAsync()
     {
@@ -147,10 +154,24 @@
         await LoadAsync();
     }
 
-    private async Task Delete(string id)
+    private async Task Delete(RoleDto role)
     {
-        await Api.DeleteAsync(id);
-        Snackbar.Add("Role deleted.", Severity.Success);
+        _deleteError = null;
+        // Startup adds missing built-in roles again (TenantRoles), so say so rather than let it look undone.
+        var confirmed = await DialogService.ShowMessageBoxAsync($"Delete {role.Name}?",
+            IsBuiltIn(role)
+                ? "This is a built-in role, so Mercurius adds it back the next time the server restarts."
+                : "The role and its permissions will be removed. This can't be undone.",
+            yesText: "Delete", cancelText: "Cancel");
+        if (confirmed != true) return;
+
+        var (success, error) = await Api.DeleteAsync(role.Id);
+        if (success)
+        {
+            if (_editing?.Id == role.Id) _showForm = false;
+            Snackbar.Add("Role deleted.", Severity.Success);
+        }
+        else _deleteError = error;
         await LoadAsync();
     }
 }

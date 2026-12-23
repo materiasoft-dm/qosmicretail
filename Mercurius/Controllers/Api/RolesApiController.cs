@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace Mercurius.Controllers.Api
 {
@@ -23,12 +24,17 @@ namespace Mercurius.Controllers.Api
     public class RolesApiController : ControllerBase
     {
         private readonly RoleManager<MercuriusRole> _roleManager;
+        private readonly UserManager<MercuriusUser> _userManager;
         private readonly ICurrentTenantContext _tenant;
+        private readonly IUnitOfWork _unitOfWork;
 
-        public RolesApiController(RoleManager<MercuriusRole> roleManager, ICurrentTenantContext tenant)
+        public RolesApiController(RoleManager<MercuriusRole> roleManager, UserManager<MercuriusUser> userManager,
+            ICurrentTenantContext tenant, IUnitOfWork unitOfWork)
         {
             _roleManager = roleManager;
+            _userManager = userManager;
             _tenant = tenant;
+            _unitOfWork = unitOfWork;
         }
 
         // Each tenant manages its own roles: RoleManager only sees the caller's tenant's roles plus
@@ -129,14 +135,52 @@ namespace Mercurius.Controllers.Api
             return Ok();
         }
 
+        // A role someone still has is kept, and the answer names them. Its permissions are removed with it:
+        // every foreign key here is Restrict, so the database refuses to delete a role that still has any.
         [HttpDelete("{id}")]
         public async Task<IActionResult> Delete(string id)
         {
             var role = await _roleManager.FindByIdAsync(id);
-            if (role == null) return NotFound();
+            if (role == null) return NotFound(new { error = "That role no longer exists." });
             if (IsDatabaseAdministratorRole(role) && !CallerIsPlatformAdmin) return DatabasePermissionsPlatformAdminOnly();
-            await _roleManager.DeleteAsync(role);
+
+            var holders = await _userManager.GetUsersInRoleAsync(role.Name ?? string.Empty);
+            if (holders.Count > 0) return Conflict(new { error = StillInUse(role, holders) });
+
+            await _unitOfWork.BeginTransactionAsync();
+            try
+            {
+                foreach (var claim in await _roleManager.GetClaimsAsync(role))
+                {
+                    await _roleManager.RemoveClaimAsync(role, claim);
+                }
+                var deleted = await _roleManager.DeleteAsync(role);
+                if (!deleted.Succeeded)
+                {
+                    await _unitOfWork.RollbackTransactionAsync();
+                    return Conflict(new { error = string.Join("; ", deleted.Errors.Select(e => e.Description)) });
+                }
+                await _unitOfWork.CommitTransactionAsync();
+            }
+            catch (DbUpdateException)
+            {
+                // Someone was given the role after the check above.
+                await _unitOfWork.RollbackTransactionAsync();
+                return Conflict(new { error = $"{role.Name} wasn't deleted because someone was just given it." });
+            }
             return Ok();
+        }
+
+        private static string StillInUse(MercuriusRole role, IList<MercuriusUser> holders)
+        {
+            const int named = 3;
+            // The Users list hides deactivated people until asked, so say which ones are.
+            var names = holders.OrderBy(u => u.FirstName).ThenBy(u => u.LastName).Take(named)
+                .Select(u => $"{u.FirstName} {u.LastName}".Trim() + (u.IsActive ? "" : " (deactivated)")).ToList();
+            if (holders.Count > named) names.Add($"{holders.Count - named} more");
+            var who = names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1];
+            return $"{role.Name} wasn't deleted because {who} still {(holders.Count == 1 ? "has" : "have")} it. "
+                + "Change their role under Settings → Users first.";
         }
     }
 }

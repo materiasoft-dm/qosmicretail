@@ -140,6 +140,71 @@ public class RolesManagerTests : BlazorTestBase
     }
 
     /// <summary>
+    /// Deleting asks first, and a role someone still has is kept, naming them. A role with permissions
+    /// could never be deleted before (its permission rows blocked it) while the page said it was.
+    /// </summary>
+    [Fact]
+    public async Task DeleteRole_AsksFirst_AndKeepsARoleSomeoneHas()
+    {
+        await LoginAsAdminAsync();
+        var stamp = Guid.NewGuid().ToString("N")[..8];
+        var name = $"E2E Delete {stamp}";
+        var created = await Page.APIRequest.PostAsync("/api/roles", new APIRequestContextOptions
+        {
+            DataObject = new { name, pages = new[] { "Create New Sale", "Product List Page" } }
+        });
+        Assert.True(created.Ok, await created.TextAsync());
+        var roleId = (await created.JsonAsync())!.Value.GetProperty("id").GetString();
+        var user = await Page.APIRequest.PostAsync("/api/users", new APIRequestContextOptions
+        {
+            DataObject = new { email = $"holder-{stamp}@example.com", firstName = "Holder", lastName = stamp, password = "Staff#Pass12", roleIds = new[] { roleId }, requirePasswordChange = false }
+        });
+        Assert.True(user.Ok, await user.TextAsync());
+        var userId = (await user.JsonAsync())!.Value.GetProperty("id").GetString();
+
+        await GotoAppAsync("roles-manager");
+        var row = Page.Locator(".mud-table-body tr.mud-table-row").Filter(new LocatorFilterOptions { HasTextString = name });
+        var bin = row.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Delete role" });
+        var dialog = Page.Locator(".mud-dialog");
+        var visible = new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs };
+
+        // Cancel leaves it alone.
+        await bin.ClickAsync();
+        await Assertions.Expect(dialog).ToContainTextAsync($"Delete {name}?");
+        await ShotAsync("role-delete-ask.png");
+        await dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Cancel" }).ClickAsync();
+        await Assertions.Expect(dialog).ToHaveCountAsync(0);
+        await Assertions.Expect(row).ToHaveCountAsync(1);
+
+        // Someone has it: kept with its permissions, and the page says who.
+        await bin.ClickAsync();
+        await dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Delete", Exact = true }).ClickAsync();
+        await Assertions.Expect(Page.GetByText($"{name} wasn't deleted because Holder {stamp} still has it.")).ToBeVisibleAsync(visible);
+        await Assertions.Expect(Page.GetByText("Role deleted.")).ToHaveCountAsync(0);
+        await Assertions.Expect(row).ToHaveCountAsync(1);
+        await ShotAsync("role-delete-kept.png");
+        var kept = await Page.APIRequest.GetAsync($"/api/roles/{roleId}");
+        Assert.Equal(2, (await kept.JsonAsync())!.Value.GetProperty("selectedPages").GetArrayLength());
+
+        // Nobody has it any more: deleted, permissions and all.
+        var cleared = await Page.APIRequest.PostAsync($"/api/users/{userId}/roles", new APIRequestContextOptions { DataObject = new { roleIds = Array.Empty<string>() } });
+        Assert.True(cleared.Ok, await cleared.TextAsync());
+        await bin.ClickAsync();
+        await dialog.GetByRole(AriaRole.Button, new LocatorGetByRoleOptions { Name = "Delete", Exact = true }).ClickAsync();
+        await Assertions.Expect(Page.GetByText("Role deleted.")).ToBeVisibleAsync(visible);
+        await Assertions.Expect(row).ToHaveCountAsync(0);
+        await Assertions.Expect(Page.GetByText("wasn't deleted")).ToHaveCountAsync(0);
+        Assert.Equal(404, (await Page.APIRequest.GetAsync($"/api/roles/{roleId}")).Status);
+        await AssertNoBlazorErrorAsync();
+    }
+
+    private async Task ShotAsync(string file)
+    {
+        var shots = Environment.GetEnvironmentVariable("E2E_SCREENSHOT_DIR");
+        if (!string.IsNullOrEmpty(shots)) await Page.ScreenshotAsync(new PageScreenshotOptions { Path = Path.Combine(shots, file) });
+    }
+
+    /// <summary>
     /// A role without "Open the dashboard" signs in to its first page (Sell here), has no Dashboard
     /// link, is sent on when it opens "/" or taps the logo, and can't read the dashboard's figures.
     /// </summary>

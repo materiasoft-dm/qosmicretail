@@ -27,7 +27,11 @@ namespace Mercurius.Client.Services
             return response.IsSuccessStatusCode ? (true, null) : (false, await ApiErrors.ReadAsync(response, "The role couldn't be saved."));
         }
 
-        public async Task<bool> DeleteAsync(string id) => (await _http.DeleteAsync($"api/roles/{id}")).IsSuccessStatusCode;
+        public async Task<(bool Success, string? Error)> DeleteAsync(string id)
+        {
+            var response = await _http.DeleteAsync($"api/roles/{id}");
+            return response.IsSuccessStatusCode ? (true, null) : (false, await ApiErrors.ReadAsync(response, "The role couldn't be deleted."));
+        }
     }
 
     public class UsersApiClient
