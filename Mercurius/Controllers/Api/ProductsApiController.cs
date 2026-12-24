@@ -5,6 +5,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Mercurius.Common;
 using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
@@ -34,13 +35,15 @@ namespace Mercurius.Controllers.Api
         private readonly Mercurius.Services.ImportJobTracker _importJobTracker;
         private readonly Mercurius.Services.ProductImportQueue _importQueue;
         private readonly Mercurius.Services.ProductImageStore _images;
+        private readonly BatchPricingService _batchPricing;
 
         public ProductsApiController(IUnitOfWork unitOfWork,
             Mercurius.Services.ImportJobTracker importJobTracker, Mercurius.Services.ProductImportQueue importQueue,
-            Mercurius.Services.ProductImageStore images)
+            Mercurius.Services.ProductImageStore images, BatchPricingService batchPricing)
         {
             _unitOfWork = unitOfWork;
             _images = images;
+            _batchPricing = batchPricing;
             _importJobTracker = importJobTracker;
             _importQueue = importQueue;
         }
@@ -85,12 +88,13 @@ namespace Mercurius.Controllers.Api
             }
 
             var total = query.Count();
+            var seesCost = User.SeesCost();
             // Decimal sort keys are cast to double: SQLite can't ORDER BY a decimal column at
             // all (NotSupportedException), and the precision lost is irrelevant for ordering.
             IOrderedQueryable<Product> ordered = (sort ?? string.Empty).ToLowerInvariant() switch
             {
                 "code" => desc ? query.OrderByDescending(p => p.ProductCode) : query.OrderBy(p => p.ProductCode),
-                "cost" => desc ? query.OrderByDescending(p => (double?)p.CurrentCostPrice) : query.OrderBy(p => (double?)p.CurrentCostPrice),
+                "cost" when seesCost => desc ? query.OrderByDescending(p => (double?)p.CurrentCostPrice) : query.OrderBy(p => (double?)p.CurrentCostPrice),
                 "price" => desc ? query.OrderByDescending(p => (double?)p.CurrentSalePrice) : query.OrderBy(p => (double?)p.CurrentSalePrice),
                 "stock" => desc ? query.OrderByDescending(p => (double)p.CurrentStock) : query.OrderBy(p => (double)p.CurrentStock),
                 "status" => desc ? query.OrderByDescending(p => p.IsActive) : query.OrderBy(p => p.IsActive),
@@ -117,7 +121,7 @@ namespace Mercurius.Controllers.Api
                 Name = p.Name ?? string.Empty,
                 Category = p.ProductCategoryId.HasValue && categoryLookup.TryGetValue(p.ProductCategoryId.Value, out var cn) ? cn : null,
                 Stock = p.CurrentStock,
-                CostPrice = p.CurrentCostPrice,
+                CostPrice = seesCost ? p.CurrentCostPrice : null,
                 SalePrice = p.CurrentSalePrice,
                 LowStockCount = p.LowStockCount,
                 IsActive = p.IsActive,
@@ -175,6 +179,7 @@ namespace Mercurius.Controllers.Api
             var categoryName = product.ProductCategoryId.HasValue
                 ? _unitOfWork.Query<ProductCategory>().Where(c => c.Id == product.ProductCategoryId.Value).Select(c => c.Name).FirstOrDefault()
                 : null;
+            var seesCost = User.SeesCost();
 
             return Ok(new ProductDetailDto
             {
@@ -185,8 +190,9 @@ namespace Mercurius.Controllers.Api
                 Description = product.Description,
                 ProductCategoryId = product.ProductCategoryId,
                 CategoryName = categoryName,
-                CurrentCostPrice = product.CurrentCostPrice,
-                MarkUpPercentage = product.MarkUpPercentage,
+                CostHidden = !seesCost,
+                CurrentCostPrice = seesCost ? product.CurrentCostPrice : null,
+                MarkUpPercentage = seesCost ? product.MarkUpPercentage : 0,
                 CurrentSalePrice = product.CurrentSalePrice,
                 WholesalePrice = product.WholesalePrice,
                 GCashKind = product.GCashKind,
@@ -198,6 +204,7 @@ namespace Mercurius.Controllers.Api
                 CustomWarning = product.CustomWarning,
                 IsActive = product.IsActive,
                 DetailsVersion = product.DetailsVersion,
+                SyncsFromLoyverse = Mercurius.Services.Loyverse.LoyverseSyncService.IsConnected(_unitOfWork),
                 ImageUrl = string.IsNullOrWhiteSpace(product.ImageFilename) ? null : Mercurius.Services.ProductImageStore.Url(product.TenantId, product.ImageFilename),
                 CreateDate = product.CreateDate,
                 UpdatedDate = product.UpdatedDate,
@@ -209,7 +216,10 @@ namespace Mercurius.Controllers.Api
 
         [HttpPut("{id:int}")]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PRODUCTS_EDIT)]
-        public async Task<IActionResult> Update(int id, UpdateProductRequest request, CancellationToken ct = default)
+        public Task<IActionResult> Update(int id, UpdateProductRequest request, CancellationToken ct = default) =>
+            ConcurrencyRetry.RunAsync(_unitOfWork, () => UpdateProductAsync(id, request, ct), ct);
+
+        private async Task<IActionResult> UpdateProductAsync(int id, UpdateProductRequest request, CancellationToken ct)
         {
             var product = await _unitOfWork.Repository<Product>().GetByIdAsync(id, ct);
             if (product == null) return NotFound();
@@ -219,19 +229,7 @@ namespace Mercurius.Controllers.Api
                 return BadRequest(new { error = "Name and SKU are required." });
             }
 
-            // Someone else edited the details after this edit's author opened the product (very likely a
-            // change queued offline, sent much later): don't overwrite theirs without them being told.
-            if (request.BaseDetailsVersion is int seen && seen != product.DetailsVersion)
-            {
-                return Conflict(new
-                {
-                    error = $"\"{product.Name}\" was changed by someone else after you opened it (now: cost {product.CurrentCostPrice:N2}, price {product.CurrentSalePrice:N2}).",
-                    currentDetailsVersion = product.DetailsVersion,
-                    currentName = product.Name,
-                    currentCostPrice = product.CurrentCostPrice,
-                    currentSalePrice = product.CurrentSalePrice
-                });
-            }
+            if (ChangedSince(product, request.BaseDetailsVersion) is { } conflict) return conflict;
 
             product.ProductCode = request.ProductCode.Trim();
             product.Barcode = NormalizeBarcode(request.Barcode);
@@ -240,7 +238,14 @@ namespace Mercurius.Controllers.Api
             product.ProductCategoryId = request.ProductCategoryId;
             product.CurrentCostPrice = request.CurrentCostPrice;
             product.MarkUpPercentage = request.MarkUpPercentage;
-            product.CurrentSalePrice = request.CurrentSalePrice;
+            if (request.BaseSalePrice is not decimal shown)
+            {
+                product.CurrentSalePrice = request.CurrentSalePrice;
+            }
+            else if (shown != (request.CurrentSalePrice ?? 0))
+            {
+                await SetSalePriceAsync(product, request.CurrentSalePrice, ct);
+            }
             product.WholesalePrice = request.WholesalePrice;
             product.GCashKind = request.GCashKind ?? product.GCashKind;
             product.LeadTimeDays = request.LeadTimeDays;
@@ -258,6 +263,81 @@ namespace Mercurius.Controllers.Api
 
             await SaveCustomFieldsAsync(product.Id, product.ProductCategoryId, request.CustomFieldValues, ct);
             return Ok();
+        }
+
+        // The same page for staff who may change only part of a product: PRODUCTS_EDIT_DETAILS, PRODUCTS_EDIT_PRICE or both.
+        // What they may not change, such as the cost, isn't in the request at all, so it can't be cleared by mistake.
+        [HttpPut("{id:int}/details")]
+        public Task<IActionResult> UpdateDetails(int id, UpdateProductDetailsRequest request, CancellationToken ct = default) =>
+            ConcurrencyRetry.RunAsync(_unitOfWork, () => UpdateDetailsAsync(id, request, ct), ct);
+
+        private async Task<IActionResult> UpdateDetailsAsync(int id, UpdateProductDetailsRequest request, CancellationToken ct)
+        {
+            if (request.Details != null && !Can(ModuleRegistry.Pages.PRODUCTS_EDIT_DETAILS)) return Forbid();
+            if (request.SalePrice != null && !Can(ModuleRegistry.Pages.PRODUCTS_EDIT_PRICE)) return Forbid();
+            if (request.Details == null && request.SalePrice == null) return BadRequest(new { error = "There is nothing to change." });
+            if (request.SalePrice < 0) return BadRequest(new { error = "The sale price can't be below zero." });
+
+            var product = await _unitOfWork.Repository<Product>().GetByIdAsync(id, ct);
+            if (product == null) return NotFound();
+            if (request.Details is { } edit)
+            {
+                if (string.IsNullOrWhiteSpace(edit.Name)) return BadRequest(new { error = "The item's name is required." });
+                if (edit.Barcode?.Trim().Length > MaxBarcodeLength) return BadRequest(new { error = $"A barcode can be {MaxBarcodeLength} characters at most." });
+                if (edit.LowStockCount < 0) return BadRequest(new { error = "The low stock warning can't be below zero." });
+                if (edit.ProductCategoryId is int category && !_unitOfWork.Query<ProductCategory>().Any(c => c.Id == category))
+                {
+                    return BadRequest(new { error = "That category doesn't exist." });
+                }
+            }
+            if (ChangedSince(product, request.BaseDetailsVersion) is { } conflict) return conflict;
+
+            if (request.Details is { } details)
+            {
+                product.Name = details.Name.Trim();
+                product.Barcode = NormalizeBarcode(details.Barcode);
+                product.ProductCategoryId = details.ProductCategoryId;
+                product.Description = details.Description ?? string.Empty;
+                product.Note = details.Note ?? string.Empty;
+                product.LowStockCount = details.LowStockCount;
+            }
+            if (request.SalePrice is decimal price)
+            {
+                await SetSalePriceAsync(product, price, ct);
+                // Worked out here: the person may not see the cost it is based on.
+                if (product.CurrentCostPrice is decimal cost && cost > 0) product.MarkUpPercentage = Math.Round((price / cost - 1) * 100, 2);
+            }
+            product.DetailsVersion++;
+            product.UpdatedDate = DateTime.UtcNow;
+            product.UpdatedBy = CurrentUserId;
+            await _unitOfWork.Repository<Product>().UpdateAsync(product, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return Ok();
+        }
+
+        // A price someone typed. The till charges the batch's own price, so it has to reach the batches too: on the product alone,
+        // the next sale would put the old price back.
+        private async Task SetSalePriceAsync(Product product, decimal? price, CancellationToken ct)
+        {
+            product.CurrentSalePrice = price;
+            if (price is decimal newPrice) await _batchPricing.RepriceAsync(_unitOfWork, product.Id, newPrice, ct);
+        }
+
+        // Someone else edited the details after this edit's author opened the product (very likely a
+        // change queued offline, sent much later): don't overwrite theirs without them being told.
+        private IActionResult? ChangedSince(Product product, int? baseDetailsVersion)
+        {
+            if (baseDetailsVersion is not int seen || seen == product.DetailsVersion) return null;
+            var seesCost = User.SeesCost();
+            var now = (seesCost ? $"cost {product.CurrentCostPrice:N2}, " : "") + $"price {product.CurrentSalePrice:N2}";
+            return Conflict(new
+            {
+                error = $"\"{product.Name}\" was changed by someone else after you opened it (now: {now}).",
+                currentDetailsVersion = product.DetailsVersion,
+                currentName = product.Name,
+                currentCostPrice = seesCost ? product.CurrentCostPrice : null,
+                currentSalePrice = product.CurrentSalePrice
+            });
         }
 
         [HttpGet("categories")]
@@ -404,8 +484,14 @@ namespace Mercurius.Controllers.Api
 
         // ------------------------------------------------------------------ helpers
 
+        // PRODUCTS_EDIT covers every part of a product.
+        private bool Can(string part) =>
+            User.HasClaim(MercuriusClaimTypes.AccessPages, part) || User.HasClaim(MercuriusClaimTypes.AccessPages, ModuleRegistry.Pages.PRODUCTS_EDIT);
+
         private Guid CurrentUserId =>
             Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid) ? uid : Guid.Empty;
+
+        private const int MaxBarcodeLength = 64;
 
         private static string? NormalizeBarcode(string? barcode) =>
             string.IsNullOrWhiteSpace(barcode) ? null : barcode.Trim();

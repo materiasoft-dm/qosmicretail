@@ -18,6 +18,8 @@ namespace Mercurius.Common
                     ModuleRegistry.Pages.PRODUCTS_INDEX,
                     ModuleRegistry.Pages.PRODUCTS_CREATE,
                     ModuleRegistry.Pages.PRODUCTS_EDIT,
+                    ModuleRegistry.Pages.PRODUCTS_EDIT_DETAILS,
+                    ModuleRegistry.Pages.PRODUCTS_EDIT_PRICE,
                     ModuleRegistry.Pages.PRODUCTS_DELETE,
                     ModuleRegistry.Pages.PRODUCTS_CREATE_SHOW_COST,
 
@@ -45,6 +47,8 @@ namespace Mercurius.Common
                     ModuleRegistry.Pages.ADJUSTMENTS_VIEW,
                     ModuleRegistry.Pages.ADJUSTMENTS_EDIT,
                     ModuleRegistry.Pages.ADJUSTMENTS_INDEX,
+                    ModuleRegistry.Pages.ADJUSTMENTS_REQUEST,
+                    ModuleRegistry.Pages.ADJUSTMENTS_APPROVE,
                     ModuleRegistry.Pages.STOCK_COUNT,
                     ModuleRegistry.Pages.STOCK_COUNT_APPROVE,
                     ModuleRegistry.Pages.GCASH,
@@ -136,7 +140,10 @@ namespace Mercurius.Common
             public const string PRODUCTS_CREATE_SHOW_COST = "Product Create Page - Show Cost Price";
 
             public const string PRODUCTS_CREATE_SHOW_MARKUP = "Product Create Page - Show Markup";
+            // The whole product, its cost, batches and whether it is sold included. The two below are parts of it, for staff.
             public const string PRODUCTS_EDIT = "Product Edit Page";
+            public const string PRODUCTS_EDIT_DETAILS = "Product Edit - Details";
+            public const string PRODUCTS_EDIT_PRICE = "Product Edit - Sale Price";
             public const string PRODUCTS_DELETE = "Product Delete";
             public const string PRODUCT_HISTORY = "Product History";
             public const string PRODUCT_HISTORY_PRINT = "Product History - Print";
@@ -158,6 +165,10 @@ namespace Mercurius.Common
             public const string ADJUSTMENTS_DELETE = "Adjustments Delete";
             public const string ADJUSTMENTS_VIEW = "Adjustments View Page";
             public const string ADJUSTMENTS_EDIT = "Adjustments Edit Page";
+            // "Adjust stock" on a product's page: stock changes only once someone with ADJUSTMENTS_APPROVE approves it.
+            // ADJUSTMENTS_CREATE changes stock at once.
+            public const string ADJUSTMENTS_REQUEST = "Adjustments Request";
+            public const string ADJUSTMENTS_APPROVE = "Adjustments Approve";
             // Monthly stock count: enter what is on the shelf, save a draft, submit for approval.
             public const string STOCK_COUNT = "Monthly Stock Count";
             // Approve a submitted count (its differences become adjustments) or send it back.

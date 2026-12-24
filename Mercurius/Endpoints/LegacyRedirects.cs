@@ -26,7 +26,7 @@ namespace Mercurius.Endpoints
             (Rule(@"^/products/index/?$"), "/products"),
             (Rule(@"^/products/create/?$"), "/products/new"),
             (Rule(@"^/products/details/(?<id>\d+)/?$"), "/products/${id}"),
-            (Rule(@"^/products/(edit|delete)/(?<id>\d+)/?$"), "/products/${id}/edit"),
+            (Rule(@"^/products/(edit|delete)/(?<id>\d+)/?$"), "/products/${id}"),
             (Rule(@"^/invoices/details/(?<id>\d+)/?$"), "/invoices/${id}"),
             (Rule(@"^/(quickinvoice|sales(/newsale|/index)?)/?$"), "/sell"),
             (Rule(@"^/customers/(create|index)/?$"), "/customers"),

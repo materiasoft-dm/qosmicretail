@@ -8,6 +8,7 @@ namespace Mercurius.Shared.Products
         public string Name { get; set; } = string.Empty;
         public string? Category { get; set; }
         public decimal Stock { get; set; }
+        // Null for someone who may not see costs: CostAccess.
         public decimal? CostPrice { get; set; }
         public decimal? SalePrice { get; set; }
         public decimal LowStockCount { get; set; }

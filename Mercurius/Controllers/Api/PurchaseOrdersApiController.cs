@@ -4,6 +4,7 @@ using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
+using Mercurius.Common;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
@@ -62,6 +63,7 @@ namespace Mercurius.Controllers.Api
             var productsById = productIds.Count == 0
                 ? new Dictionary<int, Product>()
                 : (await _unitOfWork.Repository<Product>().FindAsync(p => productIds.Contains(p.Id), ct)).ToDictionary(p => p.Id);
+            var seesCost = User.SeesCost();
 
             return Ok(new PurchaseOrderDetailDto
             {
@@ -81,7 +83,7 @@ namespace Mercurius.Controllers.Api
                     ProductName = productsById.TryGetValue(i.ProductId, out var p) ? p.Name ?? string.Empty : "(deleted product)",
                     ProductCode = productsById.TryGetValue(i.ProductId, out var pc) ? pc.ProductCode ?? string.Empty : string.Empty,
                     Quantity = i.Quantity,
-                    EstimatedUnitCost = i.EstimatedUnitCost,
+                    EstimatedUnitCost = seesCost ? i.EstimatedUnitCost : null,
                     ReceivedQuantity = i.ReceivedQuantity
                 }).ToList()
             });
@@ -121,18 +123,24 @@ namespace Mercurius.Controllers.Api
             await _unitOfWork.Repository<PurchaseOrder>().UpdateAsync(order, ct);
 
             var itemRepo = _unitOfWork.Repository<PurchaseOrderItem>();
-            foreach (var existing in await itemRepo.FindAsync(poi => poi.PurchaseOrderId == order.Id, ct))
+            var before = (await itemRepo.FindAsync(poi => poi.PurchaseOrderId == order.Id, ct)).OrderBy(i => i.Id).ToList();
+            // Someone who may not see costs wasn't sent them, so their save can't clear them: each item keeps the cost it had.
+            var keptCosts = User.SeesCost() ? new()
+                : before.GroupBy(i => i.ProductId).ToDictionary(g => g.Key, g => new Queue<decimal?>(g.Select(i => i.EstimatedUnitCost)));
+            var hiddenCosts = HiddenCosts(request.Lines.Select(l => l.ProductId));
+            foreach (var existing in before)
             {
                 await itemRepo.DeleteAsync(existing.Id, ct);
             }
             foreach (var line in request.Lines)
             {
+                var hidden = keptCosts.TryGetValue(line.ProductId, out var costs) && costs.TryDequeue(out var kept) ? kept : hiddenCosts.GetValueOrDefault(line.ProductId);
                 await itemRepo.AddAsync(new PurchaseOrderItem
                 {
                     PurchaseOrderId = order.Id,
                     ProductId = line.ProductId,
                     Quantity = line.Quantity,
-                    EstimatedUnitCost = line.EstimatedUnitCost
+                    EstimatedUnitCost = line.EstimatedUnitCost ?? hidden
                 }, ct);
             }
             await _unitOfWork.SaveChangesAsync(ct);
@@ -195,6 +203,7 @@ namespace Mercurius.Controllers.Api
             await _unitOfWork.Repository<PurchaseOrder>().AddAsync(order, ct);
             await _unitOfWork.SaveChangesAsync(ct);
 
+            var hiddenCosts = HiddenCosts(lineProductIds);
             foreach (var line in request.Lines)
             {
                 await _unitOfWork.Repository<PurchaseOrderItem>().AddAsync(new PurchaseOrderItem
@@ -202,7 +211,7 @@ namespace Mercurius.Controllers.Api
                     PurchaseOrderId = order.Id,
                     ProductId = line.ProductId,
                     Quantity = line.Quantity,
-                    EstimatedUnitCost = line.EstimatedUnitCost
+                    EstimatedUnitCost = line.EstimatedUnitCost ?? hiddenCosts.GetValueOrDefault(line.ProductId)
                 }, ct);
             }
             await _unitOfWork.SaveChangesAsync(ct);
@@ -282,7 +291,8 @@ namespace Mercurius.Controllers.Api
             {
                 await repo.AddAsync(new PurchaseOrderItem
                 {
-                    PurchaseOrderId = id, ProductId = line.ProductId, Quantity = line.Quantity, EstimatedUnitCost = line.EstimatedUnitCost
+                    PurchaseOrderId = id, ProductId = line.ProductId, Quantity = line.Quantity,
+                    EstimatedUnitCost = line.EstimatedUnitCost ?? HiddenCosts([line.ProductId]).GetValueOrDefault(line.ProductId)
                 }, ct);
             }
             order.UpdatedDate = DateTime.UtcNow;
@@ -377,6 +387,15 @@ namespace Mercurius.Controllers.Api
             if (lines.Any(l => l.ProductId <= 0 || l.Quantity < 0)) return "An item on this order isn't valid.";
             if (!draft && (lines.Count == 0 || lines.Any(l => l.Quantity == 0))) return "Add at least one item, and a quantity for each.";
             return null;
+        }
+
+        // Someone who may not see costs is never shown one to fill in, so their items get what the form offers everyone else:
+        // what the item costs now. Whoever approves the order then still sees what it comes to.
+        private Dictionary<int, decimal?> HiddenCosts(IEnumerable<int> productIds)
+        {
+            if (User.SeesCost()) return new();
+            var ids = productIds.Distinct().ToList();
+            return _unitOfWork.Query<Product>().Where(p => ids.Contains(p.Id)).ToDictionary(p => p.Id, p => p.CurrentCostPrice);
         }
 
         private Guid CurrentUserId =>

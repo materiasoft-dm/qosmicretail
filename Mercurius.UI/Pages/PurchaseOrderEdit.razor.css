@@ -83,6 +83,12 @@
         border-top: 1px solid var(--mc-border);
     }
 
+/* For someone who may not see costs. */
+.po-no-cost .po-line {
+    grid-template-columns: minmax(0, 1fr) 190px 36px;
+    grid-template-areas: "name qty remove";
+}
+
 .po-name {
     grid-area: name;
     display: flex;
@@ -166,6 +172,13 @@
             "total total";
         gap: 10px 12px;
         padding: 14px 0;
+    }
+
+    .po-no-cost .po-line {
+        grid-template-columns: minmax(0, 1fr) 36px;
+        grid-template-areas:
+            "name remove"
+            "qty qty";
     }
 
     .po-name {

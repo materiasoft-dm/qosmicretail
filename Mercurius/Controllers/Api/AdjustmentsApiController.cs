@@ -71,10 +71,11 @@ namespace Mercurius.Controllers.Api
                 ? new Dictionary<int, int>()
                 : _unitOfWork.Query<InvoiceItemRefund>().Where(r => refundIds.Contains(r.Id)).ToDictionary(r => r.Id, r => r.InvoiceId);
 
-            var userIds = pageItems.Select(a => a.CreatedBy.ToString()).Distinct().ToList();
-            var userLookup = _unitOfWork.Query<Mercurius.Repo.IdentityModel.MercuriusUser>().Where(u => userIds.Contains(u.Id))
-                .Select(u => new { u.Id, u.FirstName, u.LastName, u.Email }).ToList()
-                .ToDictionary(u => u.Id, u => ($"{u.FirstName} {u.LastName}".Trim() is { Length: > 0 } n) ? n : u.Email);
+            // Asked for on a product's page and approved by someone else.
+            var pageIds = pageItems.Select(a => a.Id).ToList();
+            var approvers = _unitOfWork.Query<StockChange>().Where(c => c.AdjustmentId != null && pageIds.Contains(c.AdjustmentId.Value) && c.DecidedBy != null)
+                .Select(c => new { AdjustmentId = c.AdjustmentId!.Value, DecidedBy = c.DecidedBy!.Value }).ToDictionary(c => c.AdjustmentId, c => c.DecidedBy);
+            var people = Mercurius.Services.StaffNames.Of(_unitOfWork, pageItems.Select(a => a.CreatedBy).Concat(approvers.Values));
             var locationIds = pageItems.Select(a => a.LocationId).Distinct().ToList();
             var locationLookup = _unitOfWork.Query<Location>().Where(l => locationIds.Contains(l.Id)).ToDictionary(l => l.Id, l => l.Name);
 
@@ -96,7 +97,8 @@ namespace Mercurius.Controllers.Api
                     ProductId = a.ProductId,
                     ReasonDescription = string.IsNullOrWhiteSpace(reason?.Description) ? null : reason.Description,
                     RecordedAt = a.CreatedDate,
-                    RecordedBy = userLookup.GetValueOrDefault(a.CreatedBy.ToString()),
+                    RecordedBy = people.GetValueOrDefault(a.CreatedBy),
+                    ApprovedBy = approvers.TryGetValue(a.Id, out var approver) ? people.GetValueOrDefault(approver) : null,
                     BranchName = locationLookup.GetValueOrDefault(a.LocationId)
                 };
             }).ToList();

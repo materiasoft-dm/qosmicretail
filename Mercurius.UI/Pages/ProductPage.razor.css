@@ -1,0 +1,63 @@
+.pp {
+    max-width: 1120px;
+}
+
+.pp-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 12px;
+}
+
+.pp-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.pp-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.pp-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 5;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-top: 16px;
+    padding: 12px 16px;
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+    background: var(--mc-card);
+    border: 1px solid var(--mc-card-border);
+    border-radius: var(--mc-radius);
+    box-shadow: var(--mc-shadow-md);
+}
+
+.pp-note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.85rem;
+    color: var(--mc-text-secondary);
+}
+
+.pp-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 12px;
+}
+
+@media (max-width: 599.98px) {
+    .pp-buttons ::deep .mud-button-root {
+        flex: 1 1 0;
+        white-space: nowrap;
+    }
+}

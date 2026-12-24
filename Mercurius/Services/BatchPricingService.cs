@@ -66,6 +66,27 @@ namespace Mercurius.Services
         }
 
         /// <summary>
+        /// Someone typed a new sale price for the item. It goes onto the batch being sold now and any other on the shelf at that
+        /// same price. A delivery that came in at a different price keeps its own and takes over when the older stock is gone,
+        /// as always. The caller saves, together with the product's own price.
+        /// </summary>
+        public async Task RepriceAsync(IUnitOfWork unitOfWork, int productId, decimal newPrice, CancellationToken ct = default)
+        {
+            var onShelf = (await unitOfWork.Repository<MedicineBatch>()
+                .FindAsync(b => b.ProductId == productId && b.IsActive && b.RemainingQuantity > 0, ct))
+                .OrderBy(b => b.ReceivedDate)
+                .ToList();
+            if (onShelf.Count == 0) return;
+
+            var oldPrice = onShelf[0].UnitSalePrice;
+            foreach (var batch in onShelf.Where(b => b.UnitSalePrice == oldPrice))
+            {
+                batch.UnitSalePrice = newPrice;
+                await unitOfWork.Repository<MedicineBatch>().UpdateAsync(batch, ct);
+            }
+        }
+
+        /// <summary>
         /// Re-syncs Product.CurrentSalePrice/CurrentCostPrice to whichever batch is now the
         /// oldest with stock remaining, so every screen that reads those flat fields (product
         /// lists, DataTables, the mobile sync API) keeps working without needing to know batches

@@ -77,7 +77,7 @@ else
             }
             else
             {
-                <ul class="po-lines">
+                <ul class="po-lines @(_seesCost ? "" : "po-no-cost")">
                     @foreach (var line in _lines)
                     {
                         <li class="po-line" @key="line" data-product="@line.Product.ProductCode">
@@ -94,14 +94,17 @@ else
                                                  HideSpinButtons="true" Immediate="true" InputMode="@(InputMode.@decimal)" />
                                 <MudIconButton Icon="@Icons.Material.Filled.Add" aria-label="@($"One more {line.Product.Name}")" OnClick="@(() => line.Quantity++)" />
                             </div>
-                            <div class="po-cost">
-                                <MudNumericField T="decimal?" @bind-Value="line.EstimatedUnitCost" Label="Unit cost" Min="0" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                                 HideSpinButtons="true" InputMode="@(InputMode.@decimal)" />
-                            </div>
-                            <div class="po-line-total">
-                                <span class="po-line-label">Line total</span>
-                                <strong>@(line.EstimatedUnitCost.HasValue ? Money.Format(line.EstimatedUnitCost.Value * line.Quantity) : "–")</strong>
-                            </div>
+                            @if (_seesCost)
+                            {
+                                <div class="po-cost">
+                                    <MudNumericField T="decimal?" @bind-Value="line.EstimatedUnitCost" Label="Unit cost" Min="0" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                                     HideSpinButtons="true" InputMode="@(InputMode.@decimal)" />
+                                </div>
+                                <div class="po-line-total">
+                                    <span class="po-line-label">Line total</span>
+                                    <strong>@(line.EstimatedUnitCost.HasValue ? Money.Format(line.EstimatedUnitCost.Value * line.Quantity) : "–")</strong>
+                                </div>
+                            }
                         </li>
                     }
                 </ul>
@@ -116,8 +119,16 @@ else
         @* Stays at the bottom of the screen, so the total and the button are in reach however long the order is. *@
         <div class="po-bar">
             <div class="po-total">
-                <span>Estimated total</span>
-                <strong>@Money.Format(EstimatedTotal)</strong>
+                @if (_seesCost)
+                {
+                    <span>Estimated total</span>
+                    <strong>@Money.Format(EstimatedTotal)</strong>
+                }
+                else
+                {
+                    <span>Items</span>
+                    <strong>@_lines.Count</strong>
+                }
             </div>
             <BusyButton Class="po-cancel" OnClick="Cancel" Disabled="_busy">Cancel</BusyButton>
             @if (IsNew || _isDraft)
@@ -139,6 +150,8 @@ else
     // One page, two routes with different permissions: creating needs Create, editing needs Edit.
     private bool _accessDenied;
     private bool _canCreateProduct;
+    // Without it the costs aren't sent here either, and the server keeps the ones already on the order.
+    private bool _seesCost;
     private bool _isDraft;
     private bool _loading = true;
     private bool _notFound;
@@ -191,6 +204,7 @@ else
         }
 
         _canCreateProduct = QuickProductDialog.Allowed(user);
+        _seesCost = user.SeesCost();
         _suppliers = await Api.GetSuppliersAsync();
 
         if (IsNew)

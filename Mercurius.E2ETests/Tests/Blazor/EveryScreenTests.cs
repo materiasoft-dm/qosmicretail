@@ -40,6 +40,7 @@ public class EveryScreenTests : BlazorTestBase
         new("/purchase-orders/{Id:int}/edit", "Screen Item"),
         new("/shipments", "Screen Supplier"),
         new("/adjustments", "Screen Item"),
+        new("/stock-approvals", "Nothing is waiting"),
         new("/stock-count", "Monthly Stock Count"),
         new("/wholesale", "WS-"),
         new("/wholesale/new", "New wholesale order"),

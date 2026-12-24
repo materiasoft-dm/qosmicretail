@@ -336,7 +336,7 @@ Install page `/install`) and keeps working without a connection. Pieces:
   be reached (no connection, or no answer in 15 s) or the session expired (401), it is saved to the
   outbox instead and the page gets `202 {"queued":true}` + `X-Mercurius-Queued`, so existing pages carry
   on as if it had worked (`MainLayout` announces "saved on this computer"). Queueable now: refunds,
-  stock adjustments, received shipments, customers (create/update), suppliers, batches, wholesale
+  stock adjustments and stock changes, received shipments, customers (create/update), suppliers, batches, wholesale
   orders and payments, PO approve/mark-sent, **product edits**. NOT queueable (need the answer, or too
   sensitive from a disconnected PC): creating a product or purchase order (the page opens the new id),
   CSV import, photos, users, roles, settings, security, platform admin. A server refusal (4xx) is never
@@ -351,9 +351,9 @@ Install page `/install`) and keeps working without a connection. Pieces:
   as abandoned. It uses its own DB scope so it can never save/roll back the controller's unit of work.
   Because refusals are replayed too, **retrying a refused outbox entry mints a new key**
   (`SyncService.RetryAsync`).
-- **Product edit conflicts**: `Product.DetailsVersion` (raised by `ProductsApiController.Update`, mobile
+- **Product edit conflicts**: `Product.DetailsVersion` (raised by `ProductsApiController`'s edits, mobile
   product push and CSV update-existing; NOT by sales/adjustments/receiving, which move `Version`).
-  `ProductDetailDto.DetailsVersion` is loaded into the edit page and sent back as
+  `ProductDetailDto.DetailsVersion` is loaded into the product page and sent back as
   `UpdateProductRequest.BaseDetailsVersion`; a mismatch is `409 {error, currentDetailsVersion,
   currentName, currentCostPrice, currentSalePrice}`. In the outbox that's a "Changed elsewhere" entry
   with **Overwrite with mine** (retargets `baseDetailsVersion` to the current version, new key) or
@@ -539,6 +539,39 @@ changed a label — don't reintroduce either.
   (`POST api/purchase-orders/{id}/items`) or onto a new draft.
 - All online only, like creating an order.
   Tests: `BlazorPurchaseOrderTests`.
+
+### The product page, partial edits and who sees a cost (`ProductPage`, `ProductForm`, `ProductDraft`)
+
+- **One page** shows and edits a product (`/products/{id}`, also `/products/new`; the old `/products/{id}/edit` opens the same). `ProductForm`
+  has the fields and greys out what the person may not change (`LockUnless`). `ProductDraft` holds what was typed next to what was loaded: it
+  says what changed and makes the request. Saving stays on the page; leaving with something typed asks first.
+- **Permissions** (`ProductAccess` in `Access.cs`): `PRODUCTS_EDIT` is the whole product, cost included. Parts of it for staff:
+  `PRODUCTS_EDIT_DETAILS` (name, barcode, category, description, remarks, low stock warning) and `PRODUCTS_EDIT_PRICE` (the sale price only).
+  They save through `PUT api/products/{id}/details`, which holds only what changed, so nothing they can't see or change can be cleared.
+- **A typed sale price reaches the batches** (`BatchPricingService.RepriceAsync`): the batch being sold and the others at its price get the new
+  one, a later delivery at another price keeps its own. On the product alone, the next sale would put the old price back. A full edit does this
+  only when `CurrentSalePrice` differs from `BaseSalePrice`, the price that was on the screen; older app builds don't send that one.
+- **Cost and markup** are only for `CostAccess.SeesCost` (`PRODUCTS_INDEX_SHOW_COST` or `PRODUCTS_EDIT`). For anyone else the server leaves them
+  out of products, batches and purchase orders, and the pages don't show them either, since a device can hold older saved data. **Anything new
+  that returns a cost must check it.** An order line by someone who can't see costs gets the item's cost from the server (`HiddenCosts`), or keeps
+  the one it had. Received shipments have their own permission (`SHIPMENT_VIEW_COSTPRICE`); reports and history need `PRODUCTS_INDEX_SHOW_COST`.
+- With Loyverse connected (`SyncsFromLoyverse`) the page says that its next sync puts Loyverse's name, price and so on back.
+- Migration `AddStaffProductPermissions` (`Migrations/Data/StaffProductPermissions.cs`): the owner's roles get all of it. In DM's business there is
+  also "Senior Staff" (Staff plus the parts above and "Adjust stock"), given to Ghen, and Staff loses shipments, because those show costs.
+- Offline: edits queue. Tests: `ProductAccessTests` (E2E), `ProductDraftTests`, `ProductEditingTests`, `StaffProductPermissionsTests`.
+
+### Adjust stock and Stock Approvals (`StockChange`, `StockChangesApiController` at `api/stock-changes`, `/stock-approvals`)
+
+- "Adjust stock" on the product page (`ProductStock`, `StockChangeDialog`): the new stock and a reason. With `ADJUSTMENTS_CREATE` or
+  `ADJUSTMENTS_APPROVE` it is an `Adjustment` at once. With only `ADJUSTMENTS_REQUEST` (staff) it is a `StockChange`, which moves nothing until someone
+  with `ADJUSTMENTS_APPROVE` approves it under Inventory → Stock Approvals; the dashboard says how many wait. Approving makes the adjustment, recorded
+  by whoever asked and approved by whoever approved.
+- It holds the **difference**, not the new stock, so what was sold while it waited stays sold. The list shows the stock before and after, and says so
+  when it moved since. It is decided once (a second decision is 409); whoever asked can take it back.
+- The reasons are the business's own, without those the app writes itself (`OwnReasons`: add any new one there), plus a built-in "Stock correction".
+- With Loyverse connected the next sync puts Loyverse's count back; the dialog says so.
+- Offline: asking is queued, and its `Idempotency-Key` keeps a resend from counting twice. Approving, declining and taking back are online only.
+  Migration `AddStockChanges`. Tests: `ProductAccessTests` (E2E), `ProductEditingTests`.
 
 ### Monthly stock count (Inventory → Monthly Stock Count, `/stock-count`, `StockCountApiController`)
 
@@ -834,7 +867,7 @@ pages; add a rule there if you rename a route.
 - **Permissions**: pages use `@attribute [Authorize(Policy = ModuleRegistry.Pages.X)]`, the same
   policy their API enforces. `Routes.razor` shows `AccessDenied` to a signed-in user who lacks one
   (redirecting them to login would just loop). Pages serving two routes with different permissions
-  (`/products/new` vs `/products/{id}/edit`, same for POs) check in code instead. Buttons for
+  (`/products/new` vs `/products/{id}`, `/purchase-orders/new` vs its `/edit`) check in code instead. Buttons for
   actions the role can't perform are hidden via `user.Can(...)` (`Access.cs`). The UI checks are
   cosmetic; the API is what enforces.
 - **Roles without the dashboard** (`HOME_PAGE`, "Open the dashboard"): the page and `api/dashboard` need it, and the

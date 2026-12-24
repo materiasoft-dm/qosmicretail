@@ -61,11 +61,19 @@ namespace Mercurius.Client.Services
             return await _http.GetFromJsonAsync<List<ProductCustomFieldDto>>(url) ?? new();
         }
 
-        public async Task<(bool Success, string? Error)> UpdateAsync(int id, UpdateProductRequest request)
+        public Task<(bool Success, bool Queued, string? Error)> UpdateAsync(int id, UpdateProductRequest request) =>
+            SaveAsync($"api/products/{id}", request);
+
+        // For someone who may change only part of a product.
+        public Task<(bool Success, bool Queued, string? Error)> UpdateDetailsAsync(int id, UpdateProductDetailsRequest request) =>
+            SaveAsync($"api/products/{id}/details", request);
+
+        // Queued: there's no connection, so it waits in the Outbox.
+        private async Task<(bool Success, bool Queued, string? Error)> SaveAsync<T>(string url, T request)
         {
-            var response = await _http.PutAsJsonAsync($"api/products/{id}", request);
-            if (response.IsSuccessStatusCode) return (true, null);
-            return (false, await ReadErrorAsync(response, "Failed to save product."));
+            var response = await _http.PutAsJsonAsync(url, request);
+            if (response.IsSuccessStatusCode) return (true, OfflineWriteHandler.WasQueued(response), null);
+            return (false, false, await ReadErrorAsync(response, "Failed to save product."));
         }
 
         public async Task<(int? Id, string? Error)> CreateAsync(CreateProductRequest request)

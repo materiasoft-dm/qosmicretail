@@ -150,6 +150,11 @@ namespace Mercurius.Services.Loyverse
     public sealed class LoyverseSyncService
     {
         public const string Provider = "Loyverse";
+
+        /// <summary>This business copies its items, prices and stock from Loyverse, so the next sync replaces what was changed here.</summary>
+        public static bool IsConnected(IUnitOfWork unitOfWork) =>
+            unitOfWork.Query<IntegrationSetting>().Any(s => s.Provider == Provider && s.ProtectedToken != null && s.ProtectedToken != "");
+
         public const string TokenPurpose = "Mercurius.Integrations.Token";
         public const string StockInReason = "Migration from Loyverse";
         public const string StockOutReason = "Migration from Loyverse (decrease)";

@@ -1,0 +1,334 @@
+@* A product's fields, on the page that shows and edits it (ProductPage). What someone may not change is greyed out; the cost and
+   markup aren't here at all for someone who may not see costs. *@
+@inject ProductsApiClient Api
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
+@inject IAppHost Host
+
+<div class="pf">
+    <div class="pf-main">
+        <section class="pf-card">
+            <h2>Details</h2>
+            <MudGrid Spacing="3">
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="P.Name" @bind-Value:after="OnChanged.InvokeAsync" Label="Item name" Required="@Can.Details" Variant="Variant.Outlined" @attributes="LockUnless(Can.Details)" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudSelect T="int?" Value="P.ProductCategoryId" ValueChanged="OnCategoryChanged" Label="Category" Variant="Variant.Outlined" Clearable="@Can.Details" @attributes="LockUnless(Can.Details)">
+                        @foreach (var c in _categories)
+                        {
+                            <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Name</MudSelectItem>
+                        }
+                    </MudSelect>
+                </MudItem>
+                <MudItem xs="6" sm="4">
+                    <MudTextField @bind-Value="P.ProductCode" @bind-Value:after="OnChanged.InvokeAsync" Label="SKU" Required="@Can.Everything" Variant="Variant.Outlined" @attributes="LockUnless(Can.Everything)" />
+                </MudItem>
+                <MudItem xs="6" sm="4">
+                    <MudTextField @bind-Value="P.Barcode" @bind-Value:after="OnChanged.InvokeAsync" Label="Barcode" Placeholder="@(Can.Details ? "Scan or type" : null)" MaxLength="64"
+                                  Variant="Variant.Outlined" autocomplete="off" @attributes="LockUnless(Can.Details)" />
+                </MudItem>
+                @if (!string.IsNullOrWhiteSpace(P.Model))
+                {
+                    <MudItem xs="12" sm="6"><MudTextField T="string" Value="P.Model" Label="Model" Variant="Variant.Outlined" @attributes="LockUnless(false)" /></MudItem>
+                }
+                @if (!string.IsNullOrWhiteSpace(P.CustomWarning))
+                {
+                    <MudItem xs="12" sm="6"><MudTextField T="string" Value="P.CustomWarning" Label="Custom warning" Variant="Variant.Outlined" @attributes="LockUnless(false)" /></MudItem>
+                }
+            </MudGrid>
+        </section>
+
+        <section class="pf-card">
+            <h2>Price</h2>
+            <MudGrid Spacing="3">
+                @if (SeesCost)
+                {
+                    <MudItem xs="6" sm="3">
+                        <MudNumericField T="decimal?" Value="P.CurrentCostPrice" ValueChanged="OnCostChanged" Label="Cost price" Format="N2" Min="0"
+                                         Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" @attributes="LockUnless(Can.Everything)" />
+                    </MudItem>
+                    <MudItem xs="6" sm="3">
+                        <MudNumericField T="decimal" Value="P.MarkUpPercentage" ValueChanged="OnMarkupChanged" Label="Markup %" Format="N2"
+                                         Variant="Variant.Outlined" HideSpinButtons="true" @attributes="LockUnless(Can.Everything)" />
+                    </MudItem>
+                }
+                <MudItem xs="6" sm="@(SeesCost ? 3 : 4)">
+                    <MudNumericField T="decimal?" Value="P.CurrentSalePrice" ValueChanged="OnSaleChanged" Label="Sale price" Format="N2" Min="0"
+                                     Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" @attributes="LockUnless(Can.Price)" />
+                </MudItem>
+                <MudItem xs="6" sm="@(SeesCost ? 3 : 4)">
+                    <MudNumericField T="decimal?" @bind-Value="P.WholesalePrice" @bind-Value:after="OnChanged.InvokeAsync" Label="Wholesale price" Format="N2" Min="0"
+                                     Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" @attributes="LockUnless(Can.Everything)" />
+                </MudItem>
+            </MudGrid>
+            @if (Can.Everything)
+            {
+                <p class="pf-help">Changing the cost or markup sets the sale price, and a new sale price sets the markup. Without a wholesale price, wholesale orders use the sale price.</p>
+            }
+        </section>
+
+        <section class="pf-card">
+            <h2>Stock</h2>
+            <MudGrid Spacing="3">
+                @if (!IsNew)
+                {
+                    <ProductStock Product="P" CanAdjust="Can.Stock" />
+                }
+                <MudItem xs="6" sm="@(Can.Stock && !IsNew ? 3 : 4)">
+                    <MudNumericField @bind-Value="P.LowStockCount" @bind-Value:after="OnChanged.InvokeAsync" Label="Low stock warning" Format="0.##" Min="0"
+                                     Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" @attributes="LockUnless(Can.Details)" />
+                </MudItem>
+                <MudItem xs="6" sm="@(Can.Stock && !IsNew ? 3 : 4)">
+                    <MudNumericField @bind-Value="P.LeadTimeDays" @bind-Value:after="OnChanged.InvokeAsync" Label="Lead time (days)" Min="0"
+                                     Variant="Variant.Outlined" HideSpinButtons="true" InputMode="InputMode.numeric" @attributes="LockUnless(Can.Everything)" />
+                </MudItem>
+            </MudGrid>
+        </section>
+
+        <section class="pf-card">
+            <h2>Notes</h2>
+            <MudGrid Spacing="3">
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="P.Description" @bind-Value:after="OnChanged.InvokeAsync" Label="Description" Variant="Variant.Outlined"
+                                  Sizing="InputSizing.Auto" Lines="2" MaxLines="8" @attributes="LockUnless(Can.Details)" />
+                </MudItem>
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="P.Note" @bind-Value:after="OnChanged.InvokeAsync" Label="Remarks" Variant="Variant.Outlined"
+                                  Sizing="InputSizing.Auto" Lines="1" MaxLines="8" @attributes="LockUnless(Can.Details)" />
+                </MudItem>
+            </MudGrid>
+        </section>
+
+        @if (ShownFields.Count > 0)
+        {
+            <section class="pf-card">
+                <h2>Additional details</h2>
+                <MudGrid Spacing="3">
+                    @foreach (var field in ShownFields)
+                    {
+                        <MudItem xs="12" sm="6" Class="@(field.FieldType == "checkbox" ? "d-flex align-center" : null)" @key="field">
+                            @switch (field.FieldType)
+                            {
+                                case "select":
+                                    <MudSelect T="string" @bind-Value="field.Value" @bind-Value:after="OnChanged.InvokeAsync" Label="@FieldLabel(field)" Variant="Variant.Outlined" Clearable="@Can.Everything" @attributes="LockUnless(Can.Everything)">
+                                        @foreach (var option in field.Options)
+                                        {
+                                            <MudSelectItem T="string" Value="@option">@option</MudSelectItem>
+                                        }
+                                    </MudSelect>
+                                    break;
+                                case "checkbox":
+                                    @* A switch, like the Active switch below, so every yes/no on the form looks the same. *@
+                                    <MudSwitch T="bool" Value="@(field.Value == "true")" ValueChanged="@((bool v) => Set(() => field.Value = v ? "true" : null))"
+                                               Label="@FieldLabel(field)" Color="Color.Primary" @attributes="LockUnless(Can.Everything)" />
+                                    break;
+                                case "textarea":
+                                    <MudTextField T="string" @bind-Value="field.Value" @bind-Value:after="OnChanged.InvokeAsync" Label="@FieldLabel(field)" Lines="2" Variant="Variant.Outlined" @attributes="LockUnless(Can.Everything)" />
+                                    break;
+                                case "date":
+                                    <MudDatePicker Date="@ParseDate(field.Value)" DateChanged="@((DateTime? d) => Set(() => field.Value = d?.ToString("yyyy-MM-dd")))"
+                                                   Label="@FieldLabel(field)" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Clearable="@Can.Everything" @attributes="LockUnless(Can.Everything)" />
+                                    break;
+                                case "number":
+                                    <MudTextField T="string" @bind-Value="field.Value" @bind-Value:after="OnChanged.InvokeAsync" Label="@FieldLabel(field)" InputType="InputType.Number" Variant="Variant.Outlined" @attributes="LockUnless(Can.Everything)" />
+                                    break;
+                                default:
+                                    <MudTextField T="string" @bind-Value="field.Value" @bind-Value:after="OnChanged.InvokeAsync" Label="@FieldLabel(field)" Variant="Variant.Outlined" @attributes="LockUnless(Can.Everything)" />
+                                    break;
+                            }
+                        </MudItem>
+                    }
+                </MudGrid>
+            </section>
+        }
+
+        @if (Can.Everything || GCashItems.IsGCash(P.GCashKind))
+        {
+            <section class="pf-card">
+                <h2>Selling</h2>
+                <MudGrid Spacing="3">
+                    @if (!IsNew && Can.Everything)
+                    {
+                        <MudItem xs="12" sm="6" Class="d-flex align-center">
+                            <MudSwitch Value="P.IsActive" ValueChanged="@((bool v) => Set(() => P.IsActive = v))" Color="Color.Primary" Label="@(P.IsActive ? "Active" : "Inactive (hidden from selling)")" />
+                        </MudItem>
+                    }
+                    <MudItem xs="12" sm="6">
+                        <MudSelect T="int" Value="@(P.GCashKind ?? 0)" ValueChanged="@((int v) => Set(() => P.GCashKind = v))" Label="GCash item" Variant="Variant.Outlined"
+                                   HelperText="@(Can.Everything ? "For what staff ring up for a GCash cash-in, cash-out or its fee. The amount is typed on the ticket." : null)" @attributes="LockUnless(Can.Everything)">
+                            @foreach (var kind in new[] { GCashItems.None, GCashItems.CashIn, GCashItems.CashOut, GCashItems.Fee })
+                            {
+                                <MudSelectItem T="int" Value="kind">@GCashItems.Label(kind)</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                </MudGrid>
+            </section>
+        }
+    </div>
+
+    <aside class="pf-side">
+        <section class="pf-card pf-media">
+            <div>
+                <h2>Item photo</h2>
+                @if (PhotoSrc != null)
+                {
+                    <img class="pf-image pf-photo" src="@PhotoSrc" alt="@(string.IsNullOrWhiteSpace(P.Name) ? "Item photo" : P.Name)" />
+                }
+                else
+                {
+                    <div class="pf-image pf-nophoto"><MudIcon Icon="@Icons.Material.Outlined.Image" Size="Size.Large" /></div>
+                }
+                @if (Can.Everything)
+                {
+                    <MudFileUpload T="IBrowserFile" FilesChanged="OnPhotoSelected" Accept=".png,.jpg,.jpeg">
+                        <CustomContent>
+                            <BusyButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.PhotoCamera" Disabled="Disabled"
+                                        OnClick="@context.OpenFilePickerAsync">@(PhotoSrc == null ? "Choose photo" : "Change photo")</BusyButton>
+                        </CustomContent>
+                        <SelectedTemplate></SelectedTemplate>
+                    </MudFileUpload>
+                    <span class="pf-help">@(Draft.Photo != null ? $"{Draft.Photo.FileName} is uploaded when you save." : "PNG or JPG, up to 5 MB.")</span>
+                }
+            </div>
+            @if (!IsNew)
+            {
+                <div>
+                    <h2>QR code</h2>
+                    <img class="pf-image" src="@_qrSrc" alt="QR code" />
+                    <BusyButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.Print" OnClick="PrintQrAsync">Print</BusyButton>
+                </div>
+            }
+        </section>
+        @if (!IsNew)
+        {
+            <dl class="pf-dates">
+                <div><dt>Created</dt><dd>@LocalTime.FormatDateTime(P.CreateDate)</dd></div>
+                <div><dt>Last updated</dt><dd>@LocalTime.FormatDateTime(P.UpdatedDate)</dd></div>
+            </dl>
+        }
+    </aside>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public ProductDraft Draft { get; set; } = default!;
+    [Parameter, EditorRequired] public ProductAccess Can { get; set; } = default!;
+    [Parameter] public bool SeesCost { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    /// <summary>A field changed, so the page can offer to discard it.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private ProductDraft? _shown;
+    private List<Mercurius.Shared.Configuration.ProductCategoryDto> _categories = new();
+    private string? _savedPhotoSrc;
+    private string? _qrSrc;
+
+    private ProductDetailDto P => Draft.Product;
+    private bool IsNew => P.Id <= 0;
+    private string? PhotoSrc => Draft.Photo?.DataUrl ?? _savedPhotoSrc;
+    private string QrUrl => $"/api/products/{P.Id}/qrcode";
+
+    private static readonly Dictionary<string, object> Locked = new() { ["ReadOnly"] = true, ["Class"] = "pf-locked" };
+    private static Dictionary<string, object>? LockUnless(bool canChange) => canChange ? null : Locked;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(_shown, Draft)) return;
+        _shown = Draft;
+        if (Can.Details && _categories.Count == 0) _categories = await CategoriesAsync();
+        // One that is switched off, or for someone who can't change it, isn't in the list but is still this product's.
+        if (P.ProductCategoryId is int id && _categories.All(c => c.Id != id)) _categories.Add(new() { Id = id, Name = P.CategoryName ?? string.Empty });
+        if (IsNew) return;
+        _savedPhotoSrc = await Host.ImageSourceAsync(P.ImageUrl);
+        _qrSrc ??= await Host.ImageSourceAsync(QrUrl);
+    }
+
+    private async Task<List<Mercurius.Shared.Configuration.ProductCategoryDto>> CategoriesAsync()
+    {
+        try
+        {
+            return await Api.GetCategoryOptionsAsync();
+        }
+        catch (HttpRequestException)
+        {
+            return new(); // offline and never loaded online: the rest of the product can still be changed
+        }
+    }
+
+    private Task Set(Action change)
+    {
+        change();
+        return OnChanged.InvokeAsync();
+    }
+
+    // For someone who can't fill them in, only the ones that say something.
+    private List<ProductCustomFieldDto> ShownFields => Can.Everything ? P.CustomFields : P.CustomFields.Where(f => !string.IsNullOrWhiteSpace(f.Value)).ToList();
+
+    private string FieldLabel(ProductCustomFieldDto field) => field.IsRequired && Can.Everything ? field.DisplayLabel + " *" : field.DisplayLabel;
+
+    private static DateTime? ParseDate(string? value) =>
+        DateTime.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var d) ? d : null;
+
+    private async Task OnCategoryChanged(int? categoryId)
+    {
+        P.ProductCategoryId = categoryId;
+        P.CustomFields = categoryId.HasValue ? await Api.GetCategoryFieldsAsync(categoryId.Value, IsNew ? null : P.Id) : new();
+        await OnChanged.InvokeAsync();
+    }
+
+    // Cost or markup drives the sale price, and typing a sale price back-solves the markup. A blank or zero cost never
+    // overwrites a sale price that was already typed.
+    private Task OnCostChanged(decimal? value) => Set(() =>
+    {
+        P.CurrentCostPrice = value;
+        RecalculateSalePrice();
+    });
+
+    private Task OnMarkupChanged(decimal value) => Set(() =>
+    {
+        P.MarkUpPercentage = value;
+        RecalculateSalePrice();
+    });
+
+    private Task OnSaleChanged(decimal? value) => Set(() =>
+    {
+        P.CurrentSalePrice = value;
+        if (P.CurrentCostPrice is > 0 && value.HasValue) P.MarkUpPercentage = Math.Round((value.Value / P.CurrentCostPrice.Value - 1) * 100, 2);
+    });
+
+    private void RecalculateSalePrice()
+    {
+        if (P.CurrentCostPrice is > 0) P.CurrentSalePrice = Math.Round(P.CurrentCostPrice.Value * (1 + P.MarkUpPercentage / 100), 2);
+    }
+
+    private async Task OnPhotoSelected(IBrowserFile? file)
+    {
+        if (file == null) return;
+        var ext = Path.GetExtension(file.Name).ToLowerInvariant();
+        if (ext is not (".png" or ".jpg" or ".jpeg"))
+        {
+            Snackbar.Add("Only PNG or JPG images are supported.", Severity.Warning);
+            return;
+        }
+        if (file.Size > ProductsApiClient.MaxImageBytes)
+        {
+            Snackbar.Add("The image must be 5 MB or smaller.", Severity.Warning);
+            return;
+        }
+
+        await using var stream = file.OpenReadStream(ProductsApiClient.MaxImageBytes);
+        using var buffer = new MemoryStream();
+        await stream.CopyToAsync(buffer);
+        var contentType = string.IsNullOrEmpty(file.ContentType) ? (ext == ".png" ? "image/png" : "image/jpeg") : file.ContentType;
+        Draft.Photo = new ChosenPhoto(buffer.ToArray(), file.Name, contentType);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task PrintQrAsync()
+    {
+        var opened = await JS.InvokeAsync<bool>("mercuriusPrint.printImage", _qrSrc ?? QrUrl, $"{P.Name} ({P.ProductCode})");
+        if (!opened) Snackbar.Add("Allow pop-ups for this site to print the QR code.", Severity.Warning);
+    }
+}

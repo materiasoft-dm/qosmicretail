@@ -42,6 +42,15 @@
     }
 </div>
 
+@if (_d?.StockChangesWaiting > 0)
+{
+    <a class="dashboard-waiting" href="stock-approvals" id="stockChangesWaiting">
+        <i class="bi bi-check2-square"></i>
+        <span>@(_d.StockChangesWaiting == 1 ? "1 stock change is" : $"{_d.StockChangesWaiting} stock changes are") waiting for your approval</span>
+        <i class="bi bi-chevron-right"></i>
+    </a>
+}
+
 @if (_editing)
 {
     <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">

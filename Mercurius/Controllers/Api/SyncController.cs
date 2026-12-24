@@ -56,9 +56,14 @@ namespace Mercurius.Controllers.Api
         // an admin grants the permission or someone who has it signs in on that device.
         private async Task<bool> CanAsync(string permission)
         {
-            _permissions ??= await _userPermissions.GetAsync(User.FindFirstValue(ClaimTypes.NameIdentifier));
-            return _permissions.Contains(permission);
+            return (await PermissionsAsync()).Contains(permission);
         }
+
+        private async Task<HashSet<string>> PermissionsAsync() =>
+            _permissions ??= await _userPermissions.GetAsync(User.FindFirstValue(ClaimTypes.NameIdentifier));
+
+        // Costs go only to people who may see them, as on the web pages (CostAccess).
+        private async Task<bool> SeesCostAsync() => Mercurius.Common.CostAccess.SeesCost(await PermissionsAsync());
 
         // ============================================
         // LOCATIONS (which clinic/branch this device is assigned to)
@@ -87,10 +92,11 @@ namespace Mercurius.Controllers.Api
         // ============================================
 
         [HttpGet("products/pull")]
-        public IActionResult PullProducts([FromQuery] DateTime? since, CancellationToken ct = default)
+        public async Task<IActionResult> PullProducts([FromQuery] DateTime? since, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
             var sinceValue = since ?? DateTime.MinValue;
+            var seesCost = await SeesCostAsync();
 
             // >= (not >) so a record modified at exactly `since` is returned again rather than
             // silently skipped — harmless, since the client upserts by SyncId anyway.
@@ -105,11 +111,11 @@ namespace Mercurius.Controllers.Api
                     Name = p.Name,
                     Description = p.Description,
                     CategoryName = p.ProductCategory != null ? p.ProductCategory.Name : null,
-                    CurrentCostPrice = p.CurrentCostPrice,
+                    CurrentCostPrice = seesCost ? p.CurrentCostPrice : null,
                     CurrentSalePrice = p.CurrentSalePrice,
                     CurrentStock = p.CurrentStock,
                     LowStockCount = p.LowStockCount,
-                    MarkUpPercentage = p.MarkUpPercentage,
+                    MarkUpPercentage = seesCost ? p.MarkUpPercentage : 0,
                     IsActive = p.IsActive,
                     LastModifiedUtc = p.UpdatedDate ?? p.CreateDate
                 })
@@ -169,7 +175,12 @@ namespace Mercurius.Controllers.Api
                         existing.Name = item.Name;
                         existing.Description = item.Description ?? existing.Description;
                         existing.ProductCategoryId = categoryId ?? existing.ProductCategoryId;
-                        existing.CurrentCostPrice = item.CurrentCostPrice;
+                        // No cost: this device last synced as someone who may not see it, so it isn't a change.
+                        if (item.CurrentCostPrice != null)
+                        {
+                            existing.CurrentCostPrice = item.CurrentCostPrice;
+                            existing.MarkUpPercentage = item.MarkUpPercentage;
+                        }
                         existing.CurrentSalePrice = item.CurrentSalePrice;
                         // CurrentStock deliberately NOT taken from the device on update: a device's
                         // copy can be hours stale (offline, other terminals selling), and accepting it
@@ -177,7 +188,6 @@ namespace Mercurius.Controllers.Api
                         // sales, adjustments, and shipments. (It IS accepted on create, below — a
                         // brand-new product's opening stock has nothing to conflict with.)
                         existing.LowStockCount = item.LowStockCount;
-                        existing.MarkUpPercentage = item.MarkUpPercentage;
                         existing.IsActive = item.IsActive;
                         existing.DetailsVersion++;
                         existing.UpdatedDate = now;
@@ -231,10 +241,11 @@ namespace Mercurius.Controllers.Api
         // ============================================
 
         [HttpGet("invoices/pull")]
-        public IActionResult PullInvoices([FromQuery] DateTime? since, CancellationToken ct = default)
+        public async Task<IActionResult> PullInvoices([FromQuery] DateTime? since, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
             var sinceValue = since ?? DateTime.MinValue;
+            var seesCost = await SeesCostAsync();
 
             var invoices = _unitOfWork.Query<Invoice>()
                 .Where(i => (i.UpdatedDate ?? i.CreatedDate) >= sinceValue)
@@ -256,7 +267,7 @@ namespace Mercurius.Controllers.Api
                         ProductSyncId = ii.Product.SyncId,
                         Quantity = ii.Quantity,
                         SalePrice = ii.SalePrice,
-                        CostPrice = ii.CostPrice,
+                        CostPrice = seesCost ? ii.CostPrice : 0,
                         Remarks = ii.Remarks
                     }).ToList()
                 })

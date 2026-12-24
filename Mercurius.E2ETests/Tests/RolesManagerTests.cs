@@ -95,13 +95,13 @@ public class RolesManagerTests : BlazorTestBase
         await ExpectState(Action("Products", "View product list"), "checked");
         await ExpectState(Group("Products"), "mixed");
 
-        await Action("Products", "Edit product").Locator(".mud-checkbox").ClickAsync();
+        await Action("Products", "Edit product (everything, cost included)").Locator(".mud-checkbox").ClickAsync();
         await Action("Products", "View product list").Locator(".mud-checkbox").ClickAsync();
         await Save();
         await Assertions.Expect(Group("Products")).ToHaveCountAsync(0);
 
         await edit.ClickAsync();
-        await ExpectState(Action("Products", "Edit product"), "checked");
+        await ExpectState(Action("Products", "Edit product (everything, cost included)"), "checked");
         await ExpectState(Action("Products", "View product list"), "unchecked");
         await AssertNoBlazorErrorAsync();
     }

@@ -166,6 +166,7 @@
         {
             new("Adjustments", "adjustments", "bi-sliders", Page(ModuleRegistry.Pages.ADJUSTMENTS_INDEX)),
             new("Monthly Stock Count", "stock-count", "bi-clipboard-data", (user, _) => user.CanAny(ModuleRegistry.Pages.STOCK_COUNT, ModuleRegistry.Pages.STOCK_COUNT_APPROVE)),
+            new("Stock Approvals", "stock-approvals", "bi-check2-square", (user, _) => user.CanAny(ModuleRegistry.Pages.ADJUSTMENTS_APPROVE, ModuleRegistry.Pages.ADJUSTMENTS_REQUEST)),
         }),
     };
 

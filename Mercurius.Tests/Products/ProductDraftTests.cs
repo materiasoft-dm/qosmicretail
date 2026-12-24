@@ -1,0 +1,68 @@
+using Mercurius.Client.Services;
+using Mercurius.Shared.Products;
+using Xunit;
+
+namespace Mercurius.Tests.Products
+{
+    /// <summary>What the product page sends when it is saved, from what was typed on it (ProductDraft).</summary>
+    public class ProductDraftTests
+    {
+        private static ProductDraft Draft() => new(new ProductDetailDto
+        {
+            Id = 7, Name = "Biogesic", ProductCode = "10023", Barcode = null, ProductCategoryId = 3, CurrentCostPrice = 3.2m, MarkUpPercentage = 56.25m,
+            CurrentSalePrice = 5m, LowStockCount = 50, DetailsVersion = 4, IsActive = true, CustomFields = { new() { CategoryFieldId = 9, Value = "500mg" } }
+        });
+
+        [Fact]
+        public void AnEmptiedField_IsNoChange()
+        {
+            var draft = Draft();
+            Assert.False(draft.Changed);
+            draft.Product.Barcode = "";
+            draft.Product.Note = "";
+            Assert.False(draft.Changed);
+            draft.Product.CustomFields[0].Value = "250mg";
+            Assert.True(draft.Changed);
+        }
+
+        [Fact]
+        public void APartialUpdate_HoldsOnlyWhatChanged()
+        {
+            var price = Draft();
+            price.Product.CurrentSalePrice = 6;
+            var sent = price.ToPartialUpdate();
+            Assert.Null(sent.Details);
+            Assert.Equal(6m, sent.SalePrice);
+            Assert.Equal(4, sent.BaseDetailsVersion);
+
+            var details = Draft();
+            details.Product.Name = "Biogesic Tablet";
+            sent = details.ToPartialUpdate();
+            Assert.Null(sent.SalePrice);
+            Assert.Equal(("Biogesic", "Biogesic Tablet", 50m), (sent.ProductName, sent.Details!.Name, sent.Details.LowStockCount));
+        }
+
+        [Fact]
+        public void AFullUpdate_SaysWhichPriceWasOnTheScreen()
+        {
+            var draft = Draft();
+            draft.Product.CurrentSalePrice = 6;
+            Assert.Equal((5m, 6m), (draft.ToUpdate().BaseSalePrice!.Value, draft.ToUpdate().CurrentSalePrice!.Value));
+            // Nothing typed there: the two are the same, so the server leaves the price alone.
+            Assert.Equal(5m, Draft().ToUpdate().BaseSalePrice);
+            Assert.Equal(0m, new ProductDraft(new ProductDetailDto()).ToUpdate().BaseSalePrice);
+        }
+
+        [Fact]
+        public void OnlyWhatLoyverseKeeps_IsWarnedAbout()
+        {
+            var draft = Draft();
+            draft.Product.Note = "Fast moving";
+            draft.Product.Description = "For fever";
+            draft.Product.WholesalePrice = 4;
+            Assert.False(draft.LoyverseReplacesIt);
+            draft.Product.CurrentSalePrice = 6;
+            Assert.True(draft.LoyverseReplacesIt);
+        }
+    }
+}

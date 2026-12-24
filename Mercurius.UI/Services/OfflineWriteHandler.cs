@@ -35,13 +35,14 @@ namespace Mercurius.Client.Services
             Q("POST", "api/invoice-list/refund", "refund", "Refund"),
             Q("POST", @"api/invoice-list/\d+/refund-all", "refund", "Refund (whole sale)"),
             Q("POST", "api/adjustments", "adjustment", "Stock adjustment"),
+            Q("POST", "api/stock-changes", "stock-change", "Stock change"),
             Q("POST", @"api/stock-count/\d{4}-\d{2}/lines", "stock-count", "Stock count"),
             Q("DELETE", @"api/stock-count/\d{4}-\d{2}/lines/\d+", "stock-count", "Stock count removed"),
             Q("POST", "api/gcash/entries", "gcash", "Cash or GCash entry"),
             Q("POST", "api/shipments", "shipment", "Shipment received"),
             Q("POST", "api/customers", "customer", "New customer"),
             Q("PUT", @"api/customers/\d+", "customer", "Customer update"),
-            Q("PUT", @"api/products/\d+", "product", "Product edit"),
+            Q("PUT", @"api/products/\d+(/details)?", "product", "Product edit"),
             Q("POST", "api/suppliers", "supplier", "New supplier"),
             Q("PUT", @"api/suppliers/\d+", "supplier", "Supplier update"),
             Q("POST", "api/medicine-batches", "batch", "New batch"),
@@ -146,7 +147,9 @@ namespace Mercurius.Client.Services
                 string? Text(string name) => doc.RootElement.TryGetProperty(name, out var v) && v.ValueKind == System.Text.Json.JsonValueKind.String ? v.GetString() : null;
                 var detail = match.Kind switch
                 {
-                    "product" or "supplier" => Text("name"),
+                    "product" => Text("name") ?? Text("productName"),
+                    "stock-change" => Text("productName"),
+                    "supplier" => Text("name"),
                     "customer" => $"{Text("firstName")} {Text("lastName")}".Trim(),
                     _ => null
                 };

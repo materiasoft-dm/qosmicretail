@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using Mercurius.Common;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Shared.MedicineBatches;
@@ -35,6 +36,7 @@ namespace Mercurius.Controllers.Api
             ct.ThrowIfCancellationRequested();
             var product = await _unitOfWork.Repository<Product>().GetByIdAsync(productId, ct);
             if (product == null) return NotFound();
+            var seesCost = User.SeesCost();
 
             var items = _unitOfWork.Query<MedicineBatch>().Where(b => b.ProductId == productId)
                 .OrderBy(b => b.ExpiryDate).ThenBy(b => b.ReceivedDate)
@@ -44,7 +46,7 @@ namespace Mercurius.Controllers.Api
                     BatchNumber = b.BatchNumber,
                     ExpiryDate = b.ExpiryDate,
                     ReceivedDate = b.ReceivedDate,
-                    UnitCost = b.UnitCost,
+                    UnitCost = seesCost ? b.UnitCost : null,
                     UnitSalePrice = b.UnitSalePrice,
                     InitialQuantity = b.InitialQuantity,
                     RemainingQuantity = b.RemainingQuantity

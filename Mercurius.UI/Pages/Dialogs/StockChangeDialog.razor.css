@@ -1,0 +1,61 @@
+.scd {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.scd-item {
+    font-weight: 600;
+}
+
+.scd-now {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    color: var(--mc-text-secondary);
+}
+
+    .scd-now strong {
+        font-size: 1.25rem;
+        color: var(--mc-text);
+    }
+
+.scd-new {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+}
+
+    .scd-new ::deep .scd-field {
+        flex: 0 1 150px;
+        margin: 0;
+    }
+
+        .scd-new ::deep .scd-field input {
+            text-align: center;
+            font-size: 1.25rem;
+        }
+
+.scd-change {
+    text-align: center;
+    font-size: 0.9rem;
+    color: var(--mc-text-muted);
+}
+
+.scd-in, .scd-out {
+    font-weight: 600;
+}
+
+.scd-in {
+    color: var(--mc-primary-text);
+}
+
+.scd-out {
+    color: #b91c1c;
+}
+
+.scd-help {
+    font-size: 0.85rem;
+    color: var(--mc-text-muted);
+}

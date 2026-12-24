@@ -58,7 +58,10 @@
                 <MudTh>Expiry</MudTh>
             }
             <MudTh>Received</MudTh>
-            <MudTh Style="text-align:right;">Cost</MudTh>
+            @if (_seesCost)
+            {
+                <MudTh Style="text-align:right;">Cost</MudTh>
+            }
             <MudTh Style="text-align:right;">Sale price</MudTh>
             <MudTh Style="text-align:right;">Remaining / Initial</MudTh>
         </HeaderContent>
@@ -69,7 +72,10 @@
             <MudTd DataLabel="Expiry">@(context.ExpiryDate.Year >= 9000 ? "No expiry" : context.ExpiryDate.ToString("yyyy-MM-dd"))</MudTd>
             }
             <MudTd DataLabel="Received">@LocalTime.FormatDate(context.ReceivedDate)</MudTd>
-            <MudTd DataLabel="Cost" Style="text-align:right;">@Money.Format(context.UnitCost)</MudTd>
+            @if (_seesCost)
+            {
+                <MudTd DataLabel="Cost" Style="text-align:right;">@Money.Format(context.UnitCost)</MudTd>
+            }
             <MudTd DataLabel="Sale price" Style="text-align:right;">@Money.Format(context.UnitSalePrice)</MudTd>
             <MudTd DataLabel="Remaining / Initial" Style="text-align:right;">@context.RemainingQuantity.ToString("0.##") / @context.InitialQuantity.ToString("0.##")</MudTd>
         </RowTemplate>
@@ -97,12 +103,15 @@
     private string? _error;
     private bool _notFound;
     private bool _canAdd;
+    private bool _seesCost;
 
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     protected override async Task OnInitializedAsync()
     {
-        _canAdd = (await AuthState).User.Can(ModuleRegistry.Pages.PRODUCTS_EDIT);
+        var user = (await AuthState).User;
+        _canAdd = user.Can(ModuleRegistry.Pages.PRODUCTS_EDIT);
+        _seesCost = user.SeesCost();
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
         await LoadAsync();
     }

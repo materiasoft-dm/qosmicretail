@@ -1,0 +1,249 @@
+@page "/products/new"
+@page "/products/{Id:int}"
+@page "/products/{Id:int}/edit"
+@attribute [Authorize]
+@implements IDisposable
+@inject ProductsApiClient Api
+@inject NavigationManager Nav
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@inject IAuthorizationService Authorization
+@inject CurrentUserState CurrentUser
+@* One page to look at a product and to change it: ProductForm greys out what someone may not change. The /edit address is where
+   the form used to be, for old links. *@
+
+<PageTitle>@(IsNew ? "Add Product" : _loaded?.Name ?? "Product")</PageTitle>
+
+@if (_accessDenied)
+{
+    <AccessDenied />
+}
+else if (_notFound)
+{
+    <MudAlert Severity="Severity.Warning">That product doesn't exist, or isn't visible to your account.</MudAlert>
+    <MudButton Class="mt-3" Href="products" StartIcon="@Icons.Material.Filled.ArrowBack">Back to products</MudButton>
+}
+else if (_draft is null || _loaded is null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    <div class="pp">
+        <BackButton Fallback="products" />
+        <div class="pp-head">
+            <div class="pp-title">
+                <MudText Typo="Typo.h4">@(IsNew ? "Add Product" : _loaded.Name)</MudText>
+                @if (!IsNew)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="@(_loaded.IsActive ? Color.Success : Color.Default)">@(_loaded.IsActive ? "Active" : "Inactive")</MudChip>
+                }
+            </div>
+            @if (!IsNew)
+            {
+                <div class="pp-links">
+                    <MudButton Variant="Variant.Outlined" Href="@($"medicine-batches/{Id}")" StartIcon="@Icons.Material.Filled.Inventory2">@(CurrentUser.User.TracksExpiry ? "Batches" : "Deliveries")</MudButton>
+                    @if (_user.Can(ModuleRegistry.Pages.REPORT_SALES))
+                    {
+                        <MudButton Variant="Variant.Outlined" Href="@($"reports/item-sales?productId={Id}")" StartIcon="@Icons.Material.Filled.BarChart">Sales</MudButton>
+                    }
+                </div>
+            }
+        </div>
+
+        @if (IsNew)
+        {
+            <ProductForm Draft="_draft" Can="_can" SeesCost="true" Disabled="_busy" OnChanged="StateHasChanged" />
+        }
+        else
+        {
+            <MudTabs @bind-ActivePanelIndex="ActiveTab" Elevation="0" ApplyEffectsToContainer="true" id="productTabs">
+                <MudTabPanel Text="Details" Icon="@Icons.Material.Filled.Info">
+                    <div class="pt-4"><ProductForm Draft="_draft" Can="_can" SeesCost="_seesCost" Disabled="_busy" OnChanged="StateHasChanged" /></div>
+                </MudTabPanel>
+                <MudTabPanel Text="History" Icon="@Icons.Material.Filled.History">
+                    <div class="pt-4"><ProductHistoryTab ProductId="Id" /></div>
+                </MudTabPanel>
+            </MudTabs>
+        }
+
+        @if (_can.AnyField && ActiveTab == 0)
+        {
+            @* Stays at the bottom of the screen, so Save is in reach however far down the change was made. *@
+            <div class="pp-bar">
+                @if (_error != null)
+                {
+                    <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+                }
+                else if (_loaded.SyncsFromLoyverse && _draft.LoyverseReplacesIt)
+                {
+                    <div class="pp-note"><MudIcon Icon="@Icons.Material.Filled.Info" Size="Size.Small" /> Change this in Loyverse too, or its next sync puts the old value back.</div>
+                }
+                <div class="pp-buttons">
+                    @if (IsNew)
+                    {
+                        <BusyButton OnClick="@(() => Nav.NavigateTo("products"))" Disabled="_busy">Cancel</BusyButton>
+                    }
+                    else if (_draft.Changed)
+                    {
+                        <BusyButton OnClick="@(() => Show(_loaded))" Disabled="_busy">Discard changes</BusyButton>
+                    }
+                    <BusyButton Color="Color.Primary" Variant="Variant.Filled" Size="Size.Large" OnClick="SaveAsync" Busy="_busy">@(IsNew ? "Create product" : "Save changes")</BusyButton>
+                </div>
+            </div>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    // ?tab=history opens the History tab (and is kept in the address, so Back returns to it).
+    [SupplyParameterFromQuery(Name = "tab")] public string? Tab { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private bool IsNew => Id <= 0;
+    private System.Security.Claims.ClaimsPrincipal _user = new();
+    private ProductAccess _can = new(false, false, false, false);
+    private bool _seesCost;
+    private bool _accessDenied;
+    private bool _notFound;
+    private bool _busy;
+    private string? _error;
+    private int? _openId;
+    // As loaded or last saved: what "Discard changes" goes back to.
+    private ProductDetailDto? _loaded;
+    private ProductDraft? _draft;
+    private IDisposable? _leaveGuard;
+
+    private int ActiveTab
+    {
+        get => !IsNew && Tab == "history" ? 1 : 0;
+        set
+        {
+            var tab = value == 1 ? "history" : null;
+            if (tab == Tab) return;
+            Tab = tab;
+            Nav.NavigateTo(Nav.GetUriWithQueryParameter("tab", tab), replace: true);
+        }
+    }
+
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        // /products/new supplies no Id; if the router reuses this instance after a product's page,
+        // the previous product's Id would otherwise linger and the "new" form would edit it.
+        Id = 0;
+        return base.SetParametersAsync(parameters);
+    }
+
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender) _leaveGuard = Nav.RegisterLocationChangingHandler(OnLeavingAsync);
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
+        if (_openId == Id) return; // only the tab changed
+        _openId = Id;
+        _loaded = null;
+        _draft = null;
+        _notFound = false;
+
+        _user = (await AuthState).User;
+        _accessDenied = !(await Authorization.AuthorizeAsync(_user, IsNew ? ModuleRegistry.Pages.PRODUCTS_CREATE : ModuleRegistry.Pages.PRODUCTS_INDEX)).Succeeded;
+        if (_accessDenied) return;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        var product = IsNew ? new ProductDetailDto { IsActive = true } : await Api.GetDetailAsync(Id);
+        if (product == null)
+        {
+            _notFound = true;
+            return;
+        }
+        // Sent without its cost (the permission was only just given): editing all of it from here would clear the cost.
+        var can = _user.ProductAccess();
+        _can = IsNew ? new ProductAccess(true, true, true, false) : can with { Everything = can.Everything && !product.CostHidden };
+        _seesCost = _user.SeesCost() && !product.CostHidden;
+        Show(product);
+    }
+
+    private void Show(ProductDetailDto product)
+    {
+        _error = null;
+        _loaded = product;
+        _draft = new ProductDraft(System.Text.Json.JsonSerializer.Deserialize<ProductDetailDto>(System.Text.Json.JsonSerializer.Serialize(product))!);
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_draft == null) return;
+        _error = Problem(_draft.Product);
+        if (_error != null) return;
+        if (!IsNew && !_draft.Changed)
+        {
+            Snackbar.Add("Nothing has changed.", Severity.Info);
+            return;
+        }
+
+        _busy = true;
+        try
+        {
+            var productId = Id;
+            var queued = false;
+            if (IsNew)
+            {
+                var (newId, error) = await Api.CreateAsync(_draft.ToCreate());
+                _error = error;
+                productId = newId ?? 0;
+            }
+            else if (_draft.FieldsChanged)
+            {
+                (_, queued, _error) = _can.Everything ? await Api.UpdateAsync(Id, _draft.ToUpdate()) : await Api.UpdateDetailsAsync(Id, _draft.ToPartialUpdate());
+            }
+            if (_error != null) return;
+
+            var photo = _draft.Photo;
+            if (photo != null)
+            {
+                var (_, photoError) = await Api.UploadPhotoAsync(productId, photo.Bytes, photo.FileName, photo.ContentType);
+                if (photoError == null) photo = null;
+                else Snackbar.Add($"The product was saved, but its photo wasn't: {photoError}", Severity.Warning);
+            }
+
+            if (IsNew)
+            {
+                Snackbar.Add("Product created.", Severity.Success);
+                Show(_draft.Product); // nothing left to lose, so the page can be left
+                Nav.NavigateTo($"products/{productId}");
+                return;
+            }
+            // Waiting in the Outbox: the server doesn't have it yet, so what was typed stays on the page.
+            if (queued) Show(_draft.Product);
+            else await LoadAsync();
+            if (_draft != null) _draft.Photo = photo;
+            if (!queued) Snackbar.Add("Product saved.", Severity.Success);
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private string? Problem(ProductDetailDto product) =>
+        string.IsNullOrWhiteSpace(product.Name) || string.IsNullOrWhiteSpace(product.ProductCode) ? "Item name and SKU are required."
+        : !_can.Everything && _draft!.PriceChanged && product.CurrentSalePrice == null ? "Enter the sale price."
+        : null;
+
+    private async ValueTask OnLeavingAsync(LocationChangingContext change)
+    {
+        if (_draft?.Changed != true || Nav.ToAbsoluteUri(change.TargetLocation).AbsolutePath == Nav.ToAbsoluteUri(Nav.Uri).AbsolutePath) return;
+        var leave = await DialogService.ShowMessageBoxAsync("Leave without saving?", "What you changed on this page will be lost.", yesText: "Leave", cancelText: "Stay");
+        if (leave != true) change.PreventNavigation();
+    }
+
+    public void Dispose() => _leaveGuard?.Dispose();
+}

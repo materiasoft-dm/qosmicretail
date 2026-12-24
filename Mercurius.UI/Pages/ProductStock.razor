@@ -1,0 +1,90 @@
+@* The stock on a product's page, with "Adjust stock" and what is still waiting for approval: cells of the form's Stock grid. *@
+@using Mercurius.Client.Pages.Dialogs
+@inject StockChangesApiClient Api
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<MudItem xs="12" sm="@(CanAdjust ? 6 : 4)">
+    <div class="ps-row">
+        <MudTextField T="string" Value="@StockFigures.Format(_stock?.CurrentStock ?? Product.CurrentStock)" Label="Stock" Variant="Variant.Outlined" ReadOnly="true" Class="pf-locked ps-field" />
+        @if (Adjustable)
+        {
+            <BusyButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Tune" OnClick="AdjustAsync" id="adjustStock">Adjust stock</BusyButton>
+        }
+    </div>
+</MudItem>
+@if (_stock is { Waiting.Count: > 0 })
+{
+    <MudItem xs="12" Class="order-last">
+        @foreach (var change in _stock.Waiting)
+        {
+            <div class="ps-waiting" data-testid="stock-change-waiting" @key="change.Id">
+                <div>
+                    <strong>@StockFigures.Signed(change.Difference)</strong> waiting for approval
+                    <span class="ps-why">@change.ReasonName · @(change.IsMine ? "you" : change.RequestedBy), @LocalTime.FromUtc(change.RequestedAt).ToString("MMM d, h:mm tt")</span>
+                </div>
+                @if (_stock.CanApprove)
+                {
+                    <MudButton Size="Size.Small" Color="Color.Primary" Href="stock-approvals">Review</MudButton>
+                }
+                else if (change.IsMine)
+                {
+                    <BusyButton Size="Size.Small" OnClick="@(() => TakeBackAsync(change))">Take back</BusyButton>
+                }
+            </div>
+        }
+    </MudItem>
+}
+
+@code {
+    [Parameter, EditorRequired] public ProductDetailDto Product { get; set; } = default!;
+    [Parameter] public bool CanAdjust { get; set; }
+
+    private ProductDetailDto? _shown;
+    private ProductStockDto? _stock;
+
+    private bool Adjustable => CanAdjust && !GCashItems.IsGCash(Product.GCashKind);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (ReferenceEquals(_shown, Product)) return;
+        _shown = Product;
+        if (Adjustable) await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _stock = await Api.GetForProductAsync(Product.Id);
+        }
+        catch (HttpRequestException)
+        {
+            // Offline: what was loaded before, or the stock that came with the product.
+        }
+    }
+
+    private async Task AdjustAsync()
+    {
+        await LoadAsync(); // the stock may have moved since the page was opened
+        if (_stock == null)
+        {
+            Snackbar.Add("This needs a connection: this item's reasons haven't been opened on this device yet.", Severity.Warning);
+            return;
+        }
+        var dialog = await DialogService.ShowAsync<StockChangeDialog>("Adjust stock", new DialogParameters<StockChangeDialog>
+        {
+            { d => d.Product, Product },
+            { d => d.Stock, _stock }
+        }, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        if (await dialog.Result is not { Canceled: false }) return;
+        await LoadAsync();
+    }
+
+    private async Task TakeBackAsync(StockChangeDto change)
+    {
+        var error = await Api.WithdrawAsync(change.Id);
+        if (error != null) Snackbar.Add(error, Severity.Error);
+        await LoadAsync();
+    }
+}

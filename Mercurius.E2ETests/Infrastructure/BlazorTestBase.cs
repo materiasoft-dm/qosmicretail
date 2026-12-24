@@ -126,7 +126,8 @@ public abstract class BlazorTestBase : MercuriusTestBase
     protected async Task GotoInAppAsync(string path)
     {
         await Page.EvaluateAsync("p => Blazor.navigateTo(p)", "/" + path);
-        await Page.WaitForURLAsync(url => new Uri(url).PathAndQuery.TrimStart('/') == path, new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+        // Not WaitForURLAsync, which can miss a change that comes at once.
+        await Assertions.Expect(Page).ToHaveURLAsync($"{BaseUrl}/{path}", new PageAssertionsToHaveURLOptions { Timeout = UiTimeoutMs });
     }
 
     /// <summary>Repeats an async check in the page until it's true. (WaitForFunctionAsync takes a Promise as true at once.)</summary>

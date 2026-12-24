@@ -36,6 +36,9 @@ namespace Mercurius.Services
             "SyncId", "TenantId", "Id"
         };
 
+        // What these say about the item's cost is only for people who may see it.
+        private static readonly HashSet<string> CostFields = new(StringComparer.OrdinalIgnoreCase) { "CurrentCostPrice", "MarkUpPercentage" };
+
         private static readonly Dictionary<string, string> FieldLabels = new(StringComparer.OrdinalIgnoreCase)
         {
             ["Name"] = "Name",
@@ -151,6 +154,8 @@ namespace Mercurius.Services
                 .Where(a => a.ProductId == r.ProductId && a.InvoiceItemRefundId == null && a.AdjustmentDate >= since && a.AdjustmentDate < until)
                 .Select(a => new { a.Id, a.AdjustmentDate, a.Quantity, a.Note, a.ReasonId, a.CreatedBy, a.IsActive })
                 .ToListAsync(ct);
+            var approvers = await _unitOfWork.Query<StockChange>().Where(c => c.ProductId == r.ProductId && c.AdjustmentId != null && c.DecidedBy != null)
+                .ToDictionaryAsync(c => c.AdjustmentId!.Value, c => c.DecidedBy!.Value, ct);
             var adjustmentReasonIds = adjustments.Select(a => a.ReasonId).Distinct().ToList();
             var adjustmentReasons = adjustmentReasonIds.Count == 0 ? new Dictionary<int, AdjustmentReason>() : await _unitOfWork.Query<AdjustmentReason>()
                 .Where(x => adjustmentReasonIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
@@ -159,6 +164,7 @@ namespace Mercurius.Services
                 var reason = adjustmentReasons.GetValueOrDefault(a.ReasonId);
                 var inbound = reason?.IsInbound ?? false;
                 AddUser(a.CreatedBy);
+                if (approvers.TryGetValue(a.Id, out var approver)) AddUser(approver);
                 events.Add(new ProductHistoryEventDto
                 {
                     Kind = ProductHistoryKinds.Adjustment,
@@ -169,6 +175,7 @@ namespace Mercurius.Services
                     StockChange = inbound ? a.Quantity : -a.Quantity,
                     Link = "adjustments",
                     By = a.CreatedBy == Guid.Empty ? null : a.CreatedBy.ToString(),
+                    ApprovedBy = approver == Guid.Empty ? null : approver.ToString(),
                     Tag = a.IsActive ? null : "Voided"
                 });
             }
@@ -294,7 +301,7 @@ namespace Mercurius.Services
                 var changes = a.Action == "Created" ? new List<(string Field, string? Old, string? New)>() : ParseChanges(a.Details);
                 if (a.Action != "Created")
                 {
-                    changes = changes.Where(c => !IgnoredFields.Contains(c.Field) && (r.ShowCost || c.Field != "CurrentCostPrice")).ToList();
+                    changes = changes.Where(c => !IgnoredFields.Contains(c.Field) && (r.ShowCost || !CostFields.Contains(c.Field))).ToList();
                     if (changes.Count == 0) continue;
                 }
                 parsed.Add((a.TimestampUtc, a.Action, changes, a.UserId ?? a.UserName));
@@ -337,6 +344,7 @@ namespace Mercurius.Services
                 foreach (var e in events.Where(e => e.By != null))
                     e.By = names.GetValueOrDefault(e.By!)
                         ?? (e.Kind == ProductHistoryKinds.Edit ? auditNames.GetValueOrDefault(e.By!) ?? e.By : null);
+                foreach (var e in events.Where(e => e.ApprovedBy != null)) e.ApprovedBy = names.GetValueOrDefault(e.ApprovedBy!);
             }
 
             var counts = ProductHistoryKinds.All.ToDictionary(k => k, k => events.Count(e => e.Kind == k));

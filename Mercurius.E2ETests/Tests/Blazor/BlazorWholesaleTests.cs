@@ -22,13 +22,10 @@ public class BlazorWholesaleTests : BlazorTestBase
 
         // Retail 10.00 (cost 5 + 100%) with a 7.50 wholesale price, and one with no wholesale price.
         await CreateProductViaFormAsync($"WS Item A {stamp}", $"WSA-{stamp}");
-        var productAUrl = Page.Url;
-        await Page.GotoAsync(productAUrl + "/edit");
-        await WaitForInteractiveAsync();
+        var productA = new Uri(Page.Url).AbsolutePath;
         await FillFieldAsync("Wholesale price", "7.50");
-        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save changes" }).ClickAsync();
-        await Page.WaitForURLAsync(productAUrl, new PageWaitForURLOptions { Timeout = UiTimeoutMs });
-        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("₱7.50");
+        await Button("Save changes").ClickAsync();
+        await ExpectVisibleAsync(Page.GetByText("Product saved."));
         await CreateProductViaFormAsync($"WS Item B {stamp}", $"WSB-{stamp}");
 
         var customerFirstName = $"WS{stamp}";
@@ -75,8 +72,8 @@ public class BlazorWholesaleTests : BlazorTestBase
         await Assertions.Expect(row).ToContainTextAsync("Paid");
 
         // New products start at zero stock, so selling 10 leaves -10.
-        await GotoAppAsync(new Uri(productAUrl).AbsolutePath);
-        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("-10", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
+        await GotoAppAsync(productA);
+        await Assertions.Expect(Page.GetByLabel("Stock", new() { Exact = true })).ToHaveValueAsync("-10", new() { Timeout = UiTimeoutMs });
         await AssertNoBlazorErrorAsync();
     }
 }

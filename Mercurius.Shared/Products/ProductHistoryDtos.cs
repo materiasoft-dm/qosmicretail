@@ -51,6 +51,8 @@ namespace Mercurius.Shared.Products
         public string? Link { get; set; }
         public string? Reference { get; set; }
         public string? By { get; set; }
+        // Who approved a stock change that staff asked for.
+        public string? ApprovedBy { get; set; }
         // Shown dimmed with this tag, e.g. "Cancelled" for a cancelled sale.
         public string? Tag { get; set; }
         // Field changes for an edit ("Sale price: 12.00 → 13.50").

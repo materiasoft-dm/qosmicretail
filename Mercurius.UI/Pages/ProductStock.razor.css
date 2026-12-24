@@ -1,0 +1,37 @@
+.ps-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 8px; /* level with the fields beside it */
+}
+
+    .ps-row ::deep .ps-field {
+        flex: 1 1 110px;
+        margin: 0;
+    }
+
+.ps-waiting {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    padding: 8px 10px;
+    border-radius: var(--mc-radius-sm);
+    background: rgba(245, 158, 11, 0.12);
+    font-size: 0.85rem;
+}
+
+    .ps-waiting:last-child {
+        margin-bottom: 0;
+    }
+
+    .ps-waiting ::deep .mud-button-root {
+        flex: none;
+    }
+
+.ps-why {
+    display: block;
+    color: var(--mc-text-secondary);
+}

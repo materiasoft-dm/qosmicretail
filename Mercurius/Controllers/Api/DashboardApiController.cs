@@ -66,6 +66,8 @@ namespace Mercurius.Controllers.Api
                 .ToHashSet();
             if (!(await Mercurius.Services.TenantBusiness.OfAsync(_unitOfWork, User, ct)).TracksExpiry) visible.Remove(DashboardWidgets.ExpiryAlerts);
             var dto = new DashboardDto { VisibleWidgets = Widgets.Select(w => w.Widget).Where(visible.Contains).ToList() };
+            if (User.HasClaim(MercuriusClaimTypes.AccessPages, ModuleRegistry.Pages.ADJUSTMENTS_APPROVE))
+                dto.StockChangesWaiting = _unitOfWork.Query<StockChange>().Count(c => c.Status == Mercurius.Shared.Adjustments.StockChangeStatus.Waiting);
 
             var locationId = await Mercurius.Services.CurrentLocation.GetIdAsync(_unitOfWork, User);
             var offset = TimeSpan.FromMinutes(Math.Clamp(

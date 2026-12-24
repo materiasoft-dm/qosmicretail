@@ -332,10 +332,13 @@ namespace Mercurius.Services
             };
         }
 
+        public const string StockInReason = "Stock import";
+        public const string StockOutReason = "Stock import (decrease)";
+
         // Same get-or-create pattern as the refund restock reason (InvoicesApiController).
         private static async Task<AdjustmentReason> GetOrCreateStockImportReasonAsync(IUnitOfWork unitOfWork, bool inbound, CancellationToken ct)
         {
-            var name = inbound ? "Stock import" : "Stock import (decrease)";
+            var name = inbound ? StockInReason : StockOutReason;
             var found = (await unitOfWork.Repository<AdjustmentReason>().FindAsync(r => r.Name == name, ct)).FirstOrDefault();
             if (found != null) return found;
 

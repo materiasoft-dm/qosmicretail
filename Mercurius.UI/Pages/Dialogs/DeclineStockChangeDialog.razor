@@ -1,0 +1,16 @@
+@* Closes with the note, which whoever asked for the change sees. *@
+<MudDialog>
+    <DialogContent>
+        <MudTextField @bind-Value="_note" Label="Why? (optional)" Variant="Variant.Outlined" Lines="2" AutoFocus="true" MaxLength="StockChangeRules.MaxNoteLength" />
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => MudDialog.Cancel())">Cancel</BusyButton>
+        <BusyButton Color="Color.Error" Variant="Variant.Filled" OnClick="@(() => MudDialog.Close(DialogResult.Ok(_note)))">Decline</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    private string _note = string.Empty;
+}

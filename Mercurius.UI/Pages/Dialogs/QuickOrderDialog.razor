@@ -16,8 +16,11 @@
                     <BusyButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PostAdd" OnClick="NewProductAsync">Create new item</BusyButton>
                 }
             </MudItem>
-            <MudItem xs="6"><MudNumericField T="decimal" @bind-Value="_quantity" Label="Quantity" Min="0" Format="0.##" Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" /></MudItem>
-            <MudItem xs="6"><MudNumericField T="decimal?" @bind-Value="_cost" Label="Unit cost" Min="0" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" /></MudItem>
+            <MudItem xs="@(_user.SeesCost() ? 6 : 12)"><MudNumericField T="decimal" @bind-Value="_quantity" Label="Quantity" Min="0" Format="0.##" Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" /></MudItem>
+            @if (_user.SeesCost())
+            {
+                <MudItem xs="6"><MudNumericField T="decimal?" @bind-Value="_cost" Label="Unit cost" Min="0" Format="N2" Variant="Variant.Outlined" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" /></MudItem>
+            }
             <MudItem xs="12">
                 <MudSelect T="int" @bind-Value="_draftId" Label="Purchase order" Variant="Variant.Outlined">
                     @foreach (var draft in Drafts)

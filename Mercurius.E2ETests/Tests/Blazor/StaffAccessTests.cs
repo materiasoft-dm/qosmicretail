@@ -32,7 +32,7 @@ public class StaffAccessTests : BlazorTestBase
         // The category filter needs nothing beyond selling.
         await ExpectVisibleAsync(Page.Locator(".category-chips").GetByText(category));
         var menu = Page.Locator(".sidebar-nav");
-        foreach (var hidden in new[] { "dashboard", "customers", "wholesale", "purchase-orders", "shipments", "adjustments", "stock-count", "gcash", "reports" })
+        foreach (var hidden in new[] { "dashboard", "customers", "wholesale", "purchase-orders", "shipments", "adjustments", "stock-approvals", "stock-count", "gcash", "reports" })
         {
             await ExpectCountAsync(menu.Locator($"a[href='{hidden}']"), 0);
         }
@@ -44,7 +44,7 @@ public class StaffAccessTests : BlazorTestBase
         foreach (var page in new[]
                  {
                      "customers", "gcash", "gcash/deposits", "products/new", "products/import", "purchase-orders", "purchase-orders/new", "shipments", "adjustments",
-                     "stock-count", "wholesale", "wholesale/new", "reports/top-items", "reports/item-sales", "reports/supplier-prices", "product-categories",
+                     "stock-approvals", "stock-count", "wholesale", "wholesale/new", "reports/top-items", "reports/item-sales", "reports/supplier-prices", "product-categories",
                      "category-fields", "locations", "suppliers", "adjustment-reasons", "refund-reasons", "discounts", "tax", "users-admin", "roles-manager",
                      "audit-trail", "loyverse-sync", "receipt-reader", "receipt-names", "claude-connection", "appearance", "database-backups", "logs", "platform-admin"
                  })
@@ -57,7 +57,7 @@ public class StaffAccessTests : BlazorTestBase
 
         foreach (var url in new[]
                  {
-                     "customers", "purchase-orders", "shipments", "adjustments", "wholesale", "users", "roles", "audit-trail", "suppliers", "platform/tenants",
+                     "customers", "purchase-orders", "shipments", "adjustments", "stock-changes", "wholesale", "users", "roles", "audit-trail", "suppliers", "platform/tenants",
                      "admin/api-keys", "admin/loyverse/settings", "admin/tax", "logs", "admin/backups", "dashboard", "reports/supplier-prices"
                  })
         {
@@ -194,7 +194,7 @@ public class StaffAccessTests : BlazorTestBase
         foreach (var (old, now) in new[]
                  {
                      ("/app/products", "/products"), ("/Home/Index", "/"), ("/Products/Create", "/products/new"), ("/Products/Details/5", "/products/5"),
-                     ("/Products/Edit/5", "/products/5/edit"), ("/Invoices/Details/7", "/invoices/7"), ("/Sales/NewSale", "/sell"), ("/Customers/Create", "/customers"),
+                     ("/Products/Edit/5", "/products/5"), ("/Invoices/Details/7", "/invoices/7"), ("/Sales/NewSale", "/sell"), ("/Customers/Create", "/customers"),
                      ("/Suppliers/Edit/3", "/suppliers"), ("/PurchaseOrders", "/purchase-orders"), ("/PurchaseOrders/Edit/4", "/purchase-orders/4/edit"),
                      ("/Shipment/Create", "/shipments"), ("/AdjustmentReasons/Index", "/adjustment-reasons"), ("/RolesManager", "/roles-manager"),
                      ("/MedicineBatches?productId=5", "/medicine-batches/5"), ("/Identity/Account/Manage", "/account/settings"), ("/data-query", "/settings")

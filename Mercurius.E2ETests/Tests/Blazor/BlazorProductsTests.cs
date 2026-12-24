@@ -62,12 +62,13 @@ public class BlazorProductsTests : BlazorTestBase
         await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Create product" }).ClickAsync();
         await Page.WaitForURLAsync(new Regex(@"/products/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
 
-        var content = Page.Locator("article.content");
-        await Assertions.Expect(content).ToContainTextAsync(name);
-        await Assertions.Expect(content).ToContainTextAsync(barcode);
-        await Assertions.Expect(content).ToContainTextAsync("Baby Care");
-        await Assertions.Expect(content).ToContainTextAsync("Cotton");
-        await Assertions.Expect(content).ToContainTextAsync("₱15.00");
+        await ExpectTextAsync(Page.Locator("article.content h4"), name);
+        await Assertions.Expect(Field("Item name")).ToHaveValueAsync(name, new() { Timeout = UiTimeoutMs });
+        await Assertions.Expect(Field("Barcode")).ToHaveValueAsync(barcode);
+        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("Baby Care");
+        await Assertions.Expect(Field("Material")).ToHaveValueAsync("Cotton");
+        await Assertions.Expect(Page.GetByLabel("Hypoallergenic")).ToBeCheckedAsync();
+        await Assertions.Expect(Field("Sale price")).ToHaveValueAsync("15.00");
 
         var photo = Page.Locator($"img[alt='{name}']");
         var src = await photo.GetAttributeAsync("src");
@@ -101,16 +102,15 @@ public class BlazorProductsTests : BlazorTestBase
         await Page.WaitForURLAsync(new Regex(@"/products/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
         var details = new Uri(Page.Url).AbsolutePath.TrimStart('/');
 
+        // The old address of the form opens the same page.
         await GotoAppAsync($"{details}/edit");
         await Assertions.Expect(Field("Material")).ToHaveValueAsync("Cotton", new LocatorAssertionsToHaveValueOptions { Timeout = UiTimeoutMs });
         await FillFieldAsync("Material", "Bamboo");
-        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save changes" }).ClickAsync();
-        await Page.WaitForURLAsync(new Regex(@"/products/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
+        await Button("Save changes").ClickAsync();
+        await ExpectVisibleAsync(Page.GetByText("Product saved."));
 
         await GotoAppAsync(details);
-        var content = Page.Locator("article.content");
-        await Assertions.Expect(content).ToContainTextAsync("Bamboo", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
-        await Assertions.Expect(content).Not.ToContainTextAsync("Cotton");
+        await Assertions.Expect(Field("Material")).ToHaveValueAsync("Bamboo", new LocatorAssertionsToHaveValueOptions { Timeout = UiTimeoutMs });
         await AssertNoBlazorErrorAsync();
     }
 
@@ -173,13 +173,11 @@ public class BlazorProductsTests : BlazorTestBase
         var stamp = Stamp();
         var name = await CreateStampedProductAsync("Blazor Edit", stamp);
 
-        await Page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Edit" }).ClickAsync();
-        await Page.WaitForURLAsync(new Regex(@"/products/\d+/edit$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
         await FillFieldAsync("Item name", name + " v2");
         await Page.Locator(".mud-switch").First.ClickAsync();
-        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save changes" }).ClickAsync();
-        await Page.WaitForURLAsync(new Regex(@"/products/\d+$"), new PageWaitForURLOptions { Timeout = UiTimeoutMs });
-        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync(name + " v2");
+        await Button("Save changes").ClickAsync();
+        // The heading and the chip show what is saved, not what is typed.
+        await ExpectTextAsync(Page.Locator("article.content h4"), name + " v2");
         await Assertions.Expect(Page.Locator("article.content .mud-chip").First).ToHaveTextAsync("Inactive");
 
         await GotoAppAsync("products");

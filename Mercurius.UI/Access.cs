@@ -13,6 +13,14 @@ namespace Mercurius.Client
 
         public static bool CanAny(this ClaimsPrincipal user, params string[] pages) => pages.Any(user.Can);
 
+        public static ProductAccess ProductAccess(this ClaimsPrincipal user)
+        {
+            var everything = user.Can(ModuleRegistry.Pages.PRODUCTS_EDIT);
+            return new ProductAccess(everything, everything || user.Can(ModuleRegistry.Pages.PRODUCTS_EDIT_DETAILS),
+                everything || user.Can(ModuleRegistry.Pages.PRODUCTS_EDIT_PRICE),
+                user.CanAny(ModuleRegistry.Pages.ADJUSTMENTS_REQUEST, ModuleRegistry.Pages.ADJUSTMENTS_CREATE, ModuleRegistry.Pages.ADJUSTMENTS_APPROVE));
+        }
+
         // Where a role without the dashboard starts instead: the first of these it can open. Settings
         // is open to every signed-in user.
         private static readonly (string Permission, string Href)[] StartPages =
@@ -33,5 +41,15 @@ namespace Mercurius.Client
 
         public static bool IsPlatformAdmin(this ClaimsPrincipal user) =>
             user.HasClaim(MercuriusClaimTypes.IsPlatformAdmin, "true");
+    }
+
+    /// <summary>
+    /// What someone may change on a product's page; the rest is greyed out there. Details: name, barcode, category, description,
+    /// remarks and low stock warning. Price: the sale price. Stock: "Adjust stock", which is not part of saving the page. The API
+    /// checks the same.
+    /// </summary>
+    public sealed record ProductAccess(bool Everything, bool Details, bool Price, bool Stock)
+    {
+        public bool AnyField => Details || Price;
     }
 }

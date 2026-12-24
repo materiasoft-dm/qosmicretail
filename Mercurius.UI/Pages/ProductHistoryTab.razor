@@ -116,7 +116,7 @@ else
                             <span>@LocalTime.FromUtc(e.DateUtc).ToString("HH:mm")</span>
                             @if (!string.IsNullOrEmpty(e.By))
                             {
-                                <span>by @e.By</span>
+                                <span>by @e.By@(e.ApprovedBy != null ? $", approved by {e.ApprovedBy}" : "")</span>
                             }
                             @if (e.Amount.HasValue)
                             {

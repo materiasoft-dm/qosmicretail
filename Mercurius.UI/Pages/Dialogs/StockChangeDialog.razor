@@ -1,0 +1,91 @@
+@* "Adjust stock" on a product's page: the stock now, what it should be, and why. Whether it takes effect at once or waits for
+   approval depends on the person (StockChangesApiController). *@
+@inject StockChangesApiClient Api
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <DialogContent>
+        <div class="scd" id="stockChangeDialog">
+            <div class="scd-item">@Product.Name</div>
+            <div class="scd-now"><span>Stock now</span><strong>@StockFigures.Format(Stock.CurrentStock)</strong></div>
+            <div class="scd-new">
+                <MudIconButton Icon="@Icons.Material.Filled.Remove" Variant="Variant.Filled" aria-label="One less" Disabled="@(NewStock <= 0)" OnClick="@(() => Step(-1))" />
+                <MudNumericField T="decimal?" Value="_newStock" ValueChanged="OnStockChanged" Min="0" Format="0.##" Label="New stock" Variant="Variant.Outlined" HideSpinButtons="true"
+                                 Immediate="true" InputMode="@(InputMode.@decimal)" Class="scd-field" @ref="_field" @onfocus="@(() => _field!.SelectAsync())" />
+                <MudIconButton Icon="@Icons.Material.Filled.Add" Variant="Variant.Filled" aria-label="One more" OnClick="@(() => Step(1))" />
+            </div>
+            <div class="@($"scd-change{(Difference > 0 ? " scd-in" : Difference < 0 ? " scd-out" : "")}")" data-testid="stock-difference">
+                @(Difference > 0 ? $"Adds {StockFigures.Format(Difference)}" : Difference < 0 ? $"Takes off {StockFigures.Format(-Difference)}" : "Type the new stock, or use − and +.")
+            </div>
+            <MudSelect T="AdjustmentReasonOptionDto" @bind-Value="_reason" ToStringFunc="@(r => r?.Name)" Label="Reason" Variant="Variant.Outlined" Disabled="@(Difference == 0)">
+                @foreach (var reason in Reasons)
+                {
+                    <MudSelectItem T="AdjustmentReasonOptionDto" Value="reason">@reason.Name</MudSelectItem>
+                }
+            </MudSelect>
+            <MudTextField @bind-Value="_note" Label="Note (optional)" Variant="Variant.Outlined" MaxLength="StockChangeRules.MaxNoteLength" />
+            @if (Product.SyncsFromLoyverse)
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true">The next Loyverse sync puts Loyverse's count back. While this business sells on Loyverse, adjust the stock there instead.</MudAlert>
+            }
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+            }
+            else if (!Stock.ChangesAtOnce)
+            {
+                <div class="scd-help">The stock changes once this is approved.</div>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => MudDialog.Cancel())">Cancel</BusyButton>
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SaveAsync">@(Stock.ChangesAtOnce ? "Change stock" : "Send for approval")</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
+    [Parameter, EditorRequired] public ProductDetailDto Product { get; set; } = default!;
+    [Parameter, EditorRequired] public ProductStockDto Stock { get; set; } = default!;
+
+    private MudNumericField<decimal?>? _field;
+    private decimal? _newStock;
+    private AdjustmentReasonOptionDto? _reason;
+    private string? _note;
+    private string? _error;
+
+    private decimal NewStock => _newStock ?? Stock.CurrentStock;
+    private decimal Difference => NewStock - Stock.CurrentStock;
+    private List<AdjustmentReasonOptionDto> Reasons => Stock.Reasons.Where(r => r.IsInbound == Difference > 0).ToList();
+
+    protected override void OnInitialized() => _newStock = Stock.CurrentStock;
+
+    private void Step(int by) => OnStockChanged(Math.Max(0, NewStock + by));
+
+    private void OnStockChanged(decimal? value)
+    {
+        _newStock = value;
+        if (Difference == 0 || _reason?.IsInbound == Difference > 0) return;
+        _reason = Reasons.Count == 1 ? Reasons[0] : null; // reasons for adding stock aren't the ones for taking it off
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = Difference == 0 ? "Enter the new stock first." : _reason == null ? "Choose a reason." : null;
+        if (_error != null) return;
+        (var queued, _error) = await Api.CreateAsync(new CreateStockChangeRequest
+        {
+            ProductId = Product.Id,
+            ProductName = Product.Name,
+            StockSeen = Stock.CurrentStock,
+            Difference = Difference,
+            ReasonId = _reason!.Id,
+            Note = _note,
+            RequestedAt = DateTime.UtcNow
+        });
+        if (_error != null) return;
+        if (!queued) Snackbar.Add(Stock.ChangesAtOnce ? $"The stock is now {StockFigures.Format(NewStock)}." : "Sent for approval. The stock changes once it's approved.", Severity.Success);
+        MudDialog.Close(DialogResult.Ok(true));
+    }
+}

@@ -52,13 +52,10 @@ public class ProductsTests : BlazorTestBase
         var name = $"E2E Photo Product {stamp}";
         await CreateProductViaFormAsync(name, $"E2E-P-{stamp}");
 
-        // No photo yet: the details page falls back to a placeholder, so there is no photo <img>.
+        // No photo yet: a placeholder, so there is no photo <img>.
         var img = Page.Locator($"article.content img[alt='{name}']");
         await Assertions.Expect(img).ToHaveCountAsync(0);
 
-        await Page.GetByRole(AriaRole.Link, new PageGetByRoleOptions { Name = "Edit" }).ClickAsync();
-        await Page.WaitForURLAsync(new System.Text.RegularExpressions.Regex(@"/products/\d+/edit$"),
-            new PageWaitForURLOptions { Timeout = UiTimeoutMs });
         await Page.SetInputFilesAsync("input[type=file]", new FilePayload
         {
             Name = "test-photo.png",
@@ -68,13 +65,10 @@ public class ProductsTests : BlazorTestBase
         await Assertions.Expect(Page.GetByText("test-photo.png is uploaded when you save."))
             .ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
         await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Save changes" }).ClickAsync();
-        await Page.WaitForURLAsync(new System.Text.RegularExpressions.Regex(@"/products/\d+$"),
-            new PageWaitForURLOptions { Timeout = UiTimeoutMs });
-
-        await Assertions.Expect(img).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
-        var src = await img.GetAttributeAsync("src");
-        Assert.NotNull(src);
-        Assert.StartsWith("/ProductImages/", src, StringComparison.OrdinalIgnoreCase);
+        // Until it is saved, the chosen photo itself is shown (a data: address).
+        await Assertions.Expect(img).ToHaveAttributeAsync("src", new System.Text.RegularExpressions.Regex("^/ProductImages/"),
+            new LocatorAssertionsToHaveAttributeOptions { Timeout = UiTimeoutMs });
+        await Assertions.Expect(Page.GetByText("Product saved.")).ToBeVisibleAsync();
         await AssertNoBlazorErrorAsync();
     }
 }

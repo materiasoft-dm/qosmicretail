@@ -70,8 +70,10 @@ namespace Mercurius.Controllers.Api
             var reason = await _unitOfWork.Repository<AdjustmentReason>().GetByIdAsync(id, ct);
             if (reason == null) return NotFound();
             if (!string.Equals(reason.Name, request.Name.Trim(), StringComparison.OrdinalIgnoreCase) && NameTaken(request.Name, id) is { } taken) return BadRequest(new { error = taken });
-            // Past adjustments take their direction from the reason: turning it round would show stock that was added as removed.
-            if (reason.IsInbound != request.IsInbound && _unitOfWork.Query<Adjustment>().Any(a => a.ReasonId == id))
+            // Past adjustments, and changes waiting for approval, take their direction from the reason: turning it round would show
+            // stock that was added as removed.
+            if (reason.IsInbound != request.IsInbound
+                && (_unitOfWork.Query<Adjustment>().Any(a => a.ReasonId == id) || _unitOfWork.Query<StockChange>().Any(c => c.ReasonId == id)))
             {
                 return BadRequest(new { error = $"\"{reason.Name}\" has already been used, so it can't switch between adding and removing stock. Add a new reason instead." });
             }

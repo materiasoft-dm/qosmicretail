@@ -53,6 +53,7 @@ namespace Mercurius.Shared.PurchaseOrders
         public string ProductName { get; set; } = string.Empty;
         public string ProductCode { get; set; } = string.Empty;
         public decimal Quantity { get; set; }
+        // Null when none was entered, and always for someone who may not see costs: CostAccess.
         public decimal? EstimatedUnitCost { get; set; }
         public decimal? ReceivedQuantity { get; set; }
     }

@@ -9,6 +9,8 @@ namespace Mercurius.Shared.Products
         public string? Description { get; set; }
         public int? ProductCategoryId { get; set; }
         public string? CategoryName { get; set; }
+        // The caller may not see costs (CostAccess), so the cost and markup below are null and 0.
+        public bool CostHidden { get; set; }
         public decimal? CurrentCostPrice { get; set; }
         public decimal MarkUpPercentage { get; set; }
         public decimal? CurrentSalePrice { get; set; }
@@ -24,6 +26,8 @@ namespace Mercurius.Shared.Products
         public bool IsActive { get; set; }
         // Which edit of the details this is (Product.DetailsVersion); sent back with an edit so a clash is caught.
         public int DetailsVersion { get; set; }
+        // The business is connected to Loyverse, whose next sync puts back its own name, prices, stock and so on.
+        public bool SyncsFromLoyverse { get; set; }
         // Site-relative URL of the product photo, or null if none was uploaded.
         public string? ImageUrl { get; set; }
         public DateTime CreateDate { get; set; }
@@ -85,7 +89,30 @@ namespace Mercurius.Shared.Products
         public bool IsActive { get; set; }
         // The DetailsVersion this edit started from. Null: no check (older callers).
         public int? BaseDetailsVersion { get; set; }
+        // The sale price the person was shown (0 when it had none): the price changes only if CurrentSalePrice differs, since it can
+        // move by itself while the form is open (an older batch sells out). Null: older callers.
+        public decimal? BaseSalePrice { get; set; }
         public Dictionary<int, string?> CustomFieldValues { get; set; } = new();
+    }
+
+    // An edit by someone who may change only part of a product. What is left null stays as it is.
+    public class UpdateProductDetailsRequest
+    {
+        // Names the item in the Outbox while this waits for a connection. A new name goes in Details.
+        public string ProductName { get; set; } = string.Empty;
+        public ProductDetailsEdit? Details { get; set; }
+        public decimal? SalePrice { get; set; }
+        public int? BaseDetailsVersion { get; set; }
+    }
+
+    public class ProductDetailsEdit
+    {
+        public string Name { get; set; } = string.Empty;
+        public string? Barcode { get; set; }
+        public int? ProductCategoryId { get; set; }
+        public string? Description { get; set; }
+        public string? Note { get; set; }
+        public decimal LowStockCount { get; set; }
     }
 
     public class ProductImportStartedDto

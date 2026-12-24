@@ -1,0 +1,164 @@
+@page "/stock-approvals"
+@attribute [Authorize]
+@inject StockChangesApiClient Api
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@* Stock changes asked for with "Adjust stock" on a product's page. An approver sees everyone's and decides; anyone else sees their own. *@
+
+<PageTitle>Stock Approvals</PageTitle>
+
+@if (!_canApprove && !_canAsk)
+{
+    <AccessDenied />
+}
+else
+{
+    <MudText Typo="Typo.h4">Stock Approvals</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+        @(_canApprove ? "Stock changes staff asked for. The stock moves when you approve." : "The stock changes you asked for. The stock moves when each one is approved.")
+    </MudText>
+
+    <MudChipSet T="bool" SelectedValue="_waiting" SelectedValueChanged="ShowAsync" SelectionMode="SelectionMode.SingleSelection" CheckMark="false" Class="mb-2">
+        <MudChip T="bool" Value="true" Variant="Variant.Outlined" Color="Color.Primary">Waiting</MudChip>
+        <MudChip T="bool" Value="false" Variant="Variant.Outlined" Color="Color.Primary">Decided</MudChip>
+    </MudChipSet>
+
+    @if (_loadError)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">This list needs a connection. Try again when you're back online.</MudAlert>
+    }
+    else if (_changes == null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_changes.Count == 0)
+    {
+        <div class="sa-empty">@(_waiting ? "Nothing is waiting for approval." : "Nothing has been decided yet.")</div>
+    }
+    else
+    {
+        <div class="sa-list">
+            @foreach (var change in _changes)
+            {
+                <div class="sa-card" data-testid="stock-change" @key="change.Id">
+                    <div class="sa-main">
+                        <a class="sa-name" href="@($"products/{change.ProductId}")">@change.ProductName</a>
+                        <div class="sa-meta">@change.ProductCode</div>
+                        <div class="sa-reason">@change.ReasonName@(change.Note == null ? "" : $": {change.Note}")</div>
+                        <div class="sa-meta">@change.RequestedBy, @When(change.RequestedAt)@(change.BranchName == null ? "" : $" · {change.BranchName}")</div>
+                        @if (!_waiting)
+                        {
+                            <div class="@($"sa-decision sa-{change.Status.ToLowerInvariant()}")">
+                                @change.Status@(change.Status == StockChangeStatus.Withdrawn ? "" : $" by {change.DecidedBy}"), @When(change.DecidedAt!.Value)@(change.DecisionNote == null ? "" : $": {change.DecisionNote}")
+                            </div>
+                        }
+                    </div>
+                    <div class="sa-side">
+                        <div class="@($"sa-change {(change.Difference > 0 ? "sa-in" : "sa-out")}")">@StockFigures.Signed(change.Difference)</div>
+                        @if (_waiting)
+                        {
+                            <div class="sa-stock">@StockFigures.Format(change.CurrentStock) → @StockFigures.Format(change.CurrentStock + change.Difference)</div>
+                        }
+                    </div>
+                    @if (_waiting && change.CurrentStock != change.StockSeen)
+                    {
+                        <div class="sa-moved">The stock was @StockFigures.Format(change.StockSeen) when this was asked for.</div>
+                    }
+                    @if (_waiting && _canApprove)
+                    {
+                        <div class="sa-buttons">
+                            <BusyButton Variant="Variant.Outlined" OnClick="@(() => DeclineAsync(change))">Decline</BusyButton>
+                            <BusyButton Variant="Variant.Filled" Color="Color.Primary" OnClick="@(() => ApproveAsync(change))">Approve</BusyButton>
+                        </div>
+                    }
+                    else if (_waiting)
+                    {
+                        <div class="sa-buttons">
+                            <BusyButton Variant="Variant.Outlined" OnClick="@(() => TakeBackAsync(change))">Take back</BusyButton>
+                        </div>
+                    }
+                </div>
+            }
+        </div>
+        <InfiniteScroll Shown="_changes.Count" Total="_total" OnLoadMore="LoadMoreAsync" />
+    }
+}
+
+@code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private const int PageSize = 50;
+
+    private bool _canApprove;
+    private bool _canAsk;
+    private bool _waiting = true;
+    private bool _loadError;
+    private List<StockChangeDto>? _changes;
+    private int _total;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var user = (await AuthState).User;
+        _canApprove = user.Can(ModuleRegistry.Pages.ADJUSTMENTS_APPROVE);
+        _canAsk = user.Can(ModuleRegistry.Pages.ADJUSTMENTS_REQUEST);
+        if (RendererInfo.IsInteractive && (_canApprove || _canAsk)) await LoadAsync();
+    }
+
+    private Task ShowAsync(bool waiting)
+    {
+        _waiting = waiting;
+        _changes = null;
+        return LoadAsync();
+    }
+
+    // What is on the screen again: approving one also moves the stock shown on the item's other changes.
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var result = await Api.GetAsync(_waiting, 1, Math.Clamp(_changes?.Count ?? 0, PageSize, 200));
+            _changes = result.Items;
+            _total = result.Total;
+            _loadError = false;
+        }
+        catch (HttpRequestException)
+        {
+            _loadError = true;
+        }
+    }
+
+    private async Task LoadMoreAsync()
+    {
+        try
+        {
+            var result = await Api.GetAsync(_waiting, _changes!.Count / PageSize + 1, PageSize);
+            _changes.AddRange(result.Items.Where(i => _changes.All(c => c.Id != i.Id)));
+            _total = result.Total;
+        }
+        catch (HttpRequestException)
+        {
+            Snackbar.Add("The rest needs a connection.", Severity.Warning);
+        }
+    }
+
+    private async Task ApproveAsync(StockChangeDto change) =>
+        await DoneAsync(await Api.ApproveAsync(change.Id), $"Approved. The stock of {change.ProductName} is now {StockFigures.Format(change.CurrentStock + change.Difference)}.");
+
+    private async Task DeclineAsync(StockChangeDto change)
+    {
+        var dialog = await DialogService.ShowAsync<Dialogs.DeclineStockChangeDialog>("Decline this stock change?",
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        if (await dialog.Result is not { Canceled: false, Data: string note }) return;
+        await DoneAsync(await Api.DeclineAsync(change.Id, note), "Declined. The stock stays as it is.");
+    }
+
+    private async Task TakeBackAsync(StockChangeDto change) => await DoneAsync(await Api.WithdrawAsync(change.Id), "Taken back. The stock stays as it is.");
+
+    private async Task DoneAsync(string? error, string done)
+    {
+        Snackbar.Add(error ?? done, error == null ? Severity.Success : Severity.Error);
+        await LoadAsync();
+    }
+
+    private static string When(DateTime utc) => LocalTime.FromUtc(utc).ToString("MMM d, h:mm tt");
+}

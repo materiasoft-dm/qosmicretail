@@ -68,8 +68,11 @@ else
             <HeaderContent>
                 <MudTh>Product</MudTh>
                 <MudTh Style="text-align:right;">Quantity</MudTh>
-                <MudTh Style="text-align:right;">Est. unit cost</MudTh>
-                <MudTh Style="text-align:right;">Est. total</MudTh>
+                @if (_seesCost)
+                {
+                    <MudTh Style="text-align:right;">Est. unit cost</MudTh>
+                    <MudTh Style="text-align:right;">Est. total</MudTh>
+                }
                 <MudTh Style="text-align:right;">Received</MudTh>
             </HeaderContent>
             <RowTemplate>
@@ -81,14 +84,20 @@ else
                     }
                 </MudTd>
                 <MudTd DataLabel="Quantity" Style="text-align:right;">@context.Quantity.ToString("0.##")</MudTd>
-                <MudTd DataLabel="Est. unit cost" Style="text-align:right;">@Money.Format(context.EstimatedUnitCost)</MudTd>
-                <MudTd DataLabel="Est. total" Style="text-align:right;">@(context.EstimatedUnitCost.HasValue ? Money.Format(context.EstimatedUnitCost.Value * context.Quantity) : "-")</MudTd>
+                @if (_seesCost)
+                {
+                    <MudTd DataLabel="Est. unit cost" Style="text-align:right;">@Money.Format(context.EstimatedUnitCost)</MudTd>
+                    <MudTd DataLabel="Est. total" Style="text-align:right;">@(context.EstimatedUnitCost.HasValue ? Money.Format(context.EstimatedUnitCost.Value * context.Quantity) : "-")</MudTd>
+                }
                 <MudTd DataLabel="Received" Style="text-align:right;">@(context.ReceivedQuantity?.ToString("0.##") ?? "-")</MudTd>
             </RowTemplate>
             <FooterContent>
-                <MudTd colspan="3" Style="text-align:right;"><b>Estimated total</b></MudTd>
-                <MudTd Style="text-align:right;"><b>@Money.Format(_order.Items.Sum(i => (i.EstimatedUnitCost ?? 0m) * i.Quantity))</b></MudTd>
-                <MudTd />
+                @if (_seesCost)
+                {
+                    <MudTd colspan="3" Style="text-align:right;"><b>Estimated total</b></MudTd>
+                    <MudTd Style="text-align:right;"><b>@Money.Format(_order.Items.Sum(i => (i.EstimatedUnitCost ?? 0m) * i.Quantity))</b></MudTd>
+                    <MudTd />
+                }
             </FooterContent>
         </MudTable>
     </MudPaper>
@@ -102,6 +111,7 @@ else
     // Actions the user's role can't perform are hidden (the server refuses them regardless).
     private bool _canEdit;
     private bool _canApprove;
+    private bool _seesCost;
     private PurchaseOrderDetailDto? _order;
     private bool _notFound;
     private bool _busy;
@@ -111,6 +121,7 @@ else
         _user = (await AuthState).User;
         _canEdit = _user.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_EDIT);
         _canApprove = _user.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_APPROVE);
+        _seesCost = _user.SeesCost();
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
         _order = null;
         _order = await Api.GetDetailAsync(Id);

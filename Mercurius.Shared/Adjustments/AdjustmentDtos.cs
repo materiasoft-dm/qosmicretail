@@ -19,6 +19,8 @@ namespace Mercurius.Shared.Adjustments
         public string? ReasonDescription { get; set; }
         public DateTime RecordedAt { get; set; }
         public string? RecordedBy { get; set; }
+        // Who approved it, when staff asked for it (Stock Approvals).
+        public string? ApprovedBy { get; set; }
         public string? BranchName { get; set; }
     }
 

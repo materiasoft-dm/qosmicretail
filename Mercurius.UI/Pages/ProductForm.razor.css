@@ -1,0 +1,135 @@
+/* The fields, with the photo and QR code beside them; below them on tablets and phones. */
+.pf {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 240px;
+    align-items: start;
+    gap: 12px;
+}
+
+.pf-main, .pf-side {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    min-width: 0;
+}
+
+.pf-card {
+    background: var(--mc-card);
+    border: 1px solid var(--mc-card-border);
+    border-radius: var(--mc-radius);
+    padding: 16px;
+}
+
+    .pf-card h2 {
+        margin: 0 0 14px;
+        font-size: 1.05rem;
+        font-weight: 600;
+    }
+
+/* What this person may not change: still easy to read, but it doesn't look like something to type in. */
+.pf ::deep .pf-locked .mud-input-slot,
+.pf ::deep .pf-locked .mud-select-input {
+    color: var(--mc-text-secondary);
+    cursor: default;
+}
+
+.pf ::deep .pf-locked .mud-input.mud-input-outlined {
+    background: var(--mc-neutral-100);
+    border-radius: var(--mc-radius-sm);
+}
+
+.pf ::deep .pf-locked .mud-input-adornment {
+    display: none;
+}
+
+.pf ::deep .mud-switch.pf-locked {
+    opacity: 0.6;
+}
+
+.pf-help {
+    margin: 12px 0 0;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--mc-text-muted);
+}
+
+.pf-media {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+    .pf-media > div {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 10px;
+        min-width: 0;
+    }
+
+    .pf-media h2 {
+        margin: 0;
+    }
+
+    .pf-media .pf-help {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+
+.pf-image {
+    width: 140px;
+    height: 140px;
+    max-width: 100%;
+}
+
+.pf-photo, .pf-nophoto {
+    border: 1px solid var(--mc-border);
+    border-radius: var(--mc-radius-sm);
+    object-fit: cover;
+}
+
+.pf-nophoto {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--mc-text-muted);
+    background: var(--mc-neutral-100);
+}
+
+.pf-dates {
+    margin: 0;
+    padding: 0 4px;
+    font-size: 0.8rem;
+    color: var(--mc-text-muted);
+}
+
+    .pf-dates > div {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 3px 0;
+    }
+
+    .pf-dates dt, .pf-dates dd {
+        margin: 0;
+        font-weight: 400;
+    }
+
+@media (max-width: 959.98px) {
+    .pf {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .pf-media {
+        flex-direction: row;
+        gap: 16px;
+    }
+
+        .pf-media > div {
+            flex: 1 1 0;
+        }
+
+    .pf-dates > div {
+        justify-content: flex-start;
+    }
+}

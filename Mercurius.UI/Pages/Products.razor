@@ -54,7 +54,7 @@
 @if (_usingOfflineCatalog)
 {
     <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3" id="productsOfflineNotice">
-        Offline: searching this computer's copy of the catalog (active products only, no cost prices).
+        Offline: searching this computer's copy of the catalog (active products only@(_seesCost ? ", no cost prices" : "")).
     </MudAlert>
 }
 
@@ -67,7 +67,10 @@
             <MudTh><MudTableSortLabel T="ProductListItemDto" SortLabel="code" SortDirectionChanged="OnHeaderSort">SKU</MudTableSortLabel></MudTh>
             <MudTh><MudTableSortLabel T="ProductListItemDto" SortLabel="name" InitialDirection="SortDirection.Ascending" SortDirectionChanged="OnHeaderSort">Name</MudTableSortLabel></MudTh>
             <MudTh>Category</MudTh>
-            <MudTh Style="text-align:right;"><MudTableSortLabel T="ProductListItemDto" SortLabel="cost" SortDirectionChanged="OnHeaderSort">Cost price</MudTableSortLabel></MudTh>
+            @if (_seesCost)
+            {
+                <MudTh Style="text-align:right;"><MudTableSortLabel T="ProductListItemDto" SortLabel="cost" SortDirectionChanged="OnHeaderSort">Cost price</MudTableSortLabel></MudTh>
+            }
             <MudTh Style="text-align:right;"><MudTableSortLabel T="ProductListItemDto" SortLabel="price" SortDirectionChanged="OnHeaderSort">Sale price</MudTableSortLabel></MudTh>
             <MudTh Style="text-align:right;"><MudTableSortLabel T="ProductListItemDto" SortLabel="stock" SortDirectionChanged="OnHeaderSort">Stock</MudTableSortLabel></MudTh>
             <MudTh><MudTableSortLabel T="ProductListItemDto" SortLabel="status" SortDirectionChanged="OnHeaderSort">Status</MudTableSortLabel></MudTh>
@@ -84,7 +87,10 @@
                 }
             </MudTd>
             <MudTd DataLabel="Category" Class="prod-col">@context.Category</MudTd>
-            <MudTd DataLabel="Cost price" Class="prod-col cell-nowrap" Style="text-align:right;">@(context.CostPrice.HasValue ? Money.Format(context.CostPrice.Value) : "-")</MudTd>
+            @if (_seesCost)
+            {
+                <MudTd DataLabel="Cost price" Class="prod-col cell-nowrap" Style="text-align:right;">@(context.CostPrice.HasValue ? Money.Format(context.CostPrice.Value) : "-")</MudTd>
+            }
             <MudTd DataLabel="Sale price" Class="prod-col cell-nowrap" Style="text-align:right;">@(context.SalePrice.HasValue ? Money.Format(context.SalePrice.Value) : "-")</MudTd>
             <MudTd DataLabel="Stock" Class="prod-col" Style="text-align:right;">
                 <MudChip T="string" Size="Size.Small" Variant="Variant.Text" Color="@(IsLow(context) ? Color.Error : Color.Success)">
@@ -95,14 +101,10 @@
                 <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">@(context.IsActive ? "Active" : "Inactive")</MudChip>
             </MudTd>
             <MudTd Class="prod-col" Style="text-align:right; white-space:nowrap;">
-                @* Stops the row's own click (open details) from also firing under these links. *@
+                @* Stops the row's own click (open the product) from also firing under these links. *@
                 <div class="d-inline-flex" @onclick:stopPropagation="true">
                     <MudIconButton Icon="@Icons.Material.Filled.Inventory2" Size="Size.Small" Href="@($"medicine-batches/{context.Id}")" aria-label="@(CurrentUser.User.TracksExpiry ? "Batches" : "Deliveries")" />
-                    <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" Href="@($"products/{context.Id}")" aria-label="View" />
-                    @if (_user.Can(ModuleRegistry.Pages.PRODUCTS_EDIT))
-                    {
-                        <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Href="@($"products/{context.Id}/edit")" aria-label="Edit" />
-                    }
+                    <MudIconButton Icon="@(_canEdit ? Icons.Material.Filled.Edit : Icons.Material.Filled.Visibility)" Size="Size.Small" Href="@($"products/{context.Id}")" aria-label="@(_canEdit ? "Edit" : "View")" />
                 </div>
             </MudTd>
             @* Phones: the whole product as one card (the cells above are hidden there). Tap opens it. *@
@@ -132,7 +134,7 @@
                             {
                                 <span class="prod-inactive">Inactive</span>
                             }
-                            @if (context.CostPrice.HasValue)
+                            @if (_seesCost && context.CostPrice.HasValue)
                             {
                                 <span class="prod-card-cost">Cost @Money.Format(context.CostPrice.Value)</span>
                             }
@@ -159,6 +161,8 @@
     [SupplyParameterFromQuery(Name = "category")] public int? CategoryQuery { get; set; }
 
     private System.Security.Claims.ClaimsPrincipal _user = new();
+    private bool _seesCost;
+    private bool _canEdit; // some of the product, or all of it: the same page either way
     private MudTable<ProductListItemDto>? _table;
     // No pager: rows load as the list is scrolled (InfiniteScroll under the table).
     private readonly InfiniteServerData<ProductListItemDto> _rows = new();
@@ -173,6 +177,8 @@
         _search = SearchQuery ?? string.Empty;
         _categoryId = CategoryQuery is > 0 ? CategoryQuery : null;
         _user = (await AuthState).User;
+        _seesCost = _user.SeesCost();
+        _canEdit = _user.ProductAccess().AnyField;
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
         try
         {

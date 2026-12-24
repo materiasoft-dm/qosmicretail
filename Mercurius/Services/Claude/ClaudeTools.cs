@@ -60,6 +60,7 @@ namespace Mercurius.Services.Claude
         private static void ProductBody(JsonObject body)
         {
             body["baseDetailsVersion"] = body["detailsVersion"]?.DeepClone(); // refused if someone edits it in between
+            body["baseSalePrice"] = body["currentSalePrice"]?.DeepClone() ?? 0; // a price that differs from it reaches the batches too
             // The API replaces the custom fields with what it's sent, so send back the ones it has.
             var values = new JsonObject();
             foreach (var field in body["customFields"]?.AsArray() ?? [])
@@ -116,6 +117,13 @@ namespace Mercurius.Services.Claude
             new("list_adjustment_reasons", "Adjustment reasons", View, "GET", "api/adjustments/reasons", "Reasons for adjust_stock. isInbound true adds stock, false removes it."),
             new("adjust_stock", "Adjust stock", Risky, "POST", "api/adjustments", "Adds or removes stock of one product. The reason decides which.",
                 Id("productId", "Product id."), Id("reasonId", "Reason id, from list_adjustment_reasons."), Number("quantity", "Units to add or remove, above 0.", true), Note),
+            new("list_stock_changes", "Stock changes to approve", View, "GET", "api/stock-changes",
+                "Stock changes staff asked for. The stock only moves once one is approved. 'difference' is what it adds (or takes off, below 0).",
+                YesNo("waiting", "True (default): waiting for approval. False: already decided."), Page, PageSize),
+            new("approve_stock_change", "Approve stock change", Risky, "POST", "api/stock-changes/{id}/approve", "Approves one: its difference is applied to the stock.",
+                Id("id", "Stock change id, from list_stock_changes.")),
+            new("decline_stock_change", "Decline stock change", Change, "POST", "api/stock-changes/{id}/decline", "Declines one: the stock stays as it is.",
+                Id("id", "Stock change id, from list_stock_changes."), Text("note", "Why. Whoever asked sees it.")),
             new("add_batch", "Add batch", Risky, "POST", "api/medicine-batches", "Adds a batch of stock received outside a shipment. Raises the product's stock.",
                 Id("productId", "Product id."), Text("batchNumber", "Batch number.", true), Text("expiryDate", "yyyy-MM-dd.", true),
                 Number("unitCost", "Cost per unit.", true), Number("unitSalePrice", "Price per unit.", true), Number("initialQuantity", "Units received.", true)),
