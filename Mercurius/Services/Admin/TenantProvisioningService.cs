@@ -26,8 +26,8 @@ namespace Mercurius.Services.Admin
 
     /// <summary>
     /// Creates a brand-new, fully isolated tenant: its own Tenant row, first branch (Location),
-    /// roles (Administrator, Manager, User), admin user and its business type's starter categories — none of it visible to, or
-    /// overlapping with, any other tenant's data. Shared
+    /// roles (Administrator, Manager, User), admin user and its business type's starter categories and refund reasons — none of it
+    /// visible to, or overlapping with, any other tenant's data. Shared
     /// by the classic Platform Admin page and its API. Everything is written in one transaction,
     /// so an admin account Identity rejects (e.g. a weak password) no longer leaves an orphaned
     /// tenant and branch behind.
@@ -52,9 +52,10 @@ namespace Mercurius.Services.Admin
             _logger = logger;
         }
 
-        /// <summary>Gives a business its type's categories and fields, unless it has any categories already.</summary>
+        /// <summary>Gives a business its type's categories and fields, unless it has any categories already, and refund reasons if it has none.</summary>
         public async Task AddStarterCatalogAsync(int tenantId, string businessType, CancellationToken ct)
         {
+            await StarterCatalog.AddRefundReasonsAsync(_dbContext, tenantId, businessType, _logger, ct);
             if (await _dbContext.ProductCategories.IgnoreQueryFilters().AnyAsync(c => c.TenantId == tenantId, ct)) return;
             using (_tenantScope.UseTenant(tenantId))
             {

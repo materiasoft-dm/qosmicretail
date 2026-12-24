@@ -455,7 +455,11 @@ one) and whether it tracks batch numbers and expiry dates (`Tenant.TracksExpiry`
 - **Starter categories and fields** are created with the tenant, in its transaction (`TenantProvisioningService.AddStarterCatalogAsync`,
   lists in `Mercurius/Models/StarterCatalog.cs`, pharmacy's in `PharmacySeedData`). They are ordinary categories and category fields:
   the business changes them in Settings. Changing the type later never touches existing ones; starters are only added when it has no
-  categories. **A new type = one `BusinessTypes` entry plus its starter list.**
+  categories. **A new type = one `BusinessTypes` entry plus its starter lists.**
+- **Starter refund reasons** (`StarterCatalog.AddRefundReasonsAsync`): a refund can't be made without a reason, so a business with none to
+  choose from gets its type's, when it is created and at every start (that is how the older ones got theirs). "Refunded in Loyverse" is
+  switched off, so it doesn't count. A list with anything active in it is left alone, and one that was switched off is neither doubled
+  nor switched on. Offline: the reasons come with each saved invoice. Tests: `StarterRefundReasonsTests`, `BusinessTypeTests`.
 - **Wording** comes from the `BusinessTypeInfo` (tagline, examples, import sample, whether customers have health details). Pages read
   `CurrentUser.Business` / `TracksExpiry` (sent with `api/account/me`, so they work offline too); server code uses
   `TenantBusiness.OfAsync`. Don't write "medicine", "batch" or "expiry" into a shared screen without checking these.
@@ -1016,7 +1020,7 @@ rows and add new ones" leaves the old rows behind. Update rows in place, or filt
 
 ### Startup seeding
 
-`Program.cs`'s `SeedDataAsync` runs on every startup (idempotent — checks before creating): a one-time split of the old shared roles into per-tenant copies (`TenantRoles.SplitLegacyRolesAsync`, a no-op once done), the platform `Database Administrator` role, each tenant's fixed roles (`Administrator`, `Manager`, `User`), every non-database `ModuleRegistry.Modules` claim on each tenant's `Administrator` (removing any database claim it still has), the database claims on `Database Administrator` (Database Backups, Server Logs), a default `Address`/`ContactInformation`/`Location`, the admin user from `SeedAdmin:Email`/`SeedAdmin:Password` config, pharmacy reference data (`PharmacySeedData`: product categories, per-category custom fields, dosage forms), and `InvoiceStatuses` (from the `StatusCollection.InvoiceStatus` enum — `Invoice.StatusId`/`InvoiceItem.StatusId` are required FKs to this table; it was missing entirely until this was added, which meant creating any invoice on a freshly created database failed with a FOREIGN KEY constraint violation).
+`Program.cs`'s `SeedDataAsync` runs on every startup (idempotent — checks before creating): a one-time split of the old shared roles into per-tenant copies (`TenantRoles.SplitLegacyRolesAsync`, a no-op once done), the platform `Database Administrator` role, each tenant's fixed roles (`Administrator`, `Manager`, `User`), every non-database `ModuleRegistry.Modules` claim on each tenant's `Administrator` (removing any database claim it still has), the database claims on `Database Administrator` (Database Backups, Server Logs), a default `Address`/`ContactInformation`/`Location`, the admin user from `SeedAdmin:Email`/`SeedAdmin:Password` config, pharmacy reference data (`PharmacySeedData`: product categories, per-category custom fields, dosage forms), refund reasons for every tenant that has none to choose from (`StarterCatalog`), and `InvoiceStatuses` (from the `StatusCollection.InvoiceStatus` enum — `Invoice.StatusId`/`InvoiceItem.StatusId` are required FKs to this table; it was missing entirely until this was added, which meant creating any invoice on a freshly created database failed with a FOREIGN KEY constraint violation).
 
 ### Legacy artifacts — do not treat as current
 

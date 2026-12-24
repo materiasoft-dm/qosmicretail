@@ -37,7 +37,7 @@
             <MudNumericField @bind-Value="_quantity" Min="0.01M" Max="Item!.QuantityRemaining" Format="N2"
                              Label="@($"Quantity (max {Item!.QuantityRemaining})")" Variant="Variant.Outlined" Class="mb-3" />
         }
-        <MudSelect T="int" @bind-Value="_reasonId" @bind-Value:after="ClearError" Label="Reason" Variant="Variant.Outlined" Class="mb-3">
+        <MudSelect T="int" @bind-Value="_reasonId" @bind-Value:after="ClearError" Label="Reason" Variant="Variant.Outlined" Class="mb-3" PopoverClass="tall-list">
             <MudSelectItem T="int" Value="0">-- Reason --</MudSelectItem>
             @foreach (var reason in Reasons)
             {

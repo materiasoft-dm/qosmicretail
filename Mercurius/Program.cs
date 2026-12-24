@@ -959,6 +959,12 @@ async Task SeedDataAsync(WebApplication app)
             await PharmacySeedData.SeedAsync(unitOfWork, dbContext, defaultTenant.Id, logger);
         }
 
+        // A refund needs a reason to choose. New businesses come with some (TenantProvisioningService); older ones get theirs here.
+        foreach (var tenant in await dbContext.Tenants.IgnoreQueryFilters().OrderBy(t => t.Id).ToListAsync())
+        {
+            await StarterCatalog.AddRefundReasonsAsync(dbContext, tenant.Id, tenant.BusinessType, logger);
+        }
+
         // Seed InvoiceStatuses — a required FK on both Invoice and InvoiceItem (StatusId).
         // This was missing entirely, so any invoice creation (NewSale, sync push) would fail
         // with a FOREIGN KEY constraint violation on a freshly created database.

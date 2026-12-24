@@ -390,6 +390,13 @@ namespace Mercurius.Services.Admin.DemoData
 
         // ------------------------------------------------------------------ reference data
 
+        // Why the demo's customers return things, and whether the item goes back on the shelf.
+        private static readonly (string Reason, bool Restock)[] RefundMix =
+        {
+            ("Wrong item", true), ("Prescription changed", true), ("Allergy or side effect", false),
+            ("Damaged or defective", false), ("Customer changed mind", true),
+        };
+
         private async Task SetUpReferenceDataAsync(CancellationToken ct)
         {
             foreach (var name in DemoCatalog.Suppliers)
@@ -410,19 +417,9 @@ namespace Mercurius.Services.Admin.DemoData
             Reason(StockCountApiController.LessReason, "Monthly stock count found less than the system had.", false, "badge-light-danger");
             foreach (var reason in _adjustmentReasons.Values) _db.Add(reason);
 
-            foreach (var (name, description) in new[]
-            {
-                ("Wrong item purchased", "Customer bought the wrong product or strength."),
-                ("Doctor changed prescription", "Prescription changed after purchase."),
-                ("Adverse reaction", "Customer reported a reaction; not restocked."),
-                ("Damaged packaging", "Seal or box damaged when opened at home."),
-                ("Customer changed mind", "Unopened, returned the same week."),
-            })
-            {
-                var reason = new RefundReason { TenantId = _tenantId, Name = name, Description = description, IsActive = true };
-                _refundReasons[name] = reason;
-                _db.Add(reason);
-            }
+            // The new business came with its refund reasons (StarterCatalog).
+            var refundReasons = await _db.RefundReasons.IgnoreQueryFilters().Where(r => r.TenantId == _tenantId).ToListAsync(ct);
+            foreach (var (name, _) in RefundMix) _refundReasons[name] = refundReasons.Single(r => r.Name == name);
 
             // Customers join over the last four months, so "new customers this month" has numbers.
             var used = new HashSet<string>();
@@ -744,13 +741,13 @@ namespace Mercurius.Services.Admin.DemoData
                 {
                     var item = invoice.InvoiceItems.First();
                     var sku = _skus.First(s => s.Entity == item.Product);
-                    var reason = Pick(_refundReasons.Keys.ToArray());
+                    var (reason, restock) = Pick(RefundMix);
                     _scheduledRefunds.Add(new PendingRefund
                     {
                         AtUtc = RefundTime(time),
                         Invoice = invoice, Item = item, Sku = sku,
                         Quantity = sku.SoldByPiece && item.Quantity > 4 && _rng.NextDouble() < 0.5 ? Math.Floor(item.Quantity / 2) : item.Quantity,
-                        Reason = reason, Restock = reason != "Adverse reaction" && reason != "Damaged packaging",
+                        Reason = reason, Restock = restock,
                         By = branch == 1 ? _pharmacistBranch : _pharmacistMain,
                     });
                 }

@@ -5,9 +5,9 @@ using Xunit;
 namespace Mercurius.E2ETests.Tests;
 
 /// <summary>
-/// The Refund dialog lets a user who may manage refund reasons add one on the spot (instead of
-/// leaving the refund to go to Settings first). Adding a reason needs the server's new id, so it is
-/// online-only; the refund itself still queues offline with an existing reason.
+/// The Refund dialog offers the reasons a business starts with, and lets a user who may manage refund reasons
+/// add one on the spot (instead of leaving the refund to go to Settings first). Adding a reason needs the
+/// server's new id, so it is online-only; the refund itself still queues offline with an existing reason.
 /// </summary>
 public class RefundReasonInlineTests : BlazorTestBase
 {
@@ -43,10 +43,10 @@ public class RefundReasonInlineTests : BlazorTestBase
             .ClickAsync(new LocatorClickOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(dialog).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
 
-        // No reasons yet in a fresh database shows the field straight away; otherwise it sits behind "New reason".
+        // Nobody added a reason, and there are some to choose from. Another one is behind "New reason".
+        await SelectOptionAsync("Reason", "Wrong item", dialog);
         var reasonName = $"E2E Reason {Guid.NewGuid():N}"[..20];
-        var showAdd = dialog.GetByTestId("show-add-reason");
-        if (await showAdd.CountAsync() > 0) await showAdd.ClickAsync();
+        await dialog.GetByTestId("show-add-reason").ClickAsync();
         await dialog.Locator("[data-testid='new-reason'] input, input[data-testid='new-reason']").First.FillAsync(reasonName);
         await dialog.GetByTestId("add-reason").ClickAsync();
 

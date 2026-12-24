@@ -7,8 +7,8 @@ using Xunit;
 namespace Mercurius.E2ETests.Tests.Blazor;
 
 /// <summary>
-/// The business type chosen when a tenant is created (BusinessTypes): its starter categories and fields, the
-/// batch and expiry switch, and wording that isn't a pharmacy's.
+/// The business type chosen when a tenant is created (BusinessTypes): its starter categories, fields and refund reasons,
+/// the batch and expiry switch, and wording that isn't a pharmacy's.
 /// </summary>
 public class BusinessTypeTests : BlazorTestBase
 {
@@ -60,8 +60,11 @@ public class BusinessTypeTests : BlazorTestBase
         return categories;
     }
 
+    private async Task<string> RefundReasonsAsync() => string.Join(", ", (await GetAsync("/api/refund-reasons")).GetProperty("items").EnumerateArray()
+        .Where(r => r.GetProperty("isActive").GetBoolean()).Select(r => r.GetProperty("name").GetString()));
+
     [Fact]
-    public async Task EachType_StartsWithItsOwnCategoriesAndFields()
+    public async Task EachType_StartsWithItsOwnCategoriesFieldsAndRefundReasons()
     {
         await LoginAsAdminAsync();
         await CreateAndSignInAsync("retail");
@@ -79,6 +82,7 @@ public class BusinessTypeTests : BlazorTestBase
         Assert.Equal("retail", me.GetProperty("businessType").GetString());
         Assert.False(me.GetProperty("tracksExpiry").GetBoolean());
         Assert.Equal("plain", me.GetProperty("welcomeBackground").GetString());
+        Assert.Equal("Cashier mistake, Customer changed mind, Damaged or defective, Other, Wrong item, Wrong size, color or fit", await RefundReasonsAsync());
 
         await SignInAsPlatformAdminAsync();
         await CreateAndSignInAsync("food");
@@ -96,6 +100,7 @@ public class BusinessTypeTests : BlazorTestBase
         var size = (await GetAsync("/api/category-fields")).GetProperty("items").EnumerateArray()
             .First(f => f.GetProperty("categoryId").GetInt32() == drinks && f.GetProperty("displayLabel").GetString() == "Size");
         Assert.Equal("Small, Medium, Large, 12 oz, 16 oz, 22 oz", size.GetProperty("options").GetString());
+        Assert.Equal("Cashier mistake, Not available, Order cancelled, Other, Quality complaint, Wrong order", await RefundReasonsAsync());
 
         await SignInAsPlatformAdminAsync();
         await CreateAndSignInAsync("pharmacy");
@@ -103,6 +108,8 @@ public class BusinessTypeTests : BlazorTestBase
         Assert.Equal(9, pharmacy.Count);
         Assert.StartsWith("Generic Name, Strength", pharmacy["Prescription Drugs"]);
         Assert.Equal("pharmacy", (await GetAsync("/api/account/me")).GetProperty("welcomeBackground").GetString());
+        Assert.Equal("Allergy or side effect, Cashier mistake, Customer changed mind, Damaged or defective, Expired or near expiry, Other, Prescription changed, Wrong item",
+            await RefundReasonsAsync());
     }
 
     /// <summary>A shop is set up through the Tenants page, then receives and sells without a pharmacy word on screen.</summary>
@@ -169,7 +176,7 @@ public class BusinessTypeTests : BlazorTestBase
         await Assertions.Expect(Page.GetByLabel("Medical history")).ToHaveCountAsync(0);
 
         foreach (var page in new[] { "", "sell", "products", $"products/{productId}", $"products/{productId}?tab=history", "products/new", "products/import",
-                     "settings", "category-fields", "product-categories", "invoices", "adjustments", "stock-count", "reports", "wholesale", "purchase-orders", "refunds" })
+                     "settings", "category-fields", "product-categories", "refund-reasons", "invoices", "adjustments", "stock-count", "reports", "wholesale", "purchase-orders", "refunds" })
         {
             await GotoAppAsync(page);
             await Page.WaitForLoadStateAsync(LoadState.NetworkIdle);
