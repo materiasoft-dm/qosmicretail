@@ -8,6 +8,8 @@
 @inject IDialogService DialogService
 @inject LocationsApiClient LocationsApi
 @inject NavigationManager Nav
+@inject BellState Bell
+@implements IDisposable
 @using Mercurius.Client.Pages.Dialogs
 
 <PageTitle>Dashboard</PageTitle>
@@ -41,15 +43,6 @@
         </div>
     }
 </div>
-
-@if (_d?.StockChangesWaiting > 0)
-{
-    <a class="dashboard-waiting" href="stock-approvals" id="stockChangesWaiting">
-        <i class="bi bi-check2-square"></i>
-        <span>@(_d.StockChangesWaiting == 1 ? "1 stock change is" : $"{_d.StockChangesWaiting} stock changes are") waiting for your approval</span>
-        <i class="bi bi-chevron-right"></i>
-    </a>
-}
 
 @if (_editing)
 {
@@ -273,6 +266,11 @@ else
                                         </li>
                                     }
                                 </ul>
+                                @if (_user.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE))
+                                {
+                                    <MudButton Href="purchase-orders/new?lowStock=true" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Class="mt-2 me-3"
+                                               StartIcon="@Icons.Material.Filled.PlaylistAdd" id="orderLowStock">Order low stock</MudButton>
+                                }
                                 @if (_user.Can(ModuleRegistry.Pages.PRODUCTS_INDEX))
                                 {
                                     <MudButton Href="products" Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Class="mt-2 px-0"
@@ -355,11 +353,22 @@ else
         }
         if (!RendererInfo.IsInteractive) return; // prerendering: show the skeleton; the browser loads the data
 
+        Bell.LoyverseSynced += OnLoyverseSynced;
         var dataTask = Api.GetAsync();
         var layoutTask = Api.GetLayoutAsync();
         _d = await dataTask ?? new DashboardDto();
         _layout = Arrange(await layoutTask, _d.VisibleWidgets);
     }
+
+    // Loyverse syncs by itself, so an open dashboard would soon show old figures. The widgets that load their own data do the same.
+    private void OnLoyverseSynced() => _ = InvokeAsync(async () =>
+    {
+        try { _d = await Api.GetAsync() ?? _d; }
+        catch (HttpRequestException) { return; }
+        StateHasChanged();
+    });
+
+    public void Dispose() => Bell.LoyverseSynced -= OnLoyverseSynced;
 
     // The user's saved order first (only widgets they may still see), then any others in the
     // default order — so a newly granted widget shows up without anyone re-saving a layout.

@@ -40,30 +40,50 @@ public class AdminToolsTests : BlazorTestBase
     private Task<string[]> HrefsAsync(string selector) =>
         Page.EvaluateAsync<string[]>("s => [...document.querySelectorAll(s)].map(a => a.getAttribute('href'))", selector);
 
+    /// <summary>What went wrong for someone, on the server or on their own device, can be found by who it was.</summary>
     [Fact]
-    public async Task Logs_OpenAndDownload_AndClearingAsksFirst()
+    public async Task Logs_ShowWhatWentWrongForSomeone_DownloadIt_AndClearingAsksFirst()
     {
         await LoginAsAdminAsync();
+        var owner = await SignInToNewBusinessAsync();
+        await GotoAppAsync("suppliers");
+        Assert.Equal(400, (await Page.APIRequest.PostAsync("/api/suppliers", new() { DataObject = new { name = " " } })).Status);
+        await Page.RunAndWaitForResponseAsync(() => Page.EvaluateAsync("() => setTimeout(() => { throw new Error('This page broke'); })"),
+            r => r.Url.EndsWith("/api/device-log") && r.Ok);
+
+        await Context.ClearCookiesAsync();
+        await LoginAsAdminAsync();
         await GotoAppAsync("logs");
-        await ExpectTextAsync(FirstRow, "mercurius_");
-        var name = (await FirstRow.Locator("td").First.InnerTextAsync()).Trim();
+        var entries = Page.Locator(".log-entry");
+        await FillFieldAsync("Search", owner);
+        await ExpectCountAsync(entries, 2); // newest first
+        await ExpectTextAsync(entries.First, "This page broke");
+        await entries.First.Locator("summary").ClickAsync();
+        await ExpectTextAsync(entries.First.Locator("pre"), "on the device: version");
+        await ExpectTextAsync(entries.First, "E2E Shop");
+        await ExpectTextAsync(entries.Last, "POST /api/suppliers answered 400");
+        await ExpectTextAsync(entries.Last, "Name is required.");
 
-        var download = await Page.RunAndWaitForDownloadAsync(() => FirstRow.Locator("[aria-label='Download']").ClickAsync());
-        Assert.Equal(name, download.SuggestedFilename);
+        var download = await Page.RunAndWaitForDownloadAsync(() => Page.GetByRole(AriaRole.Link, new() { Name = "Download", Exact = true }).ClickAsync());
+        Assert.StartsWith("mercurius-log-", download.SuggestedFilename);
+        var text = await File.ReadAllTextAsync(await download.PathAsync());
+        Assert.Contains("This page broke", text);
+        Assert.Contains(owner, text);
 
-        // Cancel: the files stay.
         await Button("Clear all logs").ClickAsync();
         await ExpectTextAsync(Dialog, "can't be undone");
         await ButtonIn(Dialog, "Cancel").ClickAsync();
         await ExpectCountAsync(Dialog, 0);
+        await Button("Refresh").ClickAsync();
+        await ExpectCountAsync(entries, 2);
+        await Button("Clear all logs").ClickAsync();
+        await ButtonIn(Dialog, "Delete logs").ClickAsync();
+        await ExpectTextAsync(Page.Locator(".log-empty"), "No errors or warnings here.");
 
-        await FirstRow.ClickAsync();
-        await ExpectVisibleAsync(Page.GetByRole(AriaRole.Heading, new() { Name = name }));
-        // Errors, if any test caused one, or a line saying there are none.
-        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync(new System.Text.RegularExpressions.Regex("UNHANDLED EXCEPTION|Nothing was logged"),
-            new() { Timeout = UiTimeoutMs });
-        await Button("Back to file list").ClickAsync();
-        await ExpectTextAsync(FirstRow, name);
+        // Who cleared or took the log stays on record.
+        await GotoInAppAsync("audit-trail");
+        await ExpectTextAsync(Page.Locator("article.content"), "Deleted the server's log");
+        await ExpectTextAsync(Page.Locator("article.content"), "Downloaded the server's log");
         await AssertNoBlazorErrorAsync();
     }
 }

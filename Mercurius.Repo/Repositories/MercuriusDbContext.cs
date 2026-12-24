@@ -67,6 +67,7 @@ namespace Mercurius.Repo.Repositories
         public DbSet<StockCountSheet> StockCountSheets => Set<StockCountSheet>();
         public DbSet<StockCount> StockCounts => Set<StockCount>();
         public DbSet<StockChange> StockChanges => Set<StockChange>();
+        public DbSet<NotificationDevice> NotificationDevices => Set<NotificationDevice>();
         public DbSet<GCashEntry> GCashEntries => Set<GCashEntry>();
         public DbSet<GCashFeeBracket> GCashFeeBrackets => Set<GCashFeeBracket>();
 
@@ -207,6 +208,8 @@ namespace Mercurius.Repo.Repositories
             builder.Entity<StockCountSheet>().HasIndex(s => new { s.TenantId, s.Period }).IsUnique();
             builder.Entity<StockCount>().HasIndex(c => new { c.SheetId, c.ProductId }).IsUnique();
             builder.Entity<StockChange>().HasIndex(c => new { c.TenantId, c.Status });
+            builder.Entity<NotificationDevice>().HasIndex(d => d.EndpointHash).IsUnique();
+            builder.Entity<NotificationDevice>().HasIndex(d => d.TenantId);
             builder.Entity<GCashEntry>().HasIndex(e => new { e.TenantId, e.SyncId }).IsUnique();
             builder.Entity<GCashEntry>().HasIndex(e => new { e.TenantId, e.LocationId, e.EntryDate });
 

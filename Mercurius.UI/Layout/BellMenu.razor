@@ -1,0 +1,69 @@
+@* The bell in the top bar: what is waiting for this person (BellState), with the number that still needs them. *@
+@implements IDisposable
+@inject BellState Bell
+@inject SyncService Sync
+
+<div class="bell" @onkeydown="OnKeyAsync">
+    <button type="button" class="bell-button" id="bell" aria-haspopup="menu" aria-expanded="@(IsOpen ? "true" : "false")"
+            aria-label="@(Bell.Count == 0 ? "Notifications" : $"Notifications, {Bell.Count} waiting")" @onclick="ToggleAsync">
+        <i class="bi @(Bell.Count == 0 ? "bi-bell" : "bi-bell-fill")"></i>
+        @if (Bell.Count > 0)
+        {
+            <span class="bell-count" id="bellCount">@(Bell.Count > 99 ? "99+" : Bell.Count)</span>
+        }
+    </button>
+    @if (IsOpen)
+    {
+        <button type="button" class="bell-backdrop" tabindex="-1" aria-label="Close notifications" @onclick="CloseAsync"></button>
+        <div class="bell-panel" id="bellPanel">
+            <div class="bell-title">Notifications</div>
+            @if (Bell.Items.Count == 0)
+            {
+                <div class="bell-empty"><i class="bi bi-check2-circle"></i> Nothing is waiting for you.</div>
+            }
+            @foreach (var item in Bell.Items)
+            {
+                <a class="bell-item" href="@item.Link" @onclick="CloseAsync">
+                    <i class="bi @item.Icon @(item.Count > 0 ? "bell-waiting" : null)"></i>
+                    <span class="bell-text">
+                        <span class="bell-line">
+                            <strong>@item.Title</strong>
+                            @if (item.AtUtc is DateTime at)
+                            {
+                                <span class="bell-time">@LocalTime.Ago(at)</span>
+                            }
+                        </span>
+                        <span class="bell-detail">@item.Text</span>
+                    </span>
+                </a>
+            }
+            <AuthorizeView Policy="@ModuleRegistry.Pages.ADJUSTMENTS_APPROVE">
+                <a class="bell-settings" href="account/settings#notifications" @onclick="CloseAsync"><i class="bi bi-phone"></i> Notifications on this device</a>
+            </AuthorizeView>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public EventCallback<bool> IsOpenChanged { get; set; }
+
+    protected override void OnInitialized() => Bell.Changed += OnChanged;
+
+    private void OnChanged() => InvokeAsync(StateHasChanged);
+
+    private async Task ToggleAsync()
+    {
+        var isOpening = !IsOpen;
+        await IsOpenChanged.InvokeAsync(isOpening); // IsOpen itself follows when the layout draws again
+        if (!isOpening) return;
+        await Sync.CheckBellAsync(fresh: true);
+        await Bell.MarkSeenAsync();
+    }
+
+    private Task CloseAsync() => IsOpenChanged.InvokeAsync(false);
+
+    private Task OnKeyAsync(KeyboardEventArgs e) => e.Key == "Escape" ? CloseAsync() : Task.CompletedTask;
+
+    public void Dispose() => Bell.Changed -= OnChanged;
+}

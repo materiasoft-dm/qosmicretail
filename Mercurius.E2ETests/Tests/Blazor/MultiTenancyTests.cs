@@ -309,6 +309,7 @@ public class MultiTenancyTests : BlazorTestBase
         // The fake Loyverse serves one shop; connecting it to two businesses gives both the same
         // receipt numbers (LV-...), variant ids and line ids, which used to be unique system-wide.
         // Two new businesses, so the seeded one's own Loyverse test starts from nothing.
+        Fixture.Server.FakeLoyverse.Reset();
         var admin = await AdminContextAsync();
         var (_, aEmail, _) = await CreateTenantAsync(admin);
         var (_, bEmail, _) = await CreateTenantAsync(admin);
@@ -362,8 +363,12 @@ public class MultiTenancyTests : BlazorTestBase
         }
         finally
         {
-            await a.CloseAsync();
-            await b.CloseAsync();
+            // Or it would go on by itself during later tests.
+            foreach (var ctx in new[] { a, b })
+            {
+                await ctx.APIRequest.DeleteAsync("/api/admin/loyverse/token");
+                await ctx.CloseAsync();
+            }
         }
     }
 

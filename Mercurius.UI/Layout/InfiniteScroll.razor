@@ -9,6 +9,10 @@
     {
         <span class="infinite-scroll-count" data-testid="infinite-count">Showing @Shown.ToString("N0") of @Total.ToString("N0")</span>
     }
+    else if (More == true)
+    {
+        <span class="infinite-scroll-count" data-testid="infinite-count">Showing @Shown.ToString("N0")</span>
+    }
     @if (HasMore)
     {
         <BusyButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" Busy="Loading" OnClick="LoadMoreAsync" data-testid="infinite-more">
@@ -20,11 +24,13 @@
 @code {
     [Parameter] public int Shown { get; set; }
     [Parameter] public int Total { get; set; }
+    // Instead of Total, for a list whose length isn't counted: whether there is more.
+    [Parameter] public bool? More { get; set; }
     [Parameter] public bool Loading { get; set; }
     // An EventCallback so the page re-renders afterwards (the count and "Show more" come from the page).
     [Parameter] public EventCallback OnLoadMore { get; set; }
 
-    private bool HasMore => Shown < Total;
+    private bool HasMore => More ?? Shown < Total;
     private ElementReference _marker;
     private IJSObjectReference? _module;
     private IJSObjectReference? _observer;

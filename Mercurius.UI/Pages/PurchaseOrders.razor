@@ -3,6 +3,7 @@
 @inject PurchaseOrdersApiClient Api
 @inject NavigationManager Nav
 @inject ISnackbar Snackbar
+@inject SyncService Sync
 
 <PageTitle>Purchase Orders</PageTitle>
 
@@ -123,6 +124,7 @@
             var (success, error) = await action();
             if (success) Snackbar.Add(successMessage, Severity.Success);
             else Snackbar.Add(error ?? "The order couldn't be updated.", Severity.Error);
+            _ = Sync.CheckBellAsync();
             await LoadAsync();
         }
         finally

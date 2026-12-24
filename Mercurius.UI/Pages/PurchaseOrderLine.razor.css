@@ -1,0 +1,97 @@
+.po-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 190px 130px 110px 36px;
+    grid-template-areas: "name qty cost total remove";
+    align-items: center;
+    gap: 8px 12px;
+    padding: 12px 0;
+}
+
+    .po-line + .po-line {
+        border-top: 1px solid var(--mc-border);
+    }
+
+/* For someone who may not see costs. */
+.po-line.po-no-cost {
+    grid-template-columns: minmax(0, 1fr) 190px 36px;
+    grid-template-areas: "name qty remove";
+}
+
+.po-name {
+    grid-area: name;
+    display: flex;
+    flex-direction: column;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.po-sku {
+    font-size: 0.8rem;
+    font-weight: 400;
+    color: var(--mc-text-muted);
+}
+
+.po-line ::deep .po-remove {
+    grid-area: remove;
+    justify-self: end;
+}
+
+.po-qty {
+    grid-area: qty;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+
+    .po-qty ::deep input {
+        text-align: center;
+    }
+
+.po-cost {
+    grid-area: cost;
+}
+
+.po-line-total {
+    grid-area: total;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+.po-line-label {
+    display: none;
+}
+
+@media (max-width: 700px) {
+    .po-line {
+        grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+        grid-template-areas:
+            "name remove"
+            "qty cost"
+            "total total";
+        gap: 10px 12px;
+        padding: 14px 0;
+    }
+
+    .po-line.po-no-cost {
+        grid-template-columns: minmax(0, 1fr) 36px;
+        grid-template-areas:
+            "name remove"
+            "qty qty";
+    }
+
+    .po-name {
+        grid-column: 1 / -1;
+        grid-row: 1;
+        padding-right: 40px;
+    }
+
+    .po-line-total {
+        display: flex;
+        justify-content: space-between;
+    }
+
+    .po-line-label {
+        display: inline;
+        color: var(--mc-text-muted);
+    }
+}

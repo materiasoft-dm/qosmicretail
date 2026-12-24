@@ -26,7 +26,7 @@
             <MudTextField @bind-Value="_note" Label="Note (optional)" Variant="Variant.Outlined" MaxLength="StockChangeRules.MaxNoteLength" />
             @if (Product.SyncsFromLoyverse)
             {
-                <MudAlert Severity="Severity.Warning" Dense="true">The next Loyverse sync puts Loyverse's count back. While this business sells on Loyverse, adjust the stock there instead.</MudAlert>
+                <MudAlert Severity="Severity.Warning" Dense="true">A later Loyverse sync puts Loyverse's count back. While this business sells on Loyverse, adjust the stock there instead.</MudAlert>
             }
             @if (_error != null)
             {

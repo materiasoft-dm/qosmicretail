@@ -76,6 +76,8 @@ namespace Mercurius.Services.Claude
             new("get_business", "Business and branch", View, "GET", "api/account/me", "The business, its branches, the branch the figures are for, and the VAT rate.") { Withhold = ["pages", "photoUrl", "welcomeBackground", "welcomePhotoUrl", "isPlatformAdmin", "databaseBackupsEnabled"] },
             new("get_dashboard", "Dashboard", View, "GET", "api/dashboard",
                 "Overview: sales today, this month and last month, targets, the last 30 days' sales per day, lowest stock, and expired or soon expiring batches.") { UsesTimeZone = true },
+            new("get_notifications", "What is waiting", View, "GET", "api/notifications",
+                "What the bell in Mercurius lists: stock changes, stock counts and purchase orders waiting for approval, a Loyverse sync that fails, how many items are running low."),
 
             // ---- sales and trends
             new("get_sales_summary", "Sales summary", View, "GET", "api/dashboard/day",
@@ -141,6 +143,9 @@ namespace Mercurius.Services.Claude
             new("create_supplier", "Add supplier", Change, "POST", "api/suppliers", "Adds a supplier.", Text("name", "Name.", true)),
             new("update_supplier", "Edit supplier", Change, "PUT", "api/suppliers/{id}", "Renames or deactivates a supplier.",
                 Id("id", "Supplier id."), Text("name", "Name.", true), YesNo("isActive", "Active.", true)),
+            new("list_low_stock", "Items running low", View, "GET", "api/purchase-orders/low-stock",
+                "Items that sell and are at their low stock warning or will run out within a week, most urgent first: stock, that warning, units sold in the last 30 days, units already on order, and cost. "
+                + "To order enough for a number of days: sold / 30 x days + warning - stock (0 if below 0) - onOrder, rounded up."),
             new("list_purchase_orders", "Purchase orders", View, "GET", "api/purchase-orders", "Purchase orders and their status.") { LongList = "items" },
             new("get_purchase_order", "One purchase order", View, "GET", "api/purchase-orders/{id}", "One purchase order with its items.", Id("id", "Order id.")),
             new("create_purchase_order", "New purchase order", Change, "POST", "api/purchase-orders", "Creates a purchase order. A draft unless draft is false, which sends it for approval.",

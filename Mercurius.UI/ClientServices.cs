@@ -72,8 +72,12 @@ namespace Mercurius.Client
             services.AddScoped<ReportsApiClient>();
             services.AddScoped<OfflineStoreService>();
             services.AddScoped<SellTicket>();
+            services.AddScoped<BellState>();
             services.AddScoped<SyncService>();
+            services.AddScoped<DeviceNotifications>();
             services.AddSingleton<SyncActivity>();
+            services.AddSingleton<DeviceErrors>();
+            services.AddScoped<DeviceErrorReporter>();
             services.AddScoped<PwaService>();
             return services;
         }

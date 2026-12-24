@@ -39,8 +39,9 @@ namespace Mercurius.Repo.Repositories.Auditing
         {
             typeof(AuditLog),
             typeof(IdentityUserToken<string>),
-            // Technical bookkeeping for retried requests, not a business change.
-            typeof(IdempotencyRecord)
+            // Technical bookkeeping, not a business change: retried requests, and which phones get notifications.
+            typeof(IdempotencyRecord),
+            typeof(NotificationDevice)
         };
 
         private readonly IAuditContextProvider _contextProvider;

@@ -61,9 +61,9 @@ If a `dotnet run` process is left running, a subsequent `dotnet build` will fail
 
 To add a schema change: edit the model, then from `Mercurius/`, run:
 ```
-dotnet-ef migrations add <Name> --project "..\Mercurius.Repo\Mercurius.Repo.csproj" --startup-project "Mercurius.csproj" --output-dir Migrations
+dotnet-ef migrations add <Name> --context MercuriusDbContext --project "..\Mercurius.Repo\Mercurius.Repo.csproj" --startup-project "Mercurius.csproj" --output-dir Migrations
 ```
-(Use the `dotnet-ef` executable directly, not `dotnet ef` — a stray user-level tool manifest at `C:\Users\<user>\.config\dotnet-tools.json` can make the local-manifest resolution fail with "Run dotnet tool restore" even though the global tool works fine.) Commit the generated migration; it applies automatically on next startup via `Migrate()`, both locally and on publish to the live site.
+(`--context` is needed because the server's log has a small context of its own. Use the `dotnet-ef` executable directly, not `dotnet ef` — a stray user-level tool manifest at `C:\Users\<user>\.config\dotnet-tools.json` can make the local-manifest resolution fail with "Run dotnet tool restore" even though the global tool works fine.) Commit the generated migration; it applies automatically on next startup via `Migrate()`, both locally and on publish to the live site.
 
 The live database was migrated onto this system by wiping its schema (via the Admin Data Query API) and letting `EnsureCreated()` rebuild it one last time, then manually inserting a row into `__EFMigrationsHistory` to mark the generated `InitialCreate` migration as already applied — this let migrations take over without redundantly recreating a schema that already matched. That was a one-time bootstrap; it should never need repeating.
 
@@ -223,7 +223,10 @@ browser against a real instance of the app:
   (`xunit.runner.json`), since they all share one database.
 - Before running for the first time: build `Mercurius` (`dotnet build`, not `dotnet run` — the
   fixture execs the DLL directly) and install the Chromium binary once via the packaged script,
-  e.g. `pwsh Mercurius.E2ETests/bin/Debug/net10.0/playwright.ps1 install chromium`.
+  e.g. `pwsh Mercurius.E2ETests/bin/Debug/net10.0/playwright.ps1 install chromium`. That brings the small headless browser and
+  the full one; `NotificationTests` needs the full one, since the small one shows no notifications.
+- Nothing outside is called: Loyverse, the AI services and the phones' push services are stand-ins in `Infrastructure/Fake*.cs`, which the
+  test server is pointed at with settings (`TestServerFixture`). Its log goes to a folder of the run, deleted with the rest.
 - Every test drives the Blazor UI through `Infrastructure/BlazorTestBase` (see the Blazor client
   section below for its helpers and MudBlazor gotchas). The suite was first written against the
   classic MVC pages; those pages are gone and the tests were ported, keeping their names and the
@@ -235,7 +238,7 @@ browser against a real instance of the app:
   everything, and fails on a page error, a failed request, a console error, a nameless button or sideways scrolling. A new
   `@page` must be added to its `Screens` list (a test compares the list with the built app). Feature tests by area:
   `SellPageTests`, `SettingsRecordsTests`, `StaffAccessTests`, `StockScreensTests`, `CustomersAndOrdersTests`, `OutboxTests`,
-  `AdminToolsTests`. `BlazorTestBase` has helpers to set up through the API (`ApiCreateProductAsync`, `ApiCreateStaffAsync`,
+  `AdminToolsTests`, `NotificationTests`, `LowStockOrderTests`. `BlazorTestBase` has helpers to set up through the API (`ApiCreateProductAsync`, `ApiCreateStaffAsync`,
   `SignInToNewBusinessAsync` for a test that counts rows or changes shared settings) and `GotoInAppAsync`, much quicker than
   a page load.
 - Set `E2E_HEADED=1` before `dotnet test` to watch the browser locally instead of running headless
@@ -299,7 +302,7 @@ Install page `/install`) and keeps working without a connection. Pieces:
   exact URL plus an `X-Mercurius-Offline` header (`OfflineDataHandler` turns that into "saved data from
   HH:mm" in the top bar). Never saved: sign-in pages, downloads, and `/api/admin`, `/api/platform`,
   `/api/logs`, `/api/audit-trail`, `/api/downloads`, `/api/products/import`, `/api/auth`, `/api/sync`,
-  `/api/roles`, `/api/users`. A request with `X-Mercurius-Offline-Fallback: none` never gets a saved copy
+  `/api/roles`, `/api/users`, `/api/notifications`. A request with `X-Mercurius-Offline-Fallback: none` never gets a saved copy
   (`SyncService`'s requests, the till's product search). The `POST /account/logout` clears saved pages
   and data (not the outbox). The template `service-worker.published.js` / `<ServiceWorker>` item were
   removed: they need a `service-worker-assets.js` this hosting model never generates, so live was
@@ -310,8 +313,9 @@ Install page `/install`) and keeps working without a connection. Pieces:
   conflict (409). Never cleared by signing out. The old `pendingSales` store is moved into it at start.
 - **`SyncService`** (client): started by `MainLayout` after first render; sends the outbox in order and
   keeps the till's catalog (`api/sales/offline-catalog`, store `products`) fresh every 10 min. Runs on
-  start, on the browser's `online` event, every 30 s while anything waits or the server is unreachable
-  (else every 2 min), and after each queued change. Its requests suppress `SessionExpiredHandler`'s
+  start, on the browser's `online` event, when the app is in front again, every 30 s while anything waits or the
+  server is unreachable (else every 2 min), and after each queued change. The connection check is the bell's list
+  (`CheckBellAsync`), so there is one request for both. Its requests suppress `SessionExpiredHandler`'s
   redirect: a 401 becomes "Sign in to send N changes" instead of throwing the cashier to the login page.
   4xx → the entry is marked refused with the server's message and the queue moves on; network error,
   timeout, 5xx or 429 → it stops and retries later. `Status` drives `Layout/SyncIndicator.razor` (top bar;
@@ -363,10 +367,9 @@ Install page `/install`) and keeps working without a connection. Pieces:
   online shows "This page needs a connection". The Products list searches the device catalog offline (name, SKU, barcode, category; active products, no cost). The Outbox does not yet show pending changes inside the
   lists/records they affect (e.g. an offline customer isn't in the customers list until sent).
 
-**Still to build:** warming the saved views in the background (recent invoices, customers, suppliers,
-purchase orders, so refunds/receiving work offline from a cold start), applying queued changes
-optimistically to the local views, and deploy: this adds two migrations' worth of schema
-(`AddOfflineSupport`: `Products.DetailsVersion`, `IdempotencyRecords`) plus the earlier unreleased ones.
+**Still to build:** saving the data of recent invoices, customers, suppliers and purchase orders in the background on
+the web, so refunds and receiving work offline from a cold start (only the Sell page and the dashboard are saved ahead,
+`warmOfflineCache`; the installed app does it, `OfflineDataSync`), and applying queued changes optimistically to the local views.
 
 ### Loyverse sync (Settings → Loyverse Sync, `/loyverse-sync`)
 
@@ -377,11 +380,21 @@ access token; read-only, nothing is ever written to Loyverse). Permission `CONFI
 - `LoyverseApiController` (`api/admin/loyverse`: settings, token PUT/DELETE, test, sync, status), the work in
   `Services/Loyverse/` (`LoyverseClient` = HTTP + paging + 429 retry; `LoyverseSyncService`; `LoyverseSyncBackgroundService`
   runs a queued job like the CSV import, progress in `LoyverseSyncTracker`, polled by the page).
+- **It runs by itself** (`LoyverseAutoSync`): every 5, 15 (default), 30 or 60 minutes, or not (`AutoSyncMinutes`; `PUT api/admin/loyverse/auto-sync`),
+  once someone has run the first one. It looks every minute (`Loyverse:AutoSyncCheckSeconds`) for shops whose `LastAttemptUtc` is that long ago, so
+  one that came due while the site was asleep starts when somebody opens it. The last error stays in `LastError`: on the page, the
+  dashboard widget, and in the bell after an hour without a sync that worked.
+- **An automatic sync asks only for what changed** (`updated_at_min` since `SyncedUntilUtc`, less 10 minutes; stock levels then for all stores of
+  those items): 3 or 4 requests, about 5 seconds. It reads everything (a minute for DM's shop) once in 24 hours (`LastFullSyncUtc`), when a
+  new item turns up, after another token was saved, and whenever someone presses Sync now. So what was changed only in Mercurius stays
+  until Loyverse changes that item or until the next full one.
+- **Only what differs is saved**, so a sync that brings nothing new writes nothing to the products or the audit trail. An open dashboard
+  loads its figures again after one (`BellState.LoyverseSynced`).
 - The token lives in `IntegrationSettings` (per tenant + provider), encrypted with the data-protection keys; it is never
   sent back to the browser. `Loyverse:BaseUrl` (config) points elsewhere, `Loyverse:PauseMilliseconds`/`RetryDelaySeconds`
   tune throttling; the E2E suite uses `FakeLoyverseServer` through these.
 - **Re-runnable.** Product = Loyverse *variant*; its id is kept as `Product.SyncId`, so a re-run updates name, SKU,
-  barcode, category (created by name if new), cost, price and low-stock level. Items deleted in Loyverse come over
+  barcode, category (created by name if new), cost, price and low-stock level where they differ. Items deleted in Loyverse come over
   inactive. **Sales**: one `Invoice` per receipt (`LV-<receipt number>`, SyncId derived from the number so it is
   created once, `SourceChannel = "Loyverse"`), lines keep Loyverse's price/cost and a discounted line keeps what was
   charged in `CustomTotalPrice`; a sale of an unknown product is skipped and counted. Loyverse only serves the last 31
@@ -407,7 +420,8 @@ access token; read-only, nothing is ever written to Loyverse). Permission `CONFI
   "Loyverse stock sync" / "... (decrease)" after that. Only items whose stock Loyverse tracks, only when it differs.
   Migration `AddLoyverseStockSyncedUtc` seeds `StockSyncedUtc = LastSyncUtc` for shops that had already synced.
 - Verified against the real account: sales (gross, discounts, net, cost, gross profit), stock units and stock cost value
-  all equal Loyverse's. Tests: `LoyverseSyncTests` (fake Loyverse). Migration `AddIntegrationSettings` (both providers).
+  all equal Loyverse's. Tests: `LoyverseSyncTests` (fake Loyverse). Migrations `AddIntegrationSettings`, `AddNotificationsAndAutoSync` (which
+  turned the automatic sync on for shops already connected).
 
 ### Claude connection (Settings → Claude connection, `/claude-connection`; the MCP address is `/mcp`)
 
@@ -537,8 +551,14 @@ changed a label — don't reintroduce either.
   sync adds new products are named as a warning in its activity list.
 - **Dashboard "Quick order"** (`QuickOrderWidget`, `QuickOrderDialog`, needs `PURCHASE_ORDERS_CREATE`): one item onto a draft
   (`POST api/purchase-orders/{id}/items`) or onto a new draft.
+- **"Add low stock items"** (`LowStockDialog`, `GET api/purchase-orders/low-stock`, `LowStockItems`): what sells and is running out, most urgent
+  first, all ticked, with how many to order; one button puts them on the order. The bell and the dashboard's Stock watch open a new order with
+  it (`purchase-orders/new?lowStock=true`). **The rules are `LowStock` in Mercurius.Shared, for the list, the pop-up and Claude alike**: sold in the
+  last 30 days, and either at the item's own warning or gone within 7 days at that pace; order enough for 1 week, 2 weeks (default) or a month,
+  less what is on an order of the last 14 days (with Loyverse, an order here is never marked received).
+- A line of the form is `PurchaseOrderLine`, which draws itself again only when it changed: a low stock order can have 100 of them.
 - All online only, like creating an order.
-  Tests: `BlazorPurchaseOrderTests`.
+  Tests: `BlazorPurchaseOrderTests`, `LowStockOrderTests` (E2E), `LowStockTests`.
 
 ### The product page, partial edits and who sees a cost (`ProductPage`, `ProductForm`, `ProductDraft`)
 
@@ -564,14 +584,33 @@ changed a label — don't reintroduce either.
 
 - "Adjust stock" on the product page (`ProductStock`, `StockChangeDialog`): the new stock and a reason. With `ADJUSTMENTS_CREATE` or
   `ADJUSTMENTS_APPROVE` it is an `Adjustment` at once. With only `ADJUSTMENTS_REQUEST` (staff) it is a `StockChange`, which moves nothing until someone
-  with `ADJUSTMENTS_APPROVE` approves it under Inventory → Stock Approvals; the dashboard says how many wait. Approving makes the adjustment, recorded
-  by whoever asked and approved by whoever approved.
+  with `ADJUSTMENTS_APPROVE` approves it under Inventory → Stock Approvals; the bell and the approver's phone say that it waits, the bell also tells whoever asked
+  what was decided (next section). Approving makes the adjustment, recorded by whoever asked and approved by whoever approved.
 - It holds the **difference**, not the new stock, so what was sold while it waited stays sold. The list shows the stock before and after, and says so
   when it moved since. It is decided once (a second decision is 409); whoever asked can take it back.
 - The reasons are the business's own, without those the app writes itself (`OwnReasons`: add any new one there), plus a built-in "Stock correction".
 - With Loyverse connected the next sync puts Loyverse's count back; the dialog says so.
 - Offline: asking is queued, and its `Idempotency-Key` keeps a resend from counting twice. Approving, declining and taking back are online only.
   Migration `AddStockChanges`. Tests: `ProductAccessTests` (E2E), `ProductEditingTests`.
+
+### Notifications: the bell and phones (`Services/Notifications`, `NotificationsApiController` at `api/notifications`)
+
+- **The bell** (`Bell` on the server, `BellState` and `Layout/BellMenu` on the device) lists what waits for this person, by their permissions: stock
+  changes, submitted stock counts and purchase orders (of the last 30 days) to approve, a Loyverse sync that has failed for an hour, what is
+  running low, and for whoever asked, the answers of the last 3 days. **Nothing is stored**: it is worked out from the records each time, so
+  what someone else dealt with is gone from every bell. **Something new in it = a few lines in `Bell.GetAsync`**, looked up only with the permission.
+- Open apps ask every 2 minutes with their connection check (`SyncService.CheckBellAsync`), and when it is opened (`fresh=true`). Keep it cheap: what
+  takes longer is cached per business (low stock, 15 minutes). The number counts what waits; an answer counts until the bell was opened
+  (remembered on the device), what is running low never does. Offline it keeps the last list.
+- **On phones** (Web Push; only a stock change that waits for approval, so only for `ADJUSTMENTS_APPROVE`): turned on per device under Account settings →
+  Notifications on this device (`DeviceNotifications`, `NotificationSettings`), with a test button. An iPhone only allows it for Mercurius on its
+  Home Screen (iOS 16.4). Not in the installed Windows and Android apps.
+- `StockChangeAlerts` sends in the background, so whoever asks never waits: the first at once, those of the next 5 minutes together
+  (`Notifications:TogetherSeconds`), and nothing when it has been dealt with. `PushClient` talks to the browser makers' services and to no other
+  address; `WebPush` is the encryption and signing (RFC 8291, 8292), without a library. The key is made on first use (`App_Data/notification-key.txt`).
+- A device (`NotificationDevice`) belongs to who turned it on: signing out, someone else signing in there, a new password or deactivating ends it.
+- Another thing worth a phone alert: like `StockChangeAlerts`, saying what the bell says. Only what someone else waits for.
+- Tests: `NotificationTests` (E2E with a stand-in push service, `FakePushService`), `BellTests`, `PushTests`. Online only.
 
 ### Monthly stock count (Inventory → Monthly Stock Count, `/stock-count`, `StockCountApiController`)
 
@@ -794,12 +833,30 @@ IP, user agent, request path, and a request id (`TraceIdentifier`, so all rows f
 pulled up together), plus a JSON diff of what changed (secrets masked). Updates that change no
 values are skipped; `IsActive` true→false is labeled `Deactivated` (this codebase soft-deletes).
 Things with no EF write of their own are logged explicitly via `IAuditLogger`: web/Blazor/mobile
-sign-in (success, failure, lockout) and sign-out (raw SQL and `ExecuteUpdate`/`ExecuteDelete`
+sign-in (success, failure, lockout) and sign-out, starting a CSV import or a Loyverse sync by hand, downloading
+an app, a database backup or the server's log, and clearing that log (raw SQL and `ExecuteUpdate`/`ExecuteDelete`
 bypass the interceptor, so code using them must log explicitly).
 `AuditLog` is intentionally *not* `ITenantScoped` (failed sign-ins for unknown emails have no
 tenant); `AuditTrailApiController` filters by tenant explicitly. Viewing is gated by the
 `ADMIN - Audit Trail` permission, grantable/revocable per role in Roles management. Reads are not
 audited.
+
+### The server's log (`Services/Logging`, Settings → Logs)
+
+What went wrong or happened on the server, as the audit trail is about who changed what. Everything written to an `ILogger` ends up in it:
+write to one, never to the console or a file, and log every exception that is caught and not passed on.
+
+- **Where it is kept is a setting**, `Logs:Store` in appsettings (read at start): `File` (default: a file a day of JSON lines in `Logs:Folder`, or `logs/` next
+  to the app), `Database` (a table `LogEntries` in Mercurius's own database, which the store makes itself, not a migration) or `Sqlite` (`log.sqlite` in that
+  folder). `Logs:KeepDays` (30). **Another kind = a class of `ILogStore` and a line in `LogStores`.** A store never writes to an `ILogger` itself.
+- `AppLog` saves in the background, twice a second at most, so nobody waits for it. When the store fails, entries go to the files instead.
+- **Requests** (`RequestLogMiddleware`): what changed something or took over 3 seconds (Information), what was refused, with the reason the person was
+  given (Warning; a 401 is Information), what failed (Error). Reads are `Debug`, off by default. Personal data stays out: no query strings, no bodies.
+- **Errors on people's devices** (`DeviceErrors`, `DeviceErrorReporter`): a page or script that breaks is saved on the device and sent to `POST api/device-log`
+  once there is a connection; it is listed as "Browser" or "App".
+- `RequestId` is the audit trail's `CorrelationId`, so what a request changed can be looked up there.
+- `LogStartsAndCrashes` records each start (with the version and where the log is kept) and an error that stops Mercurius.
+- The page covers every business, so it needs `ADMIN_SERVER_LOGS` (`Database Administrator` only). Tests: `LogStoreTests`, `RequestLogTests`, `AdminToolsTests`.
 
 ### Multi-tenancy: several businesses on one system (`MULTITENANCY_ARCHITECTURE.md`)
 
@@ -872,7 +929,8 @@ pages; add a rule there if you rename a route.
   cosmetic; the API is what enforces.
 - **Roles without the dashboard** (`HOME_PAGE`, "Open the dashboard"): the page and `api/dashboard` need it, and the
   sidebar link is hidden without it. "/" is where every sign-in lands, so `Home.razor` sends such a user to
-  `user.StartPage()` (`Access.cs`: Sell, else the first page the role has, else Settings) instead of "no access".
+  `user.StartPage()` (`Access.cs`: Sell, else the first page the role has, else Settings) instead of "no access". The server does the
+  same in Program.cs before preparing the page: a redirect during prerendering ends the request under the layout's running queries.
 - **Links**: in-app links are relative (`products/5`) and resolve against `<base href="/">`.
   Anything served by the server itself (images, QR codes, file downloads such as `/Downloads/Windows`,
   `/api/admin/backups/...`, `/api/logs/.../download`) must be an absolute `/...` path with a full
@@ -937,11 +995,9 @@ Gotchas hit while building it:
   page is visible but its buttons do nothing yet. It also has helpers for MudBlazor
   fields/selects/autocompletes. Fields that aren't `Immediate` only commit on change/blur, so use
   `FillFieldAsync` (fill, then Tab) rather than a bare `FillAsync`. MudTable's *header* row also
-  has class `mud-table-row` — count body rows with `.mud-table-body tr.mud-table-row`. The test
-  server can't start while a local `dotnet run` of Mercurius is up (both open
-  `logs/mercurius_<date>.log` exclusively), so stop that first. There is no self-registration page
-  (the old `/Identity/Account/Register` redirects to sign-in), so the tests create a tenant's
-  admin through Platform Admin.
+  has class `mud-table-row` — count body rows with `.mud-table-body tr.mud-table-row`. There is no
+  self-registration page (the old `/Identity/Account/Register` redirects to sign-in), so the tests
+  create a tenant's admin through Platform Admin.
 
 ### Names in the Settings lists
 

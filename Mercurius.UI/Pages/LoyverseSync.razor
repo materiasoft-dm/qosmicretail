@@ -4,6 +4,7 @@
 @implements IDisposable
 @inject LoyverseApiClient Api
 @inject ISnackbar Snackbar
+@inject IScrollManager ScrollManager
 
 <PageTitle>Loyverse Sync</PageTitle>
 
@@ -90,7 +91,38 @@ else
         {
             <MudAlert Severity="Severity.Error" Class="mt-3">@_syncError</MudAlert>
         }
+        else if (_settings.LastError != null && _status is not { Status: "Running" or "Failed" })
+        {
+            <MudAlert Severity="Severity.Error" Class="mt-3" data-testid="loyverse-last-error">The last sync stopped: @_settings.LastError</MudAlert>
+        }
     </MudPaper>
+
+    @if (_settings.HasToken)
+    {
+        <MudPaper Class="pa-4 mb-4" Elevation="2" Style="max-width:900px;" data-testid="loyverse-auto">
+            <MudText Typo="Typo.h6" Class="mb-1">3. Sync by itself</MudText>
+            <MudText Typo="Typo.body2" Class="mb-3">
+                New sales, stock and changed products come over without pressing anything. Each time it asks Loyverse only for what changed, which
+                takes a few seconds, and once a day it compares everything. It pauses while nobody uses Mercurius and catches up when someone opens it.
+            </MudText>
+            <MudSelect T="int" Value="@(_settings.AutoSyncMinutes ?? 0)" ValueChanged="SaveAutoSyncAsync" Label="How often" Variant="Variant.Outlined"
+                       Margin="Margin.Dense" Disabled="_savingAuto" Style="max-width: 300px;" data-testid="loyverse-auto-minutes">
+                <MudSelectItem T="int" Value="0">Only when I press Sync now</MudSelectItem>
+                @foreach (var minutes in LoyverseAutoSyncTimes.Choices)
+                {
+                    <MudSelectItem T="int" Value="minutes">@LoyverseAutoSyncTimes.Every(minutes)</MudSelectItem>
+                }
+            </MudSelect>
+            @if (_settings.AutoSyncMinutes != null)
+            {
+                <MudText Typo="Typo.caption" Class="d-block mt-2" data-testid="loyverse-next">@NextSync(_settings)</MudText>
+            }
+            @if (_autoError != null)
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-3">@_autoError</MudAlert>
+            }
+        </MudPaper>
+    }
 
     @if (_status is { Status: not "Idle" } status)
     {
@@ -195,6 +227,8 @@ else
     private string _token = string.Empty;
     private string? _tokenError;
     private string? _syncError;
+    private string? _autoError;
+    private bool _savingAuto;
     private bool _replacing;
     private bool _updateStock = true;
     private bool _importSales = true;
@@ -249,7 +283,7 @@ else
         {
             _settings = await Api.GetSettingsAsync();
             _status = await Api.GetStatusAsync();
-            if (IsRunning) _ = PollAsync();
+            _ = PollAsync();
         }
         catch (HttpRequestException)
         {
@@ -287,11 +321,37 @@ else
     {
         _syncError = null;
         var error = await Api.StartAsync(new StartLoyverseSyncRequest { UpdateStock = _updateStock, ImportSales = _importSales, UtcOffsetMinutes = (int)DateTimeOffset.Now.Offset.TotalMinutes });
-        if (error != null) { _syncError = error; return; }
         _status = await Api.GetStatusAsync();
+        if (!IsRunning) _syncError = error; // else it had just started by itself, and that one is shown
         _ = PollAsync();
+
+        if (!IsRunning) return;
+        StateHasChanged();
+        await ScrollManager.ScrollIntoViewAsync(".lv-now", ScrollBehavior.Smooth); // the progress is further down, out of sight on a phone
     }
 
+    private async Task SaveAutoSyncAsync(int minutes)
+    {
+        _autoError = null;
+        _savingAuto = true;
+        try
+        {
+            _autoError = await Api.SaveAutoSyncAsync(minutes == 0 ? null : minutes);
+            _settings = await Api.GetSettingsAsync();
+            if (_autoError == null) Snackbar.Add(minutes == 0 ? "The sync only runs when you press Sync now." : $"The sync runs by itself: {LoyverseAutoSyncTimes.Every(minutes).ToLowerInvariant()}.", Severity.Success);
+        }
+        catch (HttpRequestException) { _autoError = "Could not reach the server."; }
+        finally { _savingAuto = false; }
+    }
+
+    private static string NextSync(LoyverseSettingsDto s)
+    {
+        if (s.LastSyncUtc == null) return "Starts after the first sync: press Sync now.";
+        var next = LoyverseAutoSyncTimes.Next(s.AutoSyncMinutes, s.LastAttemptUtc)!.Value;
+        return next <= DateTime.UtcNow.AddMinutes(1) ? "Next sync: within a minute." : $"Next sync: {LocalTime.FromUtc(next):h:mm tt}.";
+    }
+
+    // Every second while a sync runs, else now and then, because one can start by itself.
     private async Task PollAsync()
     {
         _pollCts?.Cancel();
@@ -301,14 +361,10 @@ else
         {
             while (!token.IsCancellationRequested)
             {
-                await Task.Delay(1000, token);
+                await Task.Delay(IsRunning ? 1000 : 10_000, token);
+                var before = _status?.CompletedAt;
                 _status = await Api.GetStatusAsync();
-                if (!IsRunning)
-                {
-                    _settings = await Api.GetSettingsAsync();
-                    await InvokeAsync(StateHasChanged);
-                    return;
-                }
+                if (_status.CompletedAt != before) _settings = await Api.GetSettingsAsync();
                 await InvokeAsync(StateHasChanged);
             }
         }

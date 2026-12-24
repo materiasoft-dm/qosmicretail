@@ -3,6 +3,7 @@
 @inject StockChangesApiClient Api
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
+@inject SyncService Sync
 @* Stock changes asked for with "Adjust stock" on a product's page. An approver sees everyone's and decides; anyone else sees their own. *@
 
 <PageTitle>Stock Approvals</PageTitle>
@@ -157,6 +158,7 @@ else
     private async Task DoneAsync(string? error, string done)
     {
         Snackbar.Add(error ?? done, error == null ? Severity.Success : Severity.Error);
+        _ = Sync.CheckBellAsync();
         await LoadAsync();
     }
 

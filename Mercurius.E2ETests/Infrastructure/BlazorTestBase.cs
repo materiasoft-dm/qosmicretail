@@ -67,7 +67,8 @@ public abstract class BlazorTestBase : MercuriusTestBase
     /// <summary>Opens a MudSelect by its label and picks an option by its text.</summary>
     protected async Task SelectOptionAsync(string label, string option, ILocator? within = null)
     {
-        await (within ?? Page.Locator("body")).Locator(".mud-select").Filter(new LocatorFilterOptions { Has = Page.Locator($"label:has-text('{label}')") })
+        // Not the .mud-select around it, which is as wide as the page even when the field isn't.
+        await (within ?? Page.Locator("body")).Locator(".mud-select .mud-input-control").Filter(new LocatorFilterOptions { Has = Page.Locator($"label:has-text('{label}')") })
             .First.ClickAsync();
         await Page.Locator(".mud-popover-open .mud-list-item").Filter(new LocatorFilterOptions { HasTextString = option })
             .First.ClickAsync();
@@ -168,6 +169,9 @@ public abstract class BlazorTestBase : MercuriusTestBase
 
     protected async Task<JsonElement> ApiPostAsync(string url, object body) =>
         await JsonOfAsync(await Page.APIRequest.PostAsync(url, new APIRequestContextOptions { DataObject = body }));
+
+    protected async Task<JsonElement> ApiPutAsync(string url, object body) =>
+        await JsonOfAsync(await Page.APIRequest.PutAsync(url, new APIRequestContextOptions { DataObject = body }));
 
     private static async Task<JsonElement> JsonOfAsync(IAPIResponse response)
     {

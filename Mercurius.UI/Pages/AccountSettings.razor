@@ -56,6 +56,11 @@ else
             <div class="mt-4">
                 <PinSettings @bind-HasPin="_profile.HasPin" />
             </div>
+            <AuthorizeView Policy="@ModuleRegistry.Pages.ADJUSTMENTS_APPROVE">
+                <div class="mt-4">
+                    <NotificationSettings />
+                </div>
+            </AuthorizeView>
         </MudItem>
     </MudGrid>
 }

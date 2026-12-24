@@ -10,6 +10,7 @@ using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
 using Mercurius.Services.Admin;
+using Mercurius.Services.Auditing;
 using Mercurius.Shared.Account;
 using Mercurius.Shared.Admin;
 using Mercurius.Shared.Configuration;
@@ -28,11 +29,13 @@ namespace Mercurius.Controllers.Api
     public class DatabaseBackupsApiController : ControllerBase
     {
         private readonly DatabaseBackupService _backupService;
+        private readonly IAuditLogger _audit;
         private readonly bool _isSqliteProvider;
 
-        public DatabaseBackupsApiController(DatabaseBackupService backupService, IConfiguration configuration)
+        public DatabaseBackupsApiController(DatabaseBackupService backupService, IConfiguration configuration, IAuditLogger audit)
         {
             _backupService = backupService;
+            _audit = audit;
             _isSqliteProvider = !string.Equals(configuration.GetValue<string>("DatabaseProvider"), "SqlServer", StringComparison.OrdinalIgnoreCase);
         }
 
@@ -55,7 +58,7 @@ namespace Mercurius.Controllers.Api
         }
 
         [HttpGet("{fileName}")]
-        public IActionResult Download(string fileName)
+        public async Task<IActionResult> Download(string fileName)
         {
             if (!_isSqliteProvider) return NotFound();
 
@@ -67,6 +70,7 @@ namespace Mercurius.Controllers.Api
             {
                 return NotFound();
             }
+            await _audit.LogAsync(AuditActions.BackupDownloaded, $"Downloaded the database backup {Path.GetFileName(path)}"); // it holds every business's data
             return PhysicalFile(path, "application/octet-stream", Path.GetFileName(path));
         }
     }

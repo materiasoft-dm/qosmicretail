@@ -23,5 +23,6 @@ builder.Services.AddAuthenticationStateDeserialization();
 builder.Services.AddScoped<ICurrentUserProfileSource, HttpCurrentUserProfileSource>();
 
 builder.Services.AddMercuriusClientServices();
+builder.Services.AddSingleton<ILoggerProvider>(services => services.GetRequiredService<DeviceErrors>());
 
 await builder.Build().RunAsync();

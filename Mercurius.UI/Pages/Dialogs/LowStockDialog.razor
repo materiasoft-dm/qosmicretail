@@ -1,0 +1,121 @@
+@* "Add low stock items" on a purchase order: what sells and is running out, most urgent first, and how many to order (LowStock). All are ticked. *@
+@inject PurchaseOrdersApiClient Api
+
+<MudDialog>
+    <DialogContent>
+        <div class="lsd" id="lowStockDialog">
+            @if (_failed)
+            {
+                <MudAlert Severity="Severity.Error">The list couldn't be loaded. It needs a connection.</MudAlert>
+            }
+            else if (_items == null)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            else if (_items.Count == 0)
+            {
+                <div class="lsd-none"><i class="bi bi-check2-circle" aria-hidden="true"></i>Nothing @(OnThisOrder.Count > 0 ? "else " : "")is running low.</div>
+            }
+            else
+            {
+                <div class="lsd-help">Items that sell and will run out within a week, or are at their low stock warning. What is already on order is taken off.</div>
+                <div class="lsd-days">
+                    <span id="lowStockDaysLabel">Order enough for</span>
+                    <MudChipSet T="int" @bind-SelectedValue="_days" SelectionMode="SelectionMode.SingleSelection" CheckMark="false" aria-labelledby="lowStockDaysLabel">
+                        @foreach (var days in LowStock.EnoughForDays)
+                        {
+                            <MudChip Value="days" Color="Color.Primary" Variant="Variant.Outlined">@Describe(days)</MudChip>
+                        }
+                    </MudChipSet>
+                </div>
+                <MudCheckBox T="bool?" TriState="true" Value="@AllChosen" ValueChanged="@((bool? _) => ChooseAll())" Color="Color.Primary" Class="lsd-all" id="lowStockAll">
+                    <span class="lsd-count">@(_chosen.Count == _items.Count ? $"All {_items.Count:N0}" : $"{_chosen.Count:N0} of {_items.Count:N0}") chosen</span>
+                </MudCheckBox>
+                <ul class="lsd-list">
+                    @foreach (var item in _more.Take(_items))
+                    {
+                        <li @key="item.ProductId" data-product="@item.ProductCode">
+                            <MudCheckBox T="bool" Value="@_chosen.Contains(item.ProductId)" ValueChanged="@(on => Choose(item.ProductId, on))" Color="Color.Primary" Class="lsd-item">
+                                <span class="lsd-text">
+                                    <span class="lsd-name">@item.ProductName</span>
+                                    <span class="lsd-why">@Why(item)</span>
+                                </span>
+                            </MudCheckBox>
+                            <span class="lsd-quantity"><strong>@LowStock.ToOrder(item, _days).ToString("N0")</strong> to order</span>
+                        </li>
+                    }
+                </ul>
+                @if (_items.Count > _more.Shown)
+                {
+                    <InfiniteScroll Shown="_more.Shown" Total="_items.Count" OnLoadMore="_more.LoadMoreAsync" />
+                }
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        @if (_chosen.Count > 0 && Total is decimal total)
+        {
+            <div class="lsd-total">About <strong>@Money.Format(total)</strong></div>
+        }
+        <BusyButton OnClick="@(() => Dialog.Cancel())">Cancel</BusyButton>
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_chosen.Count == 0)" OnClick="Add" id="addLowStockItems">
+            @(_chosen.Count == 0 ? "Add items" : $"Add {_chosen.Count:N0} {(_chosen.Count == 1 ? "item" : "items")}")
+        </BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    public record Line(LowStockItemDto Item, int Quantity);
+
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter] public HashSet<int> OnThisOrder { get; set; } = new();
+
+    private List<LowStockItemDto>? _items;
+    private readonly HashSet<int> _chosen = new();
+    private readonly ClientInfinite _more = new();
+    private int _days = LowStock.DefaultEnoughForDays;
+    private bool _failed;
+
+    // Null when cancelled.
+    public static async Task<List<Line>?> ShowAsync(IDialogService dialogs, IEnumerable<int> onThisOrder)
+    {
+        var parameters = new DialogParameters<LowStockDialog> { { d => d.OnThisOrder, onThisOrder.ToHashSet() } };
+        var dialog = await dialogs.ShowAsync<LowStockDialog>("Running low", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        return await dialog.Result is { Canceled: false, Data: List<Line> lines } ? lines : null;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _items = (await Api.GetLowStockAsync()).Where(i => !OnThisOrder.Contains(i.ProductId)).ToList();
+            _chosen.UnionWith(_items.Select(i => i.ProductId));
+        }
+        catch (HttpRequestException)
+        {
+            _failed = true;
+        }
+    }
+
+    private IEnumerable<LowStockItemDto> Chosen => (_items ?? new()).Where(i => _chosen.Contains(i.ProductId));
+    private bool? AllChosen => _chosen.Count == 0 ? false : _chosen.Count == _items!.Count ? true : null;
+    // The costs are only sent to someone who may see them.
+    private decimal? Total => Chosen.Any(i => i.UnitCost != null) ? Chosen.Sum(i => (i.UnitCost ?? 0) * LowStock.ToOrder(i, _days)) : null;
+
+    private static string Describe(int days) => days switch { 7 => "1 week", 14 => "2 weeks", 30 => "1 month", _ => $"{days} days" };
+
+    private static string Why(LowStockItemDto item) =>
+        $"{(item.Stock > 0 ? $"{item.Stock:0.##} left" : "None left")}, {item.Sold:0.##} sold in {LowStock.SalesDays} days{(item.OnOrder > 0 ? $", {item.OnOrder:0.##} on order" : "")}";
+
+    private void Choose(int productId, bool on)
+    {
+        if (on) _chosen.Add(productId); else _chosen.Remove(productId);
+    }
+
+    private void ChooseAll()
+    {
+        if (_chosen.Count == _items!.Count) _chosen.Clear(); else _chosen.UnionWith(_items.Select(i => i.ProductId));
+    }
+
+    private void Add() => Dialog.Close(DialogResult.Ok(Chosen.Select(i => new Line(i, LowStock.ToOrder(i, _days))).ToList()));
+}

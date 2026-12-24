@@ -3,6 +3,7 @@ using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
+using Mercurius.Services.Auditing;
 using Mercurius.Services.Loyverse;
 using Mercurius.Shared.Loyverse;
 using Microsoft.AspNetCore.Authorization;
@@ -24,12 +25,13 @@ namespace Mercurius.Controllers.Api
         private readonly LoyverseSyncService _sync;
         private readonly LoyverseClient _client;
         private readonly LoyverseSyncTracker _tracker;
-        private readonly LoyverseSyncQueue _queue;
+        private readonly IAuditLogger _audit;
+        private readonly ILogger<LoyverseApiController> _logger;
 
         public LoyverseApiController(IUnitOfWork unitOfWork, LoyverseSyncService sync, LoyverseClient client,
-            LoyverseSyncTracker tracker, LoyverseSyncQueue queue)
+            LoyverseSyncTracker tracker, IAuditLogger audit, ILogger<LoyverseApiController> logger)
         {
-            _unitOfWork = unitOfWork; _sync = sync; _client = client; _tracker = tracker; _queue = queue;
+            _unitOfWork = unitOfWork; _sync = sync; _client = client; _tracker = tracker; _audit = audit; _logger = logger;
         }
 
         private int TenantId => int.TryParse(User.FindFirstValue(MercuriusClaimTypes.TenantId), out var id) ? id : 0;
@@ -46,7 +48,10 @@ namespace Mercurius.Controllers.Api
             {
                 HasToken = !string.IsNullOrEmpty(setting?.ProtectedToken),
                 LastSyncUtc = setting?.LastSyncUtc,
-                LastSyncSummary = setting?.LastSyncSummary
+                LastSyncSummary = setting?.LastSyncSummary,
+                LastError = setting?.LastError,
+                LastAttemptUtc = setting?.LastAttemptUtc,
+                AutoSyncMinutes = setting?.AutoSyncMinutes
             });
         }
 
@@ -59,12 +64,27 @@ namespace Mercurius.Controllers.Api
             var setting = await FindSettingAsync(ct);
             if (setting == null)
             {
-                setting = new IntegrationSetting { Provider = LoyverseSyncService.Provider };
+                setting = new IntegrationSetting { Provider = LoyverseSyncService.Provider, AutoSyncMinutes = LoyverseAutoSyncTimes.Default };
                 await _unitOfWork.Repository<IntegrationSetting>().AddAsync(setting, ct);
             }
             setting.ProtectedToken = _sync.Protect(token);
+            setting.SyncedUntilUtc = null; // it can be another shop's: the next sync reads everything
+            setting.LastError = null;
             setting.UpdatedUtc = DateTime.UtcNow;
             if (setting.Id != 0) await _unitOfWork.Repository<IntegrationSetting>().UpdateAsync(setting, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return NoContent();
+        }
+
+        [HttpPut("auto-sync")]
+        public async Task<IActionResult> SaveAutoSync([FromBody] SaveLoyverseAutoSyncRequest request, CancellationToken ct)
+        {
+            if (request.Minutes is int minutes && !LoyverseAutoSyncTimes.Choices.Contains(minutes)) return BadRequest(new { error = "Choose how often from the list." });
+            if (await FindSettingAsync(ct) is not { } setting) return BadRequest(new { error = "Save a Loyverse access token first." });
+            if (setting.AutoSyncMinutes == null) setting.LastAttemptUtc = null; // switched on: the first one starts within a minute
+            setting.AutoSyncMinutes = request.Minutes;
+            setting.UpdatedUtc = DateTime.UtcNow;
+            await _unitOfWork.Repository<IntegrationSetting>().UpdateAsync(setting, ct);
             await _unitOfWork.SaveChangesAsync(ct);
             return NoContent();
         }
@@ -95,10 +115,12 @@ namespace Mercurius.Controllers.Api
             }
             catch (LoyverseAuthException ex)
             {
+                _logger.LogWarning("Loyverse connection test: the access token was refused");
                 return Ok(new LoyverseConnectionDto { Ok = false, Error = ex.Message });
             }
-            catch (HttpRequestException)
+            catch (HttpRequestException ex)
             {
+                _logger.LogWarning(ex, "Loyverse connection test: Loyverse could not be reached");
                 return Ok(new LoyverseConnectionDto { Ok = false, Error = "Could not reach Loyverse. Check the connection and try again." });
             }
         }
@@ -107,10 +129,7 @@ namespace Mercurius.Controllers.Api
         public async Task<IActionResult> Start([FromBody] StartLoyverseSyncRequest? request, CancellationToken ct)
         {
             request ??= new StartLoyverseSyncRequest();
-            if (await _sync.GetTokenAsync(TenantId, ct) == null) return BadRequest(new { error = "Save a Loyverse access token first." });
-            if (!_tracker.TryStart(TenantId)) return Conflict(new { error = "A sync is already running." });
-
-            await _queue.EnqueueAsync(new LoyverseSyncJob
+            var job = new LoyverseSyncJob
             {
                 TenantId = TenantId,
                 UserId = UserId,
@@ -119,7 +138,11 @@ namespace Mercurius.Controllers.Api
                 ImportSales = request.ImportSales,
                 UtcOffsetMinutes = Math.Clamp(request.UtcOffsetMinutes
                     ?? (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).TotalMinutes, -14 * 60, 14 * 60)
-            }, ct);
+            };
+            var result = await _sync.StartAsync(job, ct);
+            if (result == LoyverseSyncService.StartResult.NoToken) return BadRequest(new { error = "Save a Loyverse access token first." });
+            if (result == LoyverseSyncService.StartResult.AlreadyRunning) return Conflict(new { error = "A sync is already running." });
+            await _audit.LogAsync(AuditActions.LoyverseSyncStarted, "Started the Loyverse sync", request, ct: ct);
             return Accepted();
         }
 

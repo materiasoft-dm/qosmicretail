@@ -1,0 +1,98 @@
+@* Account settings → Notifications on this device: turn them on or off here, and send a test. For whoever approves stock changes, the only thing
+   sent to phones so far. Online only (DeviceNotifications). *@
+@inject DeviceNotifications Notifications
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<div id="notifications" tabindex="-1" @ref="_card" style="outline: none; scroll-margin-top: 80px;">
+<MudPaper Class="pa-4" Elevation="2">
+    <MudText Typo="Typo.h6" Class="mb-1">Notifications on this device</MudText>
+    <MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+        When a stock change waits for your approval, this device tells you, also when Mercurius is closed. Turn them on for each phone or computer you want them on.
+    </MudText>
+    @switch (_state)
+    {
+        case null:
+            <MudSkeleton Width="60%" />
+            break;
+        case DeviceNotifications.On:
+            <div class="d-flex align-center flex-wrap gap-2">
+                <MudChip T="string" Color="Color.Success" Size="Size.Small" Icon="@Icons.Material.Filled.Check" data-testid="notifications-on">On</MudChip>
+                <BusyButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" OnClick="TestAsync" id="testNotification">Send a test</BusyButton>
+                <BusyButton Variant="Variant.Text" Size="Size.Small" OnClick="TurnOffAsync" id="turnOffNotifications">Turn off</BusyButton>
+            </div>
+            break;
+        case DeviceNotifications.Off:
+            <BusyButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Notifications" OnClick="TurnOnAsync" id="turnOnNotifications">Turn on</BusyButton>
+            break;
+        case DeviceNotifications.NeedsHomeScreen:
+            <MudAlert Severity="Severity.Info" Dense="true" data-testid="notifications-home-screen">
+                An iPhone only shows notifications from apps on its Home Screen. In Safari tap <i class="bi bi-box-arrow-up"></i> Share, then
+                Add to Home Screen. Open Mercurius from there and come back to this page.
+            </MudAlert>
+            break;
+        case DeviceNotifications.Blocked:
+            <MudAlert Severity="Severity.Warning" Dense="true" data-testid="notifications-blocked">
+                Notifications from Mercurius are blocked on this device. Allow them in its settings (on an iPhone: Settings, Notifications, Mercurius), then open this page again.
+            </MudAlert>
+            break;
+        default:
+            <MudAlert Severity="Severity.Info" Dense="true" data-testid="notifications-unsupported">
+                Mercurius can't show notifications here. Use a phone with Mercurius on its Home Screen, or Chrome or Edge on a computer.
+            </MudAlert>
+            break;
+    }
+    @if (_error != null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="mt-3" id="notificationsError">@_error</MudAlert>
+    }
+</MudPaper>
+</div>
+
+@code {
+    private ElementReference _card;
+    private string? _state;
+    private string? _error;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (RendererInfo.IsInteractive) await RefreshAsync();
+    }
+
+    // The bell links straight here, and on a phone this is far down the page.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Nav.Uri.EndsWith("#notifications")) await _card.FocusAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        try { _state = await Notifications.GetStateAsync(); }
+        catch (HttpRequestException) { _error = "This needs a connection."; }
+    }
+
+    private async Task TurnOnAsync()
+    {
+        _error = null;
+        try { _error = await Notifications.TurnOnAsync(); }
+        catch (HttpRequestException) { _error = "Could not reach the server. Try again."; }
+        await RefreshAsync();
+        if (_state == DeviceNotifications.On) Snackbar.Add("Notifications are on. Send a test to see one.", Severity.Success);
+    }
+
+    private async Task TestAsync()
+    {
+        _error = null;
+        try { _error = await Notifications.TestAsync(); }
+        catch (HttpRequestException) { _error = "Could not reach the server. Try again."; }
+        if (_error == null) Snackbar.Add("Sent. It should appear within a few seconds.", Severity.Success);
+    }
+
+    private async Task TurnOffAsync()
+    {
+        _error = null;
+        try { await Notifications.TurnOffAsync(); }
+        catch (HttpRequestException) { /* off here; the server finds out when it sends the next one */ }
+        await RefreshAsync();
+    }
+}

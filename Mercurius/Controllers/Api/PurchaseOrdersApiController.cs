@@ -174,6 +174,12 @@ namespace Mercurius.Controllers.Api
             return Ok(items);
         }
 
+        // What sells and is running out, most urgent first: "Add low stock items" on the order form (LowStock has the rule and the quantities).
+        [HttpGet("low-stock")]
+        [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE)]
+        public async Task<ActionResult<List<LowStockItemDto>>> GetLowStock(CancellationToken ct = default) =>
+            Ok(await LowStockItems.GetAsync(_unitOfWork, User.SeesCost(), ct));
+
         [HttpPost]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE)]
         public async Task<IActionResult> Create(CreatePurchaseOrderRequest request, CancellationToken ct = default)

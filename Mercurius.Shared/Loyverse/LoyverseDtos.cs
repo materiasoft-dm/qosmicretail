@@ -6,6 +6,28 @@ namespace Mercurius.Shared.Loyverse
         public bool HasToken { get; set; }
         public DateTime? LastSyncUtc { get; set; }
         public string? LastSyncSummary { get; set; }
+        /// <summary>Why the last sync stopped. Null when it worked.</summary>
+        public string? LastError { get; set; }
+        /// <summary>When a sync last started, whether or not it worked.</summary>
+        public DateTime? LastAttemptUtc { get; set; }
+        /// <summary>How often it runs by itself (<see cref="LoyverseAutoSyncTimes.Choices"/>). Null: only when someone starts it.</summary>
+        public int? AutoSyncMinutes { get; set; }
+    }
+
+    public class SaveLoyverseAutoSyncRequest
+    {
+        public int? Minutes { get; set; }
+    }
+
+    public static class LoyverseAutoSyncTimes
+    {
+        public const int Default = 15;
+        public static readonly int[] Choices = { 5, 15, 30, 60 };
+        public static string Every(int minutes) => minutes == 60 ? "Every hour" : $"Every {minutes} minutes";
+
+        /// <summary>When the next sync is due. Null when it doesn't run by itself.</summary>
+        public static DateTime? Next(int? minutes, DateTime? lastAttemptUtc) =>
+            minutes is int every ? lastAttemptUtc?.AddMinutes(every) ?? DateTime.MinValue : null;
     }
 
     public class SaveLoyverseTokenRequest

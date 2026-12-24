@@ -38,13 +38,23 @@ namespace Mercurius.Controllers.Api
         private readonly IUnitOfWork _unitOfWork;
         private readonly Mercurius.Services.SaleRecorder _saleRecorder;
         private readonly Mercurius.Services.UserPermissions _userPermissions;
+        private readonly ILogger<SyncController> _logger;
         private HashSet<string>? _permissions;
 
-        public SyncController(IUnitOfWork unitOfWork, Mercurius.Services.SaleRecorder saleRecorder, Mercurius.Services.UserPermissions userPermissions)
+        public SyncController(IUnitOfWork unitOfWork, Mercurius.Services.SaleRecorder saleRecorder, Mercurius.Services.UserPermissions userPermissions,
+            ILogger<SyncController> logger)
         {
             _unitOfWork = unitOfWork;
             _saleRecorder = saleRecorder;
             _userPermissions = userPermissions;
+            _logger = logger;
+        }
+
+        // The request itself succeeds whatever happened to each item, so an item that wasn't saved is logged here.
+        private SyncPushResultItem Refused(Guid syncId, string error, Exception? exception = null)
+        {
+            _logger.LogWarning(exception, "Not saved from a device, {SyncId}: {Error}", syncId, error);
+            return new SyncPushResultItem { SyncId = syncId, Error = error };
         }
 
         private Guid CurrentUserId =>
@@ -141,12 +151,12 @@ namespace Mercurius.Controllers.Api
                     // Without this, anyone who could sign in to the app could change sale prices.
                     if (existing != null && !await CanAsync(Mercurius.Common.ModuleRegistry.Pages.PRODUCTS_EDIT))
                     {
-                        results.Add(new SyncPushResultItem { SyncId = item.SyncId, Error = "This account isn't allowed to edit products." });
+                        results.Add(Refused(item.SyncId, "This account isn't allowed to edit products."));
                         continue;
                     }
                     if (existing == null && !await CanAsync(Mercurius.Common.ModuleRegistry.Pages.PRODUCTS_CREATE))
                     {
-                        results.Add(new SyncPushResultItem { SyncId = item.SyncId, Error = "This account isn't allowed to add products." });
+                        results.Add(Refused(item.SyncId, "This account isn't allowed to add products."));
                         continue;
                     }
 
@@ -229,7 +239,7 @@ namespace Mercurius.Controllers.Api
                     // A failed save leaves its entities tracked, and the next product's SaveChanges
                     // would re-attempt them: one bad product made every later one fail too.
                     _unitOfWork.DiscardChanges();
-                    results.Add(new SyncPushResultItem { SyncId = item.SyncId, Error = PushError(ex) });
+                    results.Add(Refused(item.SyncId, PushError(ex), ex));
                 }
             }
 
@@ -443,13 +453,13 @@ namespace Mercurius.Controllers.Api
 
                     if (!canSell)
                     {
-                        results.Add(new SyncPushResultItem { SyncId = item.SyncId, Error = "This account isn't allowed to make sales." });
+                        results.Add(Refused(item.SyncId, "This account isn't allowed to make sales."));
                         continue;
                     }
                     if (item.Items.Count == 0 || item.Items.Any(i => i.Quantity <= 0))
                     {
                         // A zero or negative quantity would put stock back on the shelf.
-                        results.Add(new SyncPushResultItem { SyncId = item.SyncId, Error = "Every item in a sale needs a quantity above zero." });
+                        results.Add(Refused(item.SyncId, "Every item in a sale needs a quantity above zero."));
                         continue;
                     }
 
@@ -548,7 +558,7 @@ namespace Mercurius.Controllers.Api
                         // so this sale's half-built rows aren't re-attempted by the next sale's save.
                         try { await _unitOfWork.RollbackTransactionAsync(CancellationToken.None); } catch { /* best-effort */ }
                     }
-                    results.Add(new SyncPushResultItem { SyncId = item.SyncId, Error = PushError(ex) });
+                    results.Add(Refused(item.SyncId, PushError(ex), ex));
                 }
             }
 

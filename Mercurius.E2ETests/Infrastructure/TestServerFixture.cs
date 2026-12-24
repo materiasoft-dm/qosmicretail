@@ -21,6 +21,7 @@ public class TestServerFixture : IAsyncLifetime
     /// <summary>Stands in for Loyverse so the sync can be tested; the app is pointed at it below.</summary>
     public FakeLoyverseServer FakeLoyverse { get; } = new();
     public FakeAnthropicServer FakeAnthropic { get; } = new();
+    public FakePushService FakePush { get; } = new();
 
     private Process? _process;
     private TestDatabase? _database;
@@ -30,6 +31,8 @@ public class TestServerFixture : IAsyncLifetime
     public string AppDirectory { get; private set; } = "";
     // Product photos uploaded during the run (per-business folders), deleted on teardown.
     private readonly string _imagesDir = Path.Combine(Path.GetTempPath(), $"mercurius-e2e-images-{Guid.NewGuid():N}");
+    // The app's own log (Settings → Logs) of this run, so a developer's isn't read or cleared; deleted too.
+    private readonly string _logsDir = Path.Combine(Path.GetTempPath(), $"mercurius-e2e-logs-{Guid.NewGuid():N}");
 
     public async Task InitializeAsync()
     {
@@ -75,7 +78,11 @@ public class TestServerFixture : IAsyncLifetime
         psi.Environment["Gemini__BaseUrl"] = FakeAnthropic.BaseUrl + "/v1beta/openai";
         psi.Environment["Gemini__ApiKey"] = "";
         psi.Environment["Loyverse__PauseMilliseconds"] = "0";
+        psi.Environment["Loyverse__AutoSyncCheckSeconds"] = "1";
+        psi.Environment["Notifications__TestService"] = FakePush.BaseUrl;
+        psi.Environment["Notifications__TogetherSeconds"] = "2";
         psi.Environment["ProductImages__Path"] = _imagesDir;
+        psi.Environment["Logs__Folder"] = _logsDir;
 
         _process = Process.Start(psi) ?? throw new InvalidOperationException("Failed to start Mercurius process.");
 
@@ -160,10 +167,14 @@ public class TestServerFixture : IAsyncLifetime
     {
         FakeLoyverse.Dispose();
         FakeAnthropic.Dispose();
+        FakePush.Dispose();
         await StopAsync();
 
         if (_database != null) await _database.DeleteAsync();
-        try { if (Directory.Exists(_imagesDir)) Directory.Delete(_imagesDir, recursive: true); } catch { /* best-effort cleanup */ }
+        foreach (var folder in new[] { _imagesDir, _logsDir })
+        {
+            try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); } catch { /* best-effort cleanup */ }
+        }
     }
 
     /// <summary>Terminates the test server, if it's still running.</summary>

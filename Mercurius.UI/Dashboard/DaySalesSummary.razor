@@ -1,6 +1,8 @@
 @* Sales for a selectable period at this branch, compared with the previous period. *@
 @using Mercurius.Shared.Dashboard
+@implements IDisposable
 @inject DashboardApiClient Api
+@inject BellState Bell
 
 <div class="day-nav">
     <MudIconButton Icon="@Icons.Material.Filled.ChevronLeft" aria-label="@($"Previous {PeriodName}")"
@@ -148,7 +150,27 @@ else
     /// <summary>day, week, month or year. The picker sits in the card's title row (Home.razor).</summary>
     [Parameter] public string Period { get; set; } = "day";
 
-    protected override Task OnInitializedAsync() { _period = Period; return GoToAsync(Today); }
+    protected override Task OnInitializedAsync()
+    {
+        _period = Period;
+        Bell.LoyverseSynced += OnLoyverseSynced;
+        return GoToAsync(Today);
+    }
+
+    public void Dispose() => Bell.LoyverseSynced -= OnLoyverseSynced;
+
+    // The same period with the new sales in it, in place of what is shown.
+    private void OnLoyverseSynced() => _ = InvokeAsync(async () =>
+    {
+        var request = _request;
+        try
+        {
+            if (await Api.GetDayAsync(_day == Today ? null : _day, _period) is not { } result || request != _request) return;
+            _s = result;
+            StateHasChanged();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { }
+    });
 
     protected override Task OnParametersSetAsync()
     {

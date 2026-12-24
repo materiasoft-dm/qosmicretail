@@ -600,6 +600,7 @@ else
 
     private async Task AfterStatusChangeAsync()
     {
+        _ = Sync.CheckBellAsync();
         await LoadMonthsAsync();
         _filter = DefaultFilter(_months.FirstOrDefault(m => m.Period == _period)?.Status);
         await ReloadAsync(newMonth: true);

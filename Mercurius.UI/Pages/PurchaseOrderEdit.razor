@@ -52,10 +52,16 @@ else
         <section class="po-card">
             <div class="po-section-head">
                 <h2>Items@(_lines.Count > 0 ? $" ({_lines.Count})" : "")</h2>
-                @if (_canCreateProduct)
-                {
-                    <BusyButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PostAdd" OnClick="NewProductAsync">Create new item</BusyButton>
-                }
+                <div class="po-add">
+                    @if (_canAddLowStock)
+                    {
+                        <BusyButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PlaylistAdd" OnClick="AddLowStockAsync" id="addLowStock">Add low stock items</BusyButton>
+                    }
+                    @if (_canCreateProduct)
+                    {
+                        <BusyButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" StartIcon="@Icons.Material.Filled.PostAdd" OnClick="NewProductAsync">Create new item</BusyButton>
+                    }
+                </div>
             </div>
             <MudAutocomplete T="ProductOptionDto" @ref="_search" Value="null" ValueChanged="AddProductAsync" SearchFunc="SearchProductsAsync" ToStringFunc="DescribeProduct"
                              Label="Add an item" Placeholder="Name, SKU or barcode" Variant="Variant.Outlined" AdornmentIcon="@Icons.Material.Filled.Search"
@@ -77,37 +83,16 @@ else
             }
             else
             {
-                <ul class="po-lines @(_seesCost ? "" : "po-no-cost")">
-                    @foreach (var line in _lines)
+                <ul class="po-lines">
+                    @foreach (var line in _more.Take(_lines))
                     {
-                        <li class="po-line" @key="line" data-product="@line.Product.ProductCode">
-                            <div class="po-name">
-                                <span>@line.Product.Name</span>
-                                <span class="po-sku">@line.Product.ProductCode</span>
-                            </div>
-                            <MudIconButton Class="po-remove" Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="@($"Remove {line.Product.Name}")"
-                                           OnClick="@(() => _lines.Remove(line))" />
-                            <div class="po-qty">
-                                <MudIconButton Icon="@Icons.Material.Filled.Remove" aria-label="@($"One less {line.Product.Name}")" Disabled="@(line.Quantity <= 1)"
-                                               OnClick="@(() => line.Quantity = Math.Max(1, line.Quantity - 1))" />
-                                <MudNumericField T="decimal" @bind-Value="line.Quantity" Label="Quantity" Min="0" Format="0.##" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                                 HideSpinButtons="true" Immediate="true" InputMode="@(InputMode.@decimal)" />
-                                <MudIconButton Icon="@Icons.Material.Filled.Add" aria-label="@($"One more {line.Product.Name}")" OnClick="@(() => line.Quantity++)" />
-                            </div>
-                            @if (_seesCost)
-                            {
-                                <div class="po-cost">
-                                    <MudNumericField T="decimal?" @bind-Value="line.EstimatedUnitCost" Label="Unit cost" Min="0" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense"
-                                                     HideSpinButtons="true" InputMode="@(InputMode.@decimal)" />
-                                </div>
-                                <div class="po-line-total">
-                                    <span class="po-line-label">Line total</span>
-                                    <strong>@(line.EstimatedUnitCost.HasValue ? Money.Format(line.EstimatedUnitCost.Value * line.Quantity) : "–")</strong>
-                                </div>
-                            }
-                        </li>
+                        <PurchaseOrderLine @key="line" Line="line" SeesCost="_seesCost" OnChanged="StateHasChanged" OnRemove="@(() => _lines.Remove(line))" />
                     }
                 </ul>
+                @if (_lines.Count > _more.Shown)
+                {
+                    <InfiniteScroll Shown="_more.Shown" Total="_lines.Count" OnLoadMore="_more.LoadMoreAsync" />
+                }
             }
         </section>
 
@@ -144,12 +129,17 @@ else
 
 @code {
     [Parameter] public int Id { get; set; }
+    // The bell and the dashboard link here with ?lowStock=true: the list of what is running low opens by itself.
+    [SupplyParameterFromQuery(Name = "lowStock")] public bool StartsWithLowStock { get; set; }
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
 
     private bool IsNew => Id <= 0;
     // One page, two routes with different permissions: creating needs Create, editing needs Edit.
     private bool _accessDenied;
     private bool _canCreateProduct;
+    private bool _canAddLowStock;
+    private int? _shownId;
+    private bool _choosingLowStock;
     // Without it the costs aren't sent here either, and the server keeps the ones already on the order.
     private bool _seesCost;
     private bool _isDraft;
@@ -163,18 +153,12 @@ else
     private int? _supplierId;
     private string? _notes;
     // Newest first, so an item just added shows right under the search box. Saved in the order they were added.
-    private List<LineModel> _lines = new();
+    private List<PurchaseOrderLine.Model> _lines = new();
+    private readonly ClientInfinite _more = new();
     private MudAutocomplete<ProductOptionDto>? _search;
     private string? _unmatchedSearch;
 
     private decimal EstimatedTotal => _lines.Sum(l => (l.EstimatedUnitCost ?? 0m) * l.Quantity);
-
-    private sealed class LineModel
-    {
-        public required ProductOptionDto Product { get; init; }
-        public decimal Quantity { get; set; } = 1;
-        public decimal? EstimatedUnitCost { get; set; }
-    }
 
     public override Task SetParametersAsync(ParameterView parameters)
     {
@@ -187,8 +171,24 @@ else
     protected override async Task OnParametersSetAsync()
     {
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
+        // Only when another order is opened: a change of what follows the "?" mustn't clear what was typed.
+        if (_shownId != Id)
+        {
+            _shownId = Id;
+            await LoadAsync();
+        }
+        if (IsNew && StartsWithLowStock && _canAddLowStock && !_choosingLowStock)
+        {
+            StateHasChanged();
+            await AddLowStockAsync();
+        }
+    }
+
+    private async Task LoadAsync()
+    {
         _loading = true;
         _notFound = false;
+        _more.Reset();
         _lockedStatus = null;
         _error = null;
 
@@ -204,6 +204,7 @@ else
         }
 
         _canCreateProduct = QuickProductDialog.Allowed(user);
+        _canAddLowStock = user.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE);
         _seesCost = user.SeesCost();
         _suppliers = await Api.GetSuppliersAsync();
 
@@ -244,7 +245,7 @@ else
             _suppliers.Add(new SupplierOptionDto { Id = order.SupplierId, Name = order.SupplierName });
         }
         _notes = order.Notes;
-        _lines = order.Items.Select(i => new LineModel
+        _lines = order.Items.Select(i => new PurchaseOrderLine.Model
         {
             Product = new ProductOptionDto { Id = i.ProductId, Name = i.ProductName, ProductCode = i.ProductCode },
             Quantity = i.Quantity,
@@ -277,7 +278,7 @@ else
             Snackbar.Add($"{product.Name} is already on this order. Quantity is now {line.Quantity:0.##}.", Severity.Info);
             return;
         }
-        _lines.Insert(0, new LineModel { Product = product, EstimatedUnitCost = cost });
+        _lines.Insert(0, new PurchaseOrderLine.Model { Product = product, EstimatedUnitCost = cost });
     }
 
     // For an item that isn't in Products yet: creates it in a dialog and puts it on the order.
@@ -289,6 +290,22 @@ else
         _unmatchedSearch = null;
         if (_search != null) await _search.ClearAsync();
         AddLine(created.Product, created.CostPrice);
+    }
+
+    private async Task AddLowStockAsync()
+    {
+        _choosingLowStock = true;
+        var picked = await LowStockDialog.ShowAsync(DialogService, _lines.Select(l => l.Product.Id));
+        _choosingLowStock = false;
+        // Out of the address again, or the same link in the bell would do nothing a second time.
+        if (Nav.Uri.EndsWith("new?lowStock=true")) Nav.NavigateTo("purchase-orders/new", replace: true);
+        if (picked == null) return;
+        _lines.InsertRange(0, picked.Select(p => new PurchaseOrderLine.Model
+        {
+            Product = new ProductOptionDto { Id = p.Item.ProductId, Name = p.Item.ProductName, ProductCode = p.Item.ProductCode },
+            Quantity = p.Quantity,
+            EstimatedUnitCost = p.Item.UnitCost
+        }));
     }
 
     private static string DescribeProduct(ProductOptionDto? product) =>

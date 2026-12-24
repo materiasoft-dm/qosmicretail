@@ -26,7 +26,7 @@ namespace Mercurius.Client.Services
         public bool FieldsChanged => Values.Of(Product) != _loaded;
         public bool PriceChanged => Product.CurrentSalePrice != _loaded.SalePrice;
 
-        /// <summary>One of the values Loyverse keeps was changed: a business connected to it gets Loyverse's back at the next sync.</summary>
+        /// <summary>One of the values Loyverse keeps was changed: a business connected to it gets Loyverse's back at a later sync.</summary>
         public bool LoyverseReplacesIt => LoyverseValues(Values.Of(Product)) != LoyverseValues(_loaded);
 
         public CreateProductRequest ToCreate() => new()

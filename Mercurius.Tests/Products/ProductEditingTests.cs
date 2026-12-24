@@ -5,6 +5,7 @@ using Mercurius.Controllers.Api;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
+using Mercurius.Services.Notifications;
 using Mercurius.Shared.Adjustments;
 using Mercurius.Shared.Common;
 using Mercurius.Shared.GCash;
@@ -14,6 +15,8 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 using P = Mercurius.Common.ModuleRegistry.Pages;
 
@@ -33,6 +36,8 @@ namespace Mercurius.Tests.Products
         private readonly MercuriusDbContext _context;
         private readonly IUnitOfWork _uow;
         private readonly BatchPricingService _batches = new();
+        // Not running: what is asked for is only noted.
+        private readonly StockChangeAlerts _alerts = new(null!, null!, null!, new ConfigurationBuilder().Build(), NullLogger<StockChangeAlerts>.Instance);
         private readonly int _product;
 
         public ProductEditingTests()
@@ -85,7 +90,7 @@ namespace Mercurius.Tests.Products
 
         private ProductsApiController Products(params string[] pages) => new(_uow, null!, null!, null!, _batches) { ControllerContext = As(Ghen, pages) };
         private PurchaseOrdersApiController Orders(params string[] pages) => new(_uow) { ControllerContext = As(Ghen, pages) };
-        private StockChangesApiController Stock(Guid user, params string[] pages) => new(_uow, new AdjustmentService(_uow, _batches)) { ControllerContext = As(user, pages) };
+        private StockChangesApiController Stock(Guid user, params string[] pages) => new(_uow, new AdjustmentService(_uow, _batches), _alerts) { ControllerContext = As(user, pages) };
 
         private Product Saved => _context.Products.AsNoTracking().Single(p => p.Id == _product);
         private decimal[] BatchPrices => _context.MedicineBatches.AsNoTracking().OrderBy(b => b.ReceivedDate).Select(b => b.UnitSalePrice).ToArray();

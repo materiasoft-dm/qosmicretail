@@ -1,5 +1,7 @@
+using System.Collections.Specialized;
 using System.Net;
 using System.Text;
+using System.Text.Json.Nodes;
 
 namespace Mercurius.E2ETests.Infrastructure;
 
@@ -8,8 +10,8 @@ namespace Mercurius.E2ETests.Infrastructure;
 /// tested end to end without a real Loyverse account. It accepts one token and serves a small shop:
 /// two categories, three items (one deleted in Loyverse, one whose stock isn't tracked), stock
 /// levels, a POS device and two sales (one with a line discount); a test can add
-/// sales, refunds and cancellations made "now". The app is pointed here with the
-/// Loyverse__BaseUrl setting.
+/// sales, refunds and cancellations made "now". Asked for what changed since a time (updated_at_min) or for some items'
+/// stock (variant_ids), it gives only that. The app is pointed here with the Loyverse__BaseUrl setting.
 /// </summary>
 public sealed class FakeLoyverseServer : IDisposable
 {
@@ -20,21 +22,51 @@ public sealed class FakeLoyverseServer : IDisposable
 
     private readonly HttpListener _listener = new();
     private readonly object _gate = new();
-    private decimal _aspirinStock = 40;
+    private decimal _aspirinStock, _aspirinPrice;
+    private DateTime _aspirinEdited, _aspirinCounted;
 
     /// <summary>Slows every answer down, so a test can watch the sync page while it is still running.</summary>
     public int ResponseDelayMs { get; set; }
+    /// <summary>As when the owner deletes the access token in Loyverse.</summary>
+    public bool RefusesToken { get; set; }
     private readonly List<FakeReceipt> _laterReceipts = new();
+    private readonly List<string> _requests = new();
     private readonly CancellationTokenSource _stop = new();
     public string BaseUrl { get; }
 
     public FakeLoyverseServer()
     {
+        Reset();
         var port = FreePort();
         BaseUrl = $"http://localhost:{port}/v1.0";
         _listener.Prefixes.Add($"http://localhost:{port}/");
         _listener.Start();
         _ = Task.Run(Loop);
+    }
+
+    /// <summary>The shop as it was at first. All tests share this one, so each that changes it or counts on it starts with this.</summary>
+    public void Reset()
+    {
+        lock (_gate)
+        {
+            (_aspirinStock, _aspirinPrice, _aspirinEdited, _aspirinCounted) = (40, 5, default, default);
+            _laterReceipts.Clear();
+            _cancelled.Clear();
+            _requests.Clear();
+            _gcash = RefusesToken = false;
+            ResponseDelayMs = 0;
+        }
+    }
+
+    /// <summary>What it was asked for since the last call, like "items?limit=250&amp;updated_at_min=...".</summary>
+    public List<string> TakeRequests()
+    {
+        lock (_gate)
+        {
+            var requests = _requests.ToList();
+            _requests.Clear();
+            return requests;
+        }
     }
 
     private static int FreePort()
@@ -64,8 +96,8 @@ public sealed class FakeLoyverseServer : IDisposable
     {
         lock (_gate)
         {
-            _aspirinStock -= quantity;
-            _laterReceipts.Add(new FakeReceipt(receiptNumber, "SALE", null, DateTime.UtcNow, quantity, Guid.NewGuid().ToString()));
+            CountAspirin(-quantity);
+            _laterReceipts.Add(new FakeReceipt(receiptNumber, "SALE", null, DateTime.UtcNow, quantity, _aspirinPrice, Guid.NewGuid().ToString()));
         }
     }
 
@@ -74,8 +106,8 @@ public sealed class FakeLoyverseServer : IDisposable
     {
         lock (_gate)
         {
-            _aspirinStock += quantity;
-            _laterReceipts.Add(new FakeReceipt(receiptNumber, "REFUND", refundFor, DateTime.UtcNow, quantity, Guid.NewGuid().ToString()));
+            CountAspirin(quantity);
+            _laterReceipts.Add(new FakeReceipt(receiptNumber, "REFUND", refundFor, DateTime.UtcNow, quantity, _aspirinPrice, Guid.NewGuid().ToString()));
         }
     }
 
@@ -93,11 +125,19 @@ public sealed class FakeLoyverseServer : IDisposable
             var later = _laterReceipts.FirstOrDefault(r => r.Number == receiptNumber);
             var (type, quantity, isAspirin) = later != null ? (later.Type, later.Quantity, true)
                 : receiptNumber == "9-1001" ? ("SALE", 2, true) : ("SALE", 1, false);
-            if (isAspirin) _aspirinStock += type == "SALE" ? quantity : -quantity;
+            if (isAspirin) CountAspirin(type == "SALE" ? quantity : -quantity);
         }
     }
 
-    private sealed record FakeReceipt(string Number, string Type, string? RefundFor, DateTime At, int Quantity, string LineId);
+    /// <summary>The owner changes the price in Loyverse.</summary>
+    public void SetAspirinPrice(decimal price)
+    {
+        lock (_gate) (_aspirinPrice, _aspirinEdited) = (price, DateTime.UtcNow);
+    }
+
+    private void CountAspirin(int difference) => (_aspirinStock, _aspirinCounted) = (_aspirinStock + difference, DateTime.UtcNow);
+
+    private sealed record FakeReceipt(string Number, string Type, string? RefundFor, DateTime At, int Quantity, decimal Price, string LineId);
     private readonly Dictionary<string, DateTime> _cancelled = new();
 
     private static string Iso(DateTime utc) => utc.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
@@ -107,14 +147,14 @@ public sealed class FakeLoyverseServer : IDisposable
     private string Render(FakeReceipt r)
     {
         var at = Iso(r.At);
-        var total = r.Quantity * 5;
+        var total = r.Quantity * r.Price;
         // A refund line carries the id of the sale line it refunds, as in Loyverse's refund request.
         var lineId = r.RefundFor != null ? _laterReceipts.FirstOrDefault(s => s.Number == r.RefundFor)?.LineId ?? Guid.NewGuid().ToString() : r.LineId;
         return $$"""
             {"receipt_number":"{{r.Number}}","receipt_type":"{{r.Type}}","refund_for":{{(r.RefundFor == null ? "null" : $"\"{r.RefundFor}\"")}},
              "receipt_date":"{{at}}","created_at":"{{at}}","cancelled_at":{{Cancelled(r.Number)}},"total_money":{{total}},
              "note":null,"pos_device_id":"d1",
-             "line_items":[{"id":"{{lineId}}","variant_id":"{{AspirinVariant}}","item_name":"Loy Aspirin 500mg","quantity":{{r.Quantity}},"price":5,"cost":2.5,"total_money":{{total}}}],
+             "line_items":[{"id":"{{lineId}}","variant_id":"{{AspirinVariant}}","item_name":"Loy Aspirin 500mg","quantity":{{r.Quantity}},"price":{{r.Price}},"cost":2.5,"total_money":{{total}}}],
              "payments":[{"name":"Cash","type":"CASH","money_amount":{{total}}}]}
             """;
     }
@@ -148,7 +188,7 @@ public sealed class FakeLoyverseServer : IDisposable
     /// <summary>Stock received in Loyverse (a delivery), with no sale behind it.</summary>
     public void ReceiveAspirin(int quantity)
     {
-        lock (_gate) _aspirinStock += quantity;
+        lock (_gate) CountAspirin(quantity);
     }
 
     private void Handle(HttpListenerContext ctx)
@@ -156,7 +196,7 @@ public sealed class FakeLoyverseServer : IDisposable
         if (ResponseDelayMs > 0) Thread.Sleep(ResponseDelayMs);
         string body;
         var status = 200;
-        if (ctx.Request.Headers["Authorization"] != "Bearer " + Token)
+        if (ctx.Request.Headers["Authorization"] != "Bearer " + Token || RefusesToken)
         {
             status = 401;
             body = "{\"errors\":[{\"code\":\"UNAUTHORIZED\"}]}";
@@ -164,6 +204,7 @@ public sealed class FakeLoyverseServer : IDisposable
         else
         {
             var path = ctx.Request.Url!.AbsolutePath.Replace("/v1.0/", "").Trim('/');
+            lock (_gate) _requests.Add(path + Uri.UnescapeDataString(ctx.Request.Url.Query));
             body = path switch
             {
                 "merchant" => "{\"id\":\"m1\",\"business_name\":\"E2E Pharmacy\",\"currency\":{\"code\":\"PHP\"}}",
@@ -176,6 +217,7 @@ public sealed class FakeLoyverseServer : IDisposable
                 _ => "{\"errors\":[{\"code\":\"NOT_FOUND\"}]}"
             };
             if (body.Contains("NOT_FOUND")) status = 404;
+            else body = OnlyWhatWasAskedFor(body, ctx.Request.QueryString);
         }
         var bytes = Encoding.UTF8.GetBytes(body);
         ctx.Response.StatusCode = status;
@@ -184,13 +226,35 @@ public sealed class FakeLoyverseServer : IDisposable
         ctx.Response.Close();
     }
 
+    private string OnlyWhatWasAskedFor(string body, NameValueCollection query)
+    {
+        var (since, variants) = (query["updated_at_min"], query["variant_ids"]);
+        if (since == null && variants == null) return body;
+        var answer = JsonNode.Parse(body)!.AsObject();
+        var list = answer.First(p => p.Value is JsonArray);
+        var asked = list.Value!.AsArray().Where(row => since != null ? ChangedAt(row!) >= DateTime.Parse(since).ToUniversalTime()
+            : variants!.Split(',').Contains((string?)row!["variant_id"])).Select(row => row!.DeepClone()).ToArray();
+        answer[list.Key] = new JsonArray(asked);
+        return answer.ToJsonString();
+    }
+
+    private DateTime ChangedAt(JsonNode row)
+    {
+        lock (_gate)
+        {
+            if (row["receipt_number"] != null) return new[] { "receipt_date", "created_at", "cancelled_at" }.Max(at => row[at]?.GetValue<DateTime>() ?? default);
+            if ((string?)row["variant_id"] == AspirinVariant) return _aspirinCounted;
+            return (string?)row["id"] == "i1" ? _aspirinEdited : default;
+        }
+    }
+
     private decimal AspirinStock { get { lock (_gate) return _aspirinStock; } }
 
-    private static string Items => $$"""
+    private string Items => $$"""
         {"items":[
           {"id":"i1","item_name":"Loy Aspirin 500mg","description":"Pain","track_stock":true,"category_id":"c1","deleted_at":null,
-           "variants":[{"variant_id":"{{AspirinVariant}}","sku":"LOY-ASP","barcode":"4800001","cost":2.5,"default_price":5,
-             "stores":[{"store_id":"s1","price":5,"low_stock":10}],"deleted_at":null}]},
+           "variants":[{"variant_id":"{{AspirinVariant}}","sku":"LOY-ASP","barcode":"4800001","cost":2.5,"default_price":{{_aspirinPrice}},
+             "stores":[{"store_id":"s1","price":{{_aspirinPrice}},"low_stock":10}],"deleted_at":null}]},
           {"id":"i2","item_name":"Loy Cough Syrup","description":null,"track_stock":false,"category_id":"c2","deleted_at":null,
            "variants":[{"variant_id":"{{CoughVariant}}","sku":"LOY-COUGH","barcode":null,"cost":40,"default_price":65,
              "stores":[{"store_id":"s1","price":65,"low_stock":0}],"deleted_at":null}]},

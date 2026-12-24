@@ -60,9 +60,10 @@ namespace Mercurius.Services.Loyverse
         /// Every record of a list endpoint, following the cursor to the end. <paramref name="onPage"/> is told
         /// before each page is requested (page number, records so far) and <paramref name="onWait"/> whenever
         /// Loyverse throttles us or a request has to be retried, so the sync page can say what is going on.
+        /// <paramref name="filter"/> asks for part of the list: <see cref="ChangedSince"/> or <see cref="OfVariants"/>.
         /// </summary>
         public async Task<List<T>> GetAllAsync<T>(string token, string path, bool showDeleted, CancellationToken ct,
-            Action<string>? onPlanLimit = null, Action<int, int>? onPage = null, Action<string>? onWait = null)
+            Action<string>? onPlanLimit = null, Action<int, int>? onPage = null, Action<string>? onWait = null, string? filter = null)
         {
             var all = new List<T>();
             string? cursor = null;
@@ -72,6 +73,7 @@ namespace Mercurius.Services.Loyverse
                 page++;
                 onPage?.Invoke(page, all.Count);
                 var query = new List<string> { "limit=250" };
+                if (filter != null) query.Add(filter);
                 if (showDeleted) query.Add("show_deleted=true");
                 if (cursor != null) query.Add("cursor=" + Uri.EscapeDataString(cursor));
                 JsonDocument doc;
@@ -102,6 +104,13 @@ namespace Mercurius.Services.Loyverse
             while (!string.IsNullOrEmpty(cursor));
             return all;
         }
+
+        public static string ChangedSince(DateTime utc) =>
+            "updated_at_min=" + utc.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+
+        /// <summary>Loyverse refuses addresses with much more than 50 ids.</summary>
+        public const int MaxVariants = 40;
+        public static string OfVariants(IEnumerable<Guid> variants) => "variant_ids=" + string.Join(",", variants);
 
         private async Task<JsonDocument> GetAsync(string token, string path, string? query, CancellationToken ct, Action<string>? onWait = null)
         {

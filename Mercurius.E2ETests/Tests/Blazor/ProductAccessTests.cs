@@ -189,12 +189,14 @@ public class ProductAccessTests : BlazorTestBase
         var id = (await ApiGetAsync("/api/stock-changes")).GetProperty("items")[0].GetProperty("id").GetInt32();
         Assert.Equal(403, (await Page.APIRequest.PostAsync($"/api/stock-changes/{id}/approve")).Status);
 
-        // The owner is told on the dashboard.
+        // The bell tells the owner.
         await SwitchToAsync(owner);
         await GotoAppAsync("");
-        await ExpectTextAsync(Page.Locator("#stockChangesWaiting"), "2 stock changes are waiting for your approval");
-        await Page.Locator("#stockChangesWaiting").ClickAsync();
+        await ExpectTextAsync(Page.Locator("#bellCount"), "2");
+        await Page.Locator("#bell").ClickAsync();
+        await Page.Locator("#bellPanel").GetByText("2 stock changes to approve").ClickAsync();
         await Page.WaitForURLAsync("**/stock-approvals");
+        await ExpectCountAsync(Page.Locator("#bellPanel"), 0);
         var crushed = Changes.Filter(new() { HasTextString = "Crushed box" });
         await ExpectTextAsync(crushed, "20 → 17");
         await ExpectTextAsync(crushed, "Ghen");
@@ -207,6 +209,7 @@ public class ProductAccessTests : BlazorTestBase
         await FillFieldAsync(Dialog.GetByLabel("Why? (optional)"), "Count again please");
         await ButtonIn(Dialog, "Decline").ClickAsync();
         await ExpectVisibleAsync(Page.GetByText("Nothing is waiting for approval."));
+        await ExpectCountAsync(Page.Locator("#bellCount"), 0);
         Assert.Equal(17m, await StockAsync(product));
 
         // Recorded as an adjustment by whoever asked, with who approved it.
@@ -222,9 +225,16 @@ public class ProductAccessTests : BlazorTestBase
         await ExpectValueAsync("Stock", "30");
         Assert.Equal(30m, await StockAsync(product));
 
-        // Whoever asked sees what was decided, and why.
+        // Whoever asked is told what was decided, and why. Once: after they looked, it no longer counts.
         await SwitchToAsync(ghen);
         await GotoAppAsync("stock-approvals");
+        await ExpectTextAsync(Page.Locator("#bellCount"), "2");
+        await Page.Locator("#bell").ClickAsync();
+        await ExpectTextAsync(Page.Locator("#bellPanel"), "Your stock change was approved");
+        await ExpectTextAsync(Page.Locator("#bellPanel"), "Paracetamol, +5. Count again please");
+        await ExpectCountAsync(Page.Locator("#bellCount"), 0);
+        await Page.Keyboard.PressAsync("Escape");
+        await ExpectCountAsync(Page.Locator("#bellPanel"), 0);
         await ExpectVisibleAsync(Page.GetByText("Nothing is waiting for approval."));
         await Page.Locator(".mud-chip").GetByText("Decided").ClickAsync();
         await ExpectCountAsync(Changes, 3);

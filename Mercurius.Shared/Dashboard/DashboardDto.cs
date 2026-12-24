@@ -27,9 +27,6 @@ namespace Mercurius.Shared.Dashboard
     {
         public List<string> VisibleWidgets { get; set; } = new();
 
-        // Stock changes staff asked for that this person can approve.
-        public int StockChangesWaiting { get; set; }
-
         public decimal TodaySales { get; set; }
         // Null unless the user may see cost prices (profit is sales minus cost), so it can't be
         // worked out from a role that isn't allowed to see cost.

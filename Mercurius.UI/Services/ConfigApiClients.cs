@@ -186,6 +186,12 @@ namespace Mercurius.Client.Services
 
         public async Task RemoveTokenAsync() => await _http.DeleteAsync("api/admin/loyverse/token");
 
+        public async Task<string?> SaveAutoSyncAsync(int? minutes)
+        {
+            var response = await _http.PutAsJsonAsync("api/admin/loyverse/auto-sync", new Mercurius.Shared.Loyverse.SaveLoyverseAutoSyncRequest { Minutes = minutes });
+            return response.IsSuccessStatusCode ? null : await ErrorAsync(response);
+        }
+
         public async Task<Mercurius.Shared.Loyverse.LoyverseConnectionDto> TestAsync()
         {
             var response = await _http.PostAsync("api/admin/loyverse/test", null);

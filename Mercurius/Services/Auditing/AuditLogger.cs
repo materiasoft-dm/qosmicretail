@@ -24,6 +24,11 @@ namespace Mercurius.Services.Auditing
         public const string DataQueryFailed = "DataQueryFailed";
         public const string DataQueryRejected = "DataQueryRejected";
         public const string MobileAppDownloaded = "MobileAppDownloaded";
+        public const string BackupDownloaded = "BackupDownloaded";
+        public const string LogsDownloaded = "LogsDownloaded";
+        public const string LogsCleared = "LogsCleared";
+        public const string ImportStarted = "ImportStarted";
+        public const string LoyverseSyncStarted = "LoyverseSyncStarted";
     }
 
     // Identifies the actor explicitly, for events where HttpContext.User isn't (yet, or any

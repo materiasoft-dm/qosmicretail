@@ -8,96 +8,142 @@
 
 <BackButton Fallback="settings" />
 
-<div class="d-flex justify-content-between align-items-center mb-4">
-    <MudText Typo="Typo.h4">Logs</MudText>
-    <BusyButton Variant="Variant.Filled" Color="Color.Error" StartIcon="@Icons.Material.Filled.DeleteForever" OnClick="ClearAll">
-        Clear all logs
-    </BusyButton>
-</div>
+<MudText Typo="Typo.h4">Logs</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-4">
+    What the server did, what it refused and what went wrong, there or on someone's device, in every business.
+    @if (_place != null)
+    {
+        <span id="logPlace">Kept in @_place for @_keepDays days.</span>
+    }
+</MudText>
 
-@if (_selectedFile != null)
-{
-    <div class="d-flex gap-2 mb-3">
-        <BusyButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.ArrowBack" OnClick="@(() => _selectedFile = null)">
-            Back to file list
-        </BusyButton>
-        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download" Href="@DownloadUrl(_selectedFile)" Target="_self">
-            Download
-        </MudButton>
+<MudPaper Class="pa-4 mb-4" Elevation="2">
+    <MudGrid Spacing="2">
+        <MudItem xs="12" md="3">
+            <MudSelect T="string" Value="_criteria.Level" ValueChanged="@(v => ApplyAsync(() => _criteria.Level = v ?? "Trace"))"
+                       Label="Show" Variant="Variant.Outlined" Margin="Margin.Dense">
+                <MudSelectItem T="string" Value="@("Error")">Errors</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Warning")">Errors and warnings</MudSelectItem>
+                <MudSelectItem T="string" Value="@("Trace")">Everything</MudSelectItem>
+            </MudSelect>
+        </MudItem>
+        <MudItem xs="12" md="5">
+            <MudTextField T="string" Value="_criteria.Search" ValueChanged="@(v => ApplyAsync(() => _criteria.Search = v))" DebounceInterval="350"
+                          Label="Search" Placeholder="Message, person, address, request id..." Clearable="true" Variant="Variant.Outlined"
+                          Margin="Margin.Dense" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudDatePicker Date="_criteria.FromDate" DateChanged="@(d => ApplyAsync(() => _criteria.FromDate = d))"
+                           Label="From" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+        </MudItem>
+        <MudItem xs="6" md="2">
+            <MudDatePicker Date="_criteria.ToDate" DateChanged="@(d => ApplyAsync(() => _criteria.ToDate = d))"
+                           Label="To" DateFormat="yyyy-MM-dd" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true" />
+        </MudItem>
+    </MudGrid>
+    <div class="d-flex flex-wrap gap-2 mt-3">
+        <BusyButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@(() => ApplyAsync(() => { }))">Refresh</BusyButton>
+        @* Files from the server: the browser downloads them rather than routing. *@
+        <MudButton Variant="Variant.Outlined" StartIcon="@Icons.Material.Filled.Download" Href="@LogsApiClient.DownloadUrl(_criteria)" Target="_self">Download</MudButton>
+        <BusyButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.DeleteForever" OnClick="ClearAll">Clear all logs</BusyButton>
     </div>
-    <MudText Typo="Typo.h6" Class="mb-2">@_selectedFile</MudText>
-    <MudPaper Class="pa-3" Style="max-height: 70vh; overflow-y: auto; font-family: monospace; font-size: 0.85rem;" Elevation="2">
-        @if (_lines.Count == 0)
-        {
-            <MudText Class="mud-text-secondary">Nothing was logged in this file: only errors are written here.</MudText>
-        }
-        @foreach (var line in _lines)
-        {
-            <div class="@(line.IsError ? "text-danger" : line.IsWarning ? "text-warning" : line.IsDebug ? "text-muted" : "")">@line.Text</div>
-        }
-    </MudPaper>
+</MudPaper>
+
+@if (_entries == null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
 }
 else
 {
-    <MudPaper Class="pa-2" Elevation="2">
-        <MudTable Items="@(_more.Take(_files))" Loading="@(_files is null)" Hover="true" Dense="true" OnRowClick="@((TableRowClickEventArgs<LogFileDto> e) => OpenFile(e.Item?.FileName ?? string.Empty))" T="LogFileDto">
-            <HeaderContent>
-                <MudTh>File</MudTh>
-                <MudTh>Last modified</MudTh>
-                <MudTh Style="text-align:right;">Size</MudTh>
-                <MudTh></MudTh>
-            </HeaderContent>
-            <RowTemplate>
-                <MudTd DataLabel="File">@context.FileName</MudTd>
-                <MudTd DataLabel="Last modified">@LocalTime.FromUtc(context.LastModified).ToString("yyyy-MM-dd HH:mm:ss")</MudTd>
-                <MudTd DataLabel="Size" Style="text-align:right;">@(context.Size / 1024) KB</MudTd>
-                <MudTd Style="text-align:right;">
-                    @* Stops the row's own click (open the file) from also firing. *@
-                    <div class="d-inline-flex" @onclick:stopPropagation="true">
-                        <MudIconButton Icon="@Icons.Material.Filled.Download" Size="Size.Small" Href="@DownloadUrl(context.FileName)" Target="_self" aria-label="Download" />
-                    </div>
-                </MudTd>
-            </RowTemplate>
-            <NoRecordsContent>
-                <MudText>No log files found.</MudText>
-            </NoRecordsContent>
-        </MudTable>
-        <InfiniteScroll Shown="_more.ShownOf(_files)" Total="@(_files?.Count ?? 0)" OnLoadMore="_more.LoadMoreAsync" />
-    </MudPaper>
+    <div class="log-list" id="logList">
+        @foreach (var entry in _entries)
+        {
+            <details class="log-entry log-@entry.Level.ToLowerInvariant()" @key="entry">
+                <summary>
+                    <span class="log-level">@LevelName(entry.Level)</span>
+                    <span class="log-when">@LocalTime.FromUtc(entry.TimeUtc).ToString("yyyy-MM-dd HH:mm:ss")</span>
+                    <span class="log-source">@entry.Source</span>
+                    <span class="log-message">@entry.Message</span>
+                </summary>
+                <dl>
+                    @Fact("Person", entry.UserName)
+                    @Fact("Business", entry.Business)
+                    @Fact("Request", entry.Request)
+                    @Fact("Request id", entry.RequestId)
+                </dl>
+                @if (entry.Details != null)
+                {
+                    <pre>@entry.Details</pre>
+                }
+            </details>
+        }
+        @if (_entries.Count == 0)
+        {
+            <div class="log-empty">@(_criteria.Level == "Trace" ? "Nothing was logged." : "No errors or warnings here.")</div>
+        }
+    </div>
+    <InfiniteScroll Shown="_entries.Count" More="_hasMore" Loading="_loading" OnLoadMore="LoadMoreAsync" />
 }
 
 @code {
-    // No pager: rows are revealed as the list is scrolled (InfiniteScroll under the table).
-    private readonly ClientInfinite _more = new();
-    private List<LogFileDto>? _files;
-    private string? _selectedFile;
-    private List<LogLineDto> _lines = new();
+    private LogCriteria _criteria = new();
+    private List<LogEntryDto>? _entries;
+    private bool _hasMore;
+    private bool _loading;
+    private int _asked;
+    private string? _place;
+    private int _keepDays;
 
     protected override async Task OnInitializedAsync()
     {
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
-        await LoadAsync();
+        await ApplyAsync(() => { });
     }
-    private async Task LoadAsync() => _files = await Api.GetAsync();
 
-    private async Task OpenFile(string fileName)
+    private async Task ApplyAsync(Action change)
     {
-        _selectedFile = fileName;
-        _lines = await Api.GetLinesAsync(fileName);
+        change();
+        _criteria.OpenedUtc = DateTime.UtcNow.AddMinutes(5); // this device's clock may be behind the server's
+        var asked = ++_asked;
+        _loading = true;
+        var page = await Api.GetAsync(_criteria, 0);
+        if (asked != _asked) return; // a newer search took over
+        _loading = false;
+        _entries = page.Items;
+        (_hasMore, _place, _keepDays) = (page.HasMore, page.Place, page.KeepDays);
+        if (_entries.Count > 0) _criteria.OpenedUtc = _entries[0].TimeUtc.AddTicks(1);
     }
 
-    // A server endpoint outside the app, so the browser downloads it rather than routing.
-    private static string DownloadUrl(string fileName) => $"/api/logs/{Uri.EscapeDataString(fileName)}/download";
+    private async Task LoadMoreAsync()
+    {
+        var asked = _asked;
+        _loading = true;
+        var page = await Api.GetAsync(_criteria, _entries!.Count);
+        if (asked != _asked) return;
+        _loading = false;
+        _entries.AddRange(page.Items);
+        _hasMore = page.HasMore;
+    }
+
+    private static string LevelName(string level) => level switch { "Information" => "Info", "Critical" => "Stopped", _ => level };
+
+    private static RenderFragment Fact(string name, string? value) => __builder =>
+    {
+        if (!string.IsNullOrEmpty(value))
+        {
+            <dt>@name</dt>
+            <dd>@value</dd>
+        }
+    };
 
     private async Task ClearAll()
     {
         var confirmed = await DialogService.ShowMessageBoxAsync("Clear all logs?",
-            "Every log file on the server will be deleted. This can't be undone.", yesText: "Delete logs", cancelText: "Cancel");
+            "Everything in the server's log will be deleted, for every business. This can't be undone. The audit trail stays.", yesText: "Delete logs", cancelText: "Cancel");
         if (confirmed != true) return;
 
         await Api.ClearAsync();
-        _selectedFile = null;
         Snackbar.Add("Logs cleared.", Severity.Success);
-        await LoadAsync();
+        await ApplyAsync(() => { });
     }
 }

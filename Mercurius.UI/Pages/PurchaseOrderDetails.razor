@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = ModuleRegistry.Pages.PURCHASE_ORDERS_LIST)]
 @inject PurchaseOrdersApiClient Api
 @inject ISnackbar Snackbar
+@inject SyncService Sync
 @inject NavigationManager Nav
 @inject IDialogService DialogService
 
@@ -151,6 +152,7 @@ else
             var (success, error) = await action();
             if (success) Snackbar.Add(successMessage, Severity.Success);
             else Snackbar.Add(error ?? "The order couldn't be updated.", Severity.Error);
+            _ = Sync.CheckBellAsync();
             _order = await Api.GetDetailAsync(Id);
         }
         finally

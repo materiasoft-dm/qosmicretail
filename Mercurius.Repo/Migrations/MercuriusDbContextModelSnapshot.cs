@@ -832,6 +832,19 @@ namespace Mercurius.Repo.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("INTEGER");
 
+                    b.Property<int?>("AutoSyncMinutes")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime?>("LastAttemptUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("LastFullSyncUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("LastSyncSummary")
                         .HasColumnType("TEXT");
 
@@ -849,6 +862,9 @@ namespace Mercurius.Repo.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime?>("StockSyncedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime?>("SyncedUntilUtc")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("TenantId")
@@ -1271,6 +1287,63 @@ namespace Mercurius.Repo.Migrations
                     b.HasIndex("ProductId", "IsActive", "ReceivedDate");
 
                     b.ToTable("MedicineBatches");
+                });
+
+            modelBuilder.Entity("Mercurius.Repo.Models.NotificationDevice", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("EndpointHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PublicKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Secret")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SecurityStamp")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Site")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EndpointHash")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("NotificationDevices");
                 });
 
             modelBuilder.Entity("Mercurius.Repo.Models.Product", b =>

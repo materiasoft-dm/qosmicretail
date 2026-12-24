@@ -1,0 +1,59 @@
+@* One item on the order form. A component of its own, so that a change draws this line again and not the whole order: one for low stock can have
+   a hundred of them. *@
+<li class="po-line @(SeesCost ? "" : "po-no-cost")" data-product="@Line.Product.ProductCode">
+    <div class="po-name">
+        <span>@Line.Product.Name</span>
+        <span class="po-sku">@Line.Product.ProductCode</span>
+    </div>
+    <MudIconButton Class="po-remove" Icon="@Icons.Material.Filled.Close" Size="Size.Small" aria-label="@($"Remove {Line.Product.Name}")" OnClick="OnRemove" />
+    <div class="po-qty">
+        <MudIconButton Icon="@Icons.Material.Filled.Remove" aria-label="@($"One less {Line.Product.Name}")" Disabled="@(Line.Quantity <= 1)"
+                       OnClick="@(() => SetQuantityAsync(Math.Max(1, Line.Quantity - 1)))" />
+        <MudNumericField T="decimal" Value="Line.Quantity" ValueChanged="SetQuantityAsync" Label="Quantity" Min="0" Format="0.##" Variant="Variant.Outlined" Margin="Margin.Dense"
+                         HideSpinButtons="true" Immediate="true" InputMode="@(InputMode.@decimal)" />
+        <MudIconButton Icon="@Icons.Material.Filled.Add" aria-label="@($"One more {Line.Product.Name}")" OnClick="@(() => SetQuantityAsync(Line.Quantity + 1))" />
+    </div>
+    @if (SeesCost)
+    {
+        <div class="po-cost">
+            <MudNumericField T="decimal?" Value="Line.EstimatedUnitCost" ValueChanged="SetCostAsync" Label="Unit cost" Min="0" Format="N2" Variant="Variant.Outlined" Margin="Margin.Dense"
+                             HideSpinButtons="true" InputMode="@(InputMode.@decimal)" />
+        </div>
+        <div class="po-line-total">
+            <span class="po-line-label">Line total</span>
+            <strong>@(Line.EstimatedUnitCost.HasValue ? Money.Format(Line.EstimatedUnitCost.Value * Line.Quantity) : "–")</strong>
+        </div>
+    }
+</li>
+
+@code {
+    public sealed class Model
+    {
+        public required ProductOptionDto Product { get; init; }
+        public decimal Quantity { get; set; } = 1;
+        public decimal? EstimatedUnitCost { get; set; }
+    }
+
+    [Parameter, EditorRequired] public Model Line { get; set; } = default!;
+    [Parameter] public bool SeesCost { get; set; }
+    // The order's total changes with it.
+    [Parameter] public EventCallback OnChanged { get; set; }
+    [Parameter] public EventCallback OnRemove { get; set; }
+
+    private (decimal Quantity, decimal? Cost) _drawn;
+
+    protected override bool ShouldRender() => _drawn != (Line.Quantity, Line.EstimatedUnitCost);
+    protected override void OnAfterRender(bool firstRender) => _drawn = (Line.Quantity, Line.EstimatedUnitCost);
+
+    private Task SetQuantityAsync(decimal quantity)
+    {
+        Line.Quantity = quantity;
+        return OnChanged.InvokeAsync();
+    }
+
+    private Task SetCostAsync(decimal? cost)
+    {
+        Line.EstimatedUnitCost = cost;
+        return OnChanged.InvokeAsync();
+    }
+}

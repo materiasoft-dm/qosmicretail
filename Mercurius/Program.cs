@@ -10,6 +10,8 @@ using Mercurius.Repo.Repositories;
 using Mercurius.Repo.Models;
 using Mercurius.Services;
 using Mercurius.Services.Claude;
+using Mercurius.Services.Logging;
+using Mercurius.Services.Notifications;
 using Mercurius.Middleware;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http;
@@ -85,6 +87,11 @@ builder.Services.AddDbContext<MercuriusDbContext>((sp, options) =>
         new Mercurius.Repo.Repositories.Auditing.InvoiceChangeStampInterceptor(),
         sp.GetRequiredService<Mercurius.Repo.Repositories.Auditing.AuditSaveChangesInterceptor>());
 
+    UseMercuriusDatabase(options);
+});
+
+void UseMercuriusDatabase(DbContextOptionsBuilder options)
+{
     if (useSqlServer)
     {
         // A separate migrations assembly/history from SQLite's — the two providers' migrations
@@ -98,7 +105,10 @@ builder.Services.AddDbContext<MercuriusDbContext>((sp, options) =>
     {
         options.UseSqlite(sqliteConnectionString);
     }
-});
+}
+
+// Where everything written to an ILogger is kept: files, this database or a SQLite file ("Logs:Store").
+builder.AddAppLog(UseMercuriusDatabase);
 
 // Register Unit of Work pattern
 builder.Services.AddScoped<IUnitOfWork>(sp =>
@@ -313,6 +323,7 @@ builder.Services.AddControllers(options =>
     // A change sent with an Idempotency-Key header (the device outbox does this for everything it
     // queues) is applied once; a resend gets the first answer back. See Filters/IdempotencyFilter.cs.
     options.Filters.Add<Mercurius.Filters.IdempotencyFilter>();
+    options.Filters.Add<RequestLogMiddleware.RefusalReasons>();
 });
 
 // The UI: Mercurius.Client's pages, prerendered here and then run in the browser on WebAssembly.
@@ -337,7 +348,6 @@ builder.Services.AddScoped<Mercurius.Client.Services.ICurrentUserProfileSource, 
 // APPLICATION SERVICES
 // ============================================
 
-builder.Services.AddScoped<ILoggerService, LoggerService>();
 builder.Services.AddScoped<Mercurius.Services.BatchPricingService>();
 builder.Services.AddScoped<Mercurius.Services.SaleRecorder>();
 builder.Services.AddScoped<Mercurius.Services.UserPermissions>();
@@ -385,6 +395,16 @@ builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncTracker>()
 builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncQueue>();
 builder.Services.AddSingleton<Mercurius.Services.Loyverse.LoyverseSyncService>();
 builder.Services.AddHostedService<Mercurius.Services.Loyverse.LoyverseSyncBackgroundService>();
+builder.Services.AddHostedService<Mercurius.Services.Loyverse.LoyverseAutoSync>();
+
+// The bell, and notifications on phones (Web Push)
+builder.Services.AddScoped<Bell>();
+builder.Services.AddSingleton<PushKey>();
+builder.Services.AddSingleton<PushClient>();
+builder.Services.AddHttpClient(nameof(PushClient), client => client.Timeout = TimeSpan.FromSeconds(20))
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<StockChangeAlerts>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<StockChangeAlerts>());
 
 // ============================================
 // AUTHORIZATION
@@ -454,6 +474,16 @@ builder.Services.AddRateLimiter(options =>
             });
         }
         var ip = context.Connection.RemoteIpAddress;
+        // Errors that devices report, for all of a shop's together: a page that breaks over and over mustn't fill the log.
+        if (path.Equals("/" + Mercurius.Controllers.Api.DeviceLogApiController.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return RateLimitPartition.GetFixedWindowLimiter("device-log:" + ip, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+        }
         if (!isSignIn || ip == null || System.Net.IPAddress.IsLoopback(ip))
         {
             return RateLimitPartition.GetNoLimiter("unlimited");
@@ -541,6 +571,7 @@ if (string.IsNullOrWhiteSpace(seedAdminEmail) || string.IsNullOrWhiteSpace(seedA
 }
 
 var app = builder.Build();
+app.LogStartsAndCrashes();
 
 // ============================================
 // HTTP REQUEST PIPELINE
@@ -556,6 +587,7 @@ else
 }
 
 app.UseClaudeToolCalls(); // first, so a tool's API call goes through everything below
+app.UseMiddleware<RequestLogMiddleware>();
 app.UseExceptionHandling();
 app.UseLegacyRedirects();  // old MVC / previous /app URLs → current pages
 app.UseRateLimiter();
@@ -586,6 +618,17 @@ app.UseAuthentication();
 app.UseMiddleware<Mercurius.Middleware.MustChangePasswordMiddleware>();
 app.UseAuthorization();
 app.UseAntiforgery();
+
+// Every sign-in opens "/". A role without the dashboard is sent to its first page here, before anything is made of that page:
+// Home.razor would do it halfway, and what the page was still reading then fails without its request, logged as errors.
+app.Use((context, next) =>
+{
+    var start = context.Request.Path == "/" && context.User.Identity?.IsAuthenticated == true
+        ? Mercurius.Client.Access.StartPage(context.User) : string.Empty;
+    if (start.Length == 0) return next(context);
+    context.Response.Redirect("/" + start);
+    return Task.CompletedTask;
+});
 
 app.MapStaticAssets();
 
@@ -896,7 +939,7 @@ async Task SeedDataAsync(WebApplication app)
 
             // Assign default location to admin (new or existing) — unfiltered for the same
             // startup-has-no-tenant-context reason as above.
-            var defaultLocation = await dbContext.Locations.IgnoreQueryFilters().FirstOrDefaultAsync();
+            var defaultLocation = await dbContext.Locations.IgnoreQueryFilters().OrderBy(l => l.Id).FirstOrDefaultAsync();
             if (defaultLocation != null && adminUser != null)
             {
                 var existingUserLocation = await userCurrentLocationRepo.FindAsync(ucl => ucl.UserId == adminUser.Id);

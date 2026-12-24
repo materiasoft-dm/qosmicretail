@@ -1,0 +1,99 @@
+.log-list {
+    display: flex;
+    flex-direction: column;
+    background: var(--mc-card);
+    border: 1px solid var(--mc-card-border);
+    border-radius: var(--mc-radius);
+    overflow: hidden;
+}
+
+.log-empty {
+    padding: 32px 16px;
+    text-align: center;
+    color: var(--mc-text-muted);
+}
+
+.log-entry {
+    border-left: 4px solid var(--mc-border);
+}
+
+    .log-entry + .log-entry {
+        border-top: 1px solid var(--mc-border);
+    }
+
+.log-warning {
+    border-left-color: #d97706;
+}
+
+.log-error,
+.log-critical {
+    border-left-color: #b91c1c;
+}
+
+.log-entry summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 10px;
+    align-items: baseline;
+    padding: 10px 14px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    color: var(--mc-text-muted);
+}
+
+    .log-entry summary:hover {
+        background: var(--mc-neutral-100);
+    }
+
+.log-level {
+    min-width: 3.6rem;
+    font-weight: 600;
+}
+
+.log-warning .log-level {
+    color: #b45309;
+}
+
+.log-error .log-level,
+.log-critical .log-level {
+    color: #b91c1c;
+}
+
+.log-when {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.log-message {
+    flex-basis: 100%;
+    font-size: 0.9rem;
+    color: var(--mc-text);
+    overflow-wrap: anywhere;
+}
+
+.log-entry dl {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    gap: 2px 14px;
+    margin: 0;
+    padding: 0 14px 10px;
+    font-size: 0.8rem;
+}
+
+.log-entry dt {
+    font-weight: 500;
+    color: var(--mc-text-muted);
+}
+
+.log-entry dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.log-entry pre {
+    margin: 0;
+    padding: 10px 14px 14px;
+    font-size: 0.75rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}

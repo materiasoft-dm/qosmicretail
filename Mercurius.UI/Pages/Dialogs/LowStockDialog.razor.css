@@ -1,0 +1,94 @@
+.lsd-help {
+    font-size: 0.85rem;
+    color: var(--mc-text-muted);
+}
+
+.lsd-days {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    margin: 12px 0 4px;
+}
+
+.lsd-count {
+    font-weight: 600;
+}
+
+.lsd-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+    .lsd-list li {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        border-top: 1px solid var(--mc-border);
+        padding: 6px 0;
+    }
+
+/* The check box's own padding would push it in from the text above. */
+.lsd ::deep .lsd-item, .lsd ::deep .lsd-all {
+    margin: 0 0 0 -12px;
+}
+
+.lsd-list ::deep .lsd-item {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.lsd-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.35;
+}
+
+.lsd-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.lsd-why, .lsd-quantity {
+    font-size: 0.85rem;
+    color: var(--mc-text-muted);
+}
+
+.lsd-quantity {
+    flex-shrink: 0;
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+    .lsd-quantity strong {
+        display: block;
+        font-size: 1.1rem;
+        line-height: 1.2;
+        color: var(--mc-text);
+    }
+
+.lsd-none {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    padding: 24px 12px;
+    color: var(--mc-text-muted);
+}
+
+    .lsd-none .bi {
+        font-size: 1.8rem;
+    }
+
+.lsd-total {
+    flex: 1;
+    font-size: 0.9rem;
+    color: var(--mc-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+    .lsd-total strong {
+        color: var(--mc-text);
+    }

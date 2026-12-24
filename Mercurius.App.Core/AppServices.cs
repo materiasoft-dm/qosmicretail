@@ -29,6 +29,7 @@ namespace Mercurius.App.Core
             services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(new AppLoggerProvider(options));
 
             services.AddMercuriusClientServices();
+            services.AddSingleton<Microsoft.Extensions.Logging.ILoggerProvider>(sp => sp.GetRequiredService<DeviceErrors>());
 
             // Registered after the web's, so these are the ones resolved.
             services.AddScoped<IAppHost, NativeAppHost>();

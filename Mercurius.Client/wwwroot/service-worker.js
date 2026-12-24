@@ -13,6 +13,7 @@
 //   - Changes (POST/PUT/DELETE) pass straight through: the app itself queues them when offline (see
 //     Services/SyncService.cs). Signing out clears the saved pages and data (never unsent changes,
 //     which live in IndexedDB), so the next person on a shared PC doesn't see them.
+// It also shows the notifications the server sends to this device (Services/Notifications), and signing out turns those off.
 //
 // The ?v= on the registration (App.razor) is the build: a new build installs a new worker, which
 // starts a new app-file cache and drops the old one.
@@ -26,7 +27,7 @@ const PAGE_TIMEOUT_MS = 8000;
 const STATIC_PREFIXES = ['/_framework/', '/_content/', '/css/', '/js/', '/images/', '/ProductImages/'];
 const STATIC_EXTENSIONS = ['.styles.css', '.png', '.ico', '.svg', '.webmanifest', '.woff', '.woff2'];
 const UNSAVED_API_PREFIXES = ['/api/admin/', '/api/platform/', '/api/logs', '/api/audit-trail', '/api/downloads',
-    '/api/products/import', '/api/auth/', '/api/sync/', '/api/roles', '/api/users'];
+    '/api/products/import', '/api/auth/', '/api/sync/', '/api/roles', '/api/users', '/api/notifications'];
 
 self.addEventListener('install', event => {
     event.waitUntil(caches.open(SHELL).then(cache => cache.addAll([OFFLINE_URL, '/icon-192.png', '/favicon.png'])));
@@ -53,7 +54,7 @@ self.addEventListener('fetch', event => {
     const sameOrigin = url.origin === self.location.origin;
 
     if (request.method !== 'GET') {
-        if (sameOrigin && url.pathname.toLowerCase() === '/account/logout') event.waitUntil(clearUserData());
+        if (sameOrigin && url.pathname.toLowerCase() === '/account/logout') event.waitUntil(Promise.all([clearUserData(), stopNotifications()]));
         return;
     }
     if (!sameOrigin) {
@@ -162,6 +163,33 @@ async function warm(pages, assets) {
             if (response.ok && isHtml && !response.redirected) await saved.put(path, response);
         } catch { /* offline: keep what's there */ }
     }
+}
+
+// A notification for this device. Newer iPhones show it by themselves, without this; anywhere else it is up to us.
+self.addEventListener('push', event => {
+    if (event.notification) return;
+    // Something has to be shown every time, or the browser takes the permission away.
+    let shown = {};
+    try { shown = event.data.json().notification; } catch { /* not ours, or empty */ }
+    event.waitUntil(self.registration.showNotification(shown.title || 'Mercurius', {
+        body: shown.body, icon: '/icon-192.png', tag: 'mercurius', renotify: true, data: { url: shown.navigate || '/' }
+    }));
+});
+
+self.addEventListener('notificationclick', event => {
+    event.notification.close();
+    event.waitUntil((async () => {
+        const url = event.notification.data?.url || '/';
+        const open = (await self.clients.matchAll({ type: 'window' }))[0];
+        if (!open) return self.clients.openWindow(url);
+        await open.focus();
+        open.postMessage({ type: 'open', url });
+    })());
+});
+
+async function stopNotifications() {
+    const subscription = await self.registration.pushManager?.getSubscription();
+    await subscription?.unsubscribe();
 }
 
 async function clearUserData() {

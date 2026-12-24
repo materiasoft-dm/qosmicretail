@@ -12,5 +12,16 @@ namespace Mercurius.Client
 
         public static string FormatDateTime(DateTime utc) => FromUtc(utc).ToString("yyyy-MM-dd HH:mm");
         public static string FormatDateTime(DateTime? utc) => utc.HasValue ? FormatDateTime(utc.Value) : "—";
+
+        /// <summary>"just now", "5 min ago", "3 hours ago", "yesterday", "4 days ago".</summary>
+        public static string Ago(DateTime utc)
+        {
+            var span = DateTime.UtcNow - utc;
+            if (span.TotalMinutes < 1) return "just now";
+            if (span.TotalMinutes < 60) return $"{(int)span.TotalMinutes} min ago";
+            if (span.TotalHours < 24) return $"{(int)span.TotalHours} {((int)span.TotalHours == 1 ? "hour" : "hours")} ago";
+            var days = (int)span.TotalDays;
+            return days == 1 ? "yesterday" : $"{days} days ago";
+        }
     }
 }

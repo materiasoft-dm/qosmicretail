@@ -871,6 +871,19 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("AutoSyncMinutes")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("LastAttemptUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("LastError")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("LastFullSyncUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<string>("LastSyncSummary")
                         .HasColumnType("nvarchar(max)");
 
@@ -888,6 +901,9 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                         .HasColumnType("nvarchar(450)");
 
                     b.Property<DateTime?>("StockSyncedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("SyncedUntilUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<int>("TenantId")
@@ -1328,6 +1344,65 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                     b.HasIndex("ProductId", "IsActive", "ReceivedDate");
 
                     b.ToTable("MedicineBatches");
+                });
+
+            modelBuilder.Entity("Mercurius.Repo.Models.NotificationDevice", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("EndpointHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("PublicKey")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Secret")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("SecurityStamp")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Site")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("TenantId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EndpointHash")
+                        .IsUnique();
+
+                    b.HasIndex("TenantId");
+
+                    b.ToTable("NotificationDevices");
                 });
 
             modelBuilder.Entity("Mercurius.Repo.Models.Product", b =>

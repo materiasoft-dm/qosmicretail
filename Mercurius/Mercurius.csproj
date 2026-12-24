@@ -34,6 +34,8 @@
 
   <ItemGroup>
     <PackageReference Include="Anthropic" Version="13.23.0" />
+    <!-- The elliptic-curve half of Web Push (Services/Notifications/WebPush.cs says why not .NET's own). -->
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageReference Include="CsvHelper" Version="33.1.0" />
     <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.Components.WebAssembly.Server" Version="10.0.16" />

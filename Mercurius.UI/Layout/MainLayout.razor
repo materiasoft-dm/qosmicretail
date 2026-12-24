@@ -3,6 +3,8 @@
 @inject Mercurius.Client.Services.ICurrentUserProfileSource ProfileSource
 @inject Mercurius.Client.Services.PwaService Pwa
 @inject Mercurius.Client.Services.SyncService Sync
+@inject Mercurius.Client.Services.DeviceNotifications Notifications
+@inject Mercurius.Client.Services.DeviceErrorReporter Errors
 @inject ISnackbar Snackbar
 @inject NavigationManager Nav
 @inject Mercurius.Client.Services.IAppHost Host
@@ -35,7 +37,7 @@
     </div>
 
     <main>
-        <header class="topbar @(_accountOpen ? "account-open" : "")">
+        <header class="topbar @(_accountOpen || _bellOpen ? "menu-open" : "")">
             <div class="topbar-context">
                 @if (!string.IsNullOrEmpty(CurrentUser.User.TenantName))
                 {
@@ -53,6 +55,7 @@
                     <MudButton Href="sell" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
                                StartIcon="@Icons.Material.Filled.PointOfSale" Class="d-none d-sm-inline-flex"><SaleLinkText /></MudButton>
                 </AuthorizeView>
+                <BellMenu @bind-IsOpen="_bellOpen" />
                 <div class="account-menu" @onkeydown="OnAccountKey">
                     <button type="button" class="user-chip" id="userMenu" aria-haspopup="menu"
                             aria-expanded="@(_accountOpen ? "true" : "false")" @onclick="ToggleAccount">
@@ -202,6 +205,7 @@
     private ErrorBoundary? _errorBoundary;
     private bool _interactive;
     private bool _accountOpen;
+    private bool _bellOpen;
     private bool _mustChangePassword;
 
     private void ToggleAccount() => _accountOpen = !_accountOpen;
@@ -226,11 +230,14 @@
         // get its entries marked as refused.
         if (_mustChangePassword) return;
 
+        await Errors.StartAsync();
+
         // Offline support: send anything waiting, keep the till's catalog, and save the pages a
         // cashier needs to open this app with no connection.
         var user = AuthState != null ? (await AuthState).User : new System.Security.Claims.ClaimsPrincipal();
         var sells = user.Can(ModuleRegistry.Pages.NEWSALE_CREATE);
         await Sync.StartAsync(keepCatalog: sells, pagesToSave: sells ? new[] { "/sell", "/" } : new[] { "/" });
+        await Notifications.StartAsync();
     }
 
     private void OnCurrentUserChanged() => InvokeAsync(StateHasChanged);

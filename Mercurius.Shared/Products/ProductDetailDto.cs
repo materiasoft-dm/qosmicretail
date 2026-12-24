@@ -26,7 +26,7 @@ namespace Mercurius.Shared.Products
         public bool IsActive { get; set; }
         // Which edit of the details this is (Product.DetailsVersion); sent back with an edit so a clash is caught.
         public int DetailsVersion { get; set; }
-        // The business is connected to Loyverse, whose next sync puts back its own name, prices, stock and so on.
+        // The business is connected to Loyverse, whose syncs put back its own name, prices, stock and so on.
         public bool SyncsFromLoyverse { get; set; }
         // Site-relative URL of the product photo, or null if none was uploaded.
         public string? ImageUrl { get; set; }

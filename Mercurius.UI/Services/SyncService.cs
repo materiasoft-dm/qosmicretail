@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using Mercurius.Shared.Notifications;
 using Mercurius.Shared.Sales;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.JSInterop;
@@ -30,9 +31,11 @@ namespace Mercurius.Client.Services
     ///     own Idempotency-Key so a retry after a lost response is applied once;
     ///   - keeps the till's product catalog fresh in IndexedDB;
     ///   - tracks whether the server can be reached, from the browser's online/offline signal and from
-    ///     every request it makes, and publishes that as <see cref="Status"/>.
-    /// It runs when the app starts, whenever the connection comes back, every 30 seconds while anything
-    /// is waiting or the server is unreachable, and right after a change is queued.
+    ///     every request it makes, and publishes that as <see cref="Status"/>;
+    ///   - brings the bell's list along with that check (<see cref="BellState"/>).
+    /// It runs when the app starts, whenever the connection comes back or the app is in front again, every
+    /// 2 minutes (30 seconds while anything is waiting or the server is unreachable), and right after a
+    /// change is queued.
     ///
     /// Its requests never use the service worker's saved responses (so "reachable" really means the
     /// server answered), and never bounce the page to the sign-in screen on a 401: an expired session
@@ -56,10 +59,13 @@ namespace Mercurius.Client.Services
         private readonly IAppHost _host;
         private readonly SyncActivity _activity;
         private readonly AuthenticationStateProvider _auth;
+        private readonly BellState _bell;
+        private DateTime _lastPassUtc;
 
         public SyncService(HttpClient http, OfflineStoreService store, IJSRuntime js, IAppHost host, SyncActivity activity,
-            AuthenticationStateProvider auth)
+            AuthenticationStateProvider auth, BellState bell)
         {
+            _bell = bell;
             _http = http;
             _store = store;
             _js = js;
@@ -114,7 +120,7 @@ namespace Mercurius.Client.Services
                     // The installable app keeps its pages inside the app and its data in its own
                     // database, so there is no browser storage or service worker to ask.
                     await _js.InvokeAsync<bool>("mercuriusPwa.requestPersistentStorage");
-                    await _js.InvokeAsync<bool>("mercuriusPwa.warmOfflineCache", pagesToSave.ToArray());
+                    await _js.InvokeVoidAsync("mercuriusPwa.warmOfflineCache", pagesToSave);
                 }
             }
             catch (JSException)
@@ -138,6 +144,9 @@ namespace Mercurius.Client.Services
             Raise();
             return online ? SyncNowAsync() : Task.CompletedTask;
         }
+
+        [JSInvokable]
+        public Task OnShownAgain() => DateTime.UtcNow - _lastPassUtc > TimeSpan.FromMinutes(1) ? SyncNowAsync() : Task.CompletedTask;
 
         /// <summary>A page was shown the service worker's saved copy of a response (see OfflineDataHandler).</summary>
         public void NoteSavedDataShown(DateTime? savedAtUtc)
@@ -224,6 +233,7 @@ namespace Mercurius.Client.Services
         public async Task<int> SyncNowAsync()
         {
             if (!await _gate.WaitAsync(0)) return 0;   // one pass at a time
+            _lastPassUtc = DateTime.UtcNow;
             var sent = 0;
             try
             {
@@ -250,12 +260,8 @@ namespace Mercurius.Client.Services
                     // Nothing (more) to send: still find out whether the server is there, and keep the
                     // catalog fresh while it is.
                     var due = _keepCatalog && (sent > 0 || _catalogPulledUtc is null || DateTime.UtcNow - _catalogPulledUtc > CatalogRefreshEvery);
-                    var reachable = due ? await PullCatalogAsync() : await PingAsync();
-                    if (reachable is bool ok)
-                    {
-                        reachedServer = ok;
-                        if (!ok) stopped = true;
-                    }
+                    reachedServer = (!due || await PullCatalogAsync()) && await CheckBellAsync();
+                    if (!reachedServer) stopped = true;
                 }
 
                 Status = Status with
@@ -347,8 +353,8 @@ namespace Mercurius.Client.Services
             }
         }
 
-        /// <returns>True/false: the server answered or not. Null: not checked.</returns>
-        private async Task<bool?> PullCatalogAsync()
+        /// <returns>Whether the server answered.</returns>
+        private async Task<bool> PullCatalogAsync()
         {
             try
             {
@@ -401,16 +407,22 @@ namespace Mercurius.Client.Services
             }
         }
 
-        private async Task<bool?> PingAsync()
+        /// <summary>
+        /// Brings the bell's list, which is also how this device finds out whether the server can be reached. A page calls it after dealing with
+        /// something the bell lists; <paramref name="fresh"/> when the person opens the bell.
+        /// </summary>
+        /// <returns>Whether the server answered.</returns>
+        public async Task<bool> CheckBellAsync(bool fresh = false)
         {
             try
             {
-                using var request = NewRequest(HttpMethod.Get, "api/account/me");
+                using var request = NewRequest(HttpMethod.Get, fresh ? "api/notifications?fresh=true" : "api/notifications");
                 using var timeout = new CancellationTokenSource(RequestTimeout);
                 using var response = await _http.SendAsync(request, timeout.Token);
+                if (response.IsSuccessStatusCode && await response.Content.ReadFromJsonAsync<NotificationsDto>(timeout.Token) is { } list) await _bell.ShowAsync(list);
                 return (int)response.StatusCode < 500;
             }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
             {
                 return false;
             }

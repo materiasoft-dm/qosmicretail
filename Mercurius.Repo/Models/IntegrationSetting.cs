@@ -29,5 +29,18 @@ public class IntegrationSetting : ITenantScoped
     /// </summary>
     [System.ComponentModel.DataAnnotations.StringLength(200)]
     public string? Model { get; set; }
+
+    /// <summary>Loyverse: how often the sync runs by itself, in minutes. Null: only when someone starts it.</summary>
+    public int? AutoSyncMinutes { get; set; }
+    /// <summary>When a sync last started, by itself or by someone, whether or not it worked.</summary>
+    public DateTime? LastAttemptUtc { get; set; }
+    /// <summary>Why the last sync stopped. Null when it worked.</summary>
+    [System.ComponentModel.DataAnnotations.StringLength(500)]
+    public string? LastError { get; set; }
+    /// <summary>Whatever changed in Loyverse before this moment is here, so a sync that runs by itself only asks for what changed since.</summary>
+    public DateTime? SyncedUntilUtc { get; set; }
+    /// <summary>When everything was last compared with Loyverse, not only what had changed.</summary>
+    public DateTime? LastFullSyncUtc { get; set; }
+
     public DateTime UpdatedUtc { get; set; }
 }

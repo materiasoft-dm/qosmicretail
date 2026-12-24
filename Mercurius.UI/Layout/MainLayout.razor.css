@@ -104,7 +104,7 @@ main {
 }
 
 /* Above the sidebar's bar on tablets, so the backdrop covers that too. */
-.topbar.account-open {
+.topbar.menu-open {
     z-index: 1061;
 }
 
@@ -315,6 +315,7 @@ main {
     }
 
     .topbar-branch {
+        display: block; /* a flex box can't end a long name with dots */
         min-width: 0;
         overflow: hidden;
         text-overflow: ellipsis;

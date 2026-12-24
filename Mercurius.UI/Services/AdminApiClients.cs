@@ -81,8 +81,11 @@ namespace Mercurius.Client.Services
         private readonly HttpClient _http;
         public LogsApiClient(HttpClient http) => _http = http;
 
-        public async Task<List<LogFileDto>> GetAsync() => await _http.GetFromJsonAsync<List<LogFileDto>>("api/logs") ?? new();
-        public async Task<List<LogLineDto>> GetLinesAsync(string fileName) => await _http.GetFromJsonAsync<List<LogLineDto>>($"api/logs/{Uri.EscapeDataString(fileName)}") ?? new();
+        public async Task<LogPageDto> GetAsync(LogCriteria criteria, int skip) =>
+            await _http.GetFromJsonAsync<LogPageDto>($"api/logs?{criteria.Query}&skip={skip}") ?? new();
+
+        public static string DownloadUrl(LogCriteria criteria) => $"/api/logs/download?{criteria.Query}";
+
         public async Task ClearAsync() => await _http.DeleteAsync("api/logs");
     }
 
@@ -117,6 +120,29 @@ namespace Mercurius.Client.Services
             if (response.IsSuccessStatusCode) return (await response.Content.ReadFromJsonAsync<TenantDto>(), null);
             return (null, await ApiErrors.ReadAsync(response, isActive ? "The business couldn't be reactivated." : "The business couldn't be suspended."));
         }
+    }
+
+    // What the Logs page shows. From/To are the viewer's own days, like the audit trail's below.
+    public class LogCriteria
+    {
+        public string Level { get; set; } = "Warning"; // and worse
+        public string? Search { get; set; }
+        public DateTime? FromDate { get; set; }
+        public DateTime? ToDate { get; set; }
+        // Entries that arrive while the list is open don't move its pages.
+        public DateTime OpenedUtc { get; set; } = DateTime.UtcNow;
+
+        public string Query
+        {
+            get
+            {
+                var to = ToDate is { } last && DayStartUtc(last.AddDays(1)) < OpenedUtc ? DayStartUtc(last.AddDays(1)) : OpenedUtc;
+                return $"level={Level}&search={Uri.EscapeDataString(Search ?? "")}&toUtc={to:O}"
+                    + (FromDate is { } first ? $"&fromUtc={DayStartUtc(first):O}" : "");
+            }
+        }
+
+        private static DateTime DayStartUtc(DateTime day) => DateTime.SpecifyKind(day.Date, DateTimeKind.Local).ToUniversalTime();
     }
 
     // Criteria for one audit trail search. From/To are the viewer's local calendar dates; the

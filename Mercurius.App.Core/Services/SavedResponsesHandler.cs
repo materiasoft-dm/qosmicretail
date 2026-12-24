@@ -20,7 +20,7 @@ namespace Mercurius.App.Core.Services
         public static readonly string[] UnsavedPrefixes =
         {
             "/api/admin/", "/api/platform/", "/api/logs", "/api/audit-trail", "/api/downloads",
-            "/api/products/import", "/api/auth/", "/api/sync/", "/api/roles", "/api/users"
+            "/api/products/import", "/api/auth/", "/api/sync/", "/api/roles", "/api/users", "/api/notifications"
         };
 
         private readonly AppDatabase _db;

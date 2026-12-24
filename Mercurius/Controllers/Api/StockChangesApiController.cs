@@ -4,6 +4,7 @@ using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
 using Mercurius.Services.Loyverse;
+using Mercurius.Services.Notifications;
 using Mercurius.Shared.Adjustments;
 using Mercurius.Shared.Common;
 using Mercurius.Shared.GCash;
@@ -16,7 +17,8 @@ namespace Mercurius.Controllers.Api
     /// <summary>
     /// "Adjust stock" on a product's page, and Inventory → Stock Approvals. Someone who may change stock themselves (ADJUSTMENTS_CREATE, or
     /// ADJUSTMENTS_APPROVE) changes it at once. What anyone else enters (ADJUSTMENTS_REQUEST) waits as a StockChange until someone with
-    /// ADJUSTMENTS_APPROVE approves it, and only then does an adjustment move the stock, in the name of whoever asked.
+    /// ADJUSTMENTS_APPROVE approves it, and only then does an adjustment move the stock, in the name of whoever asked. Approvers see it in the bell,
+    /// and on the phones where they turned notifications on (StockChangeAlerts).
     /// Offline: "Adjust stock" is queued (OfflineWriteHandler; its Idempotency-Key makes a resend safe). Approving, declining and taking back are online only.
     /// </summary>
     [ApiController]
@@ -38,11 +40,13 @@ namespace Mercurius.Controllers.Api
 
         private readonly IUnitOfWork _unitOfWork;
         private readonly AdjustmentService _adjustmentService;
+        private readonly StockChangeAlerts _alerts;
 
-        public StockChangesApiController(IUnitOfWork unitOfWork, AdjustmentService adjustmentService)
+        public StockChangesApiController(IUnitOfWork unitOfWork, AdjustmentService adjustmentService, StockChangeAlerts alerts)
         {
             _unitOfWork = unitOfWork;
             _adjustmentService = adjustmentService;
+            _alerts = alerts;
         }
 
         private Guid UserId => Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
@@ -122,6 +126,7 @@ namespace Mercurius.Controllers.Api
             {
                 await _unitOfWork.Repository<StockChange>().AddAsync(change, ct);
                 await _unitOfWork.SaveChangesAsync(ct);
+                _alerts.Asked(change.TenantId);
                 return Ok(new { status = StockChangeStatus.Waiting });
             }
 

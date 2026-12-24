@@ -406,7 +406,8 @@ namespace Mercurius.Controllers.Api
         [HttpPost("import")]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PRODUCTS_CREATE)]
         [RequestSizeLimit(MaxImportBytes + 64 * 1024)]
-        public async Task<ActionResult<ProductImportStartedDto>> StartImport(IFormFile? csvFile, [FromForm] bool updateExisting = false, CancellationToken ct = default)
+        public async Task<ActionResult<ProductImportStartedDto>> StartImport([FromServices] Mercurius.Services.Auditing.IAuditLogger audit,
+            IFormFile? csvFile, [FromForm] bool updateExisting = false, CancellationToken ct = default)
         {
             if (csvFile == null || csvFile.Length == 0) return BadRequest(new { error = "Please select a CSV file to upload." });
             if (csvFile.Length > MaxImportBytes) return BadRequest(new { error = "The file must be 20 MB or smaller." });
@@ -425,6 +426,8 @@ namespace Mercurius.Controllers.Api
             var jobId = Guid.NewGuid().ToString();
             var tenantId = int.TryParse(User.FindFirstValue(MercuriusClaimTypes.TenantId), out var tid) ? tid : 0;
             if (tenantId <= 0) return Forbid();
+            // The import itself runs without a signed-in person, so this is where the audit trail learns who it was.
+            await audit.LogAsync(Mercurius.Services.Auditing.AuditActions.ImportStarted, $"Imported products from {csvFile.FileName}", ct: ct);
             var job = _importJobTracker.CreateJob(jobId);
             job.FileName = csvFile.FileName;
             job.TenantId = tenantId;

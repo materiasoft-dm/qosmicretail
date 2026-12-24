@@ -9,7 +9,8 @@ namespace Mercurius.E2ETests.Tests;
 /// Settings, Loyverse sync: save a token, run the sync against a fake Loyverse (FakeLoyverseServer),
 /// and check what lands in Mercurius: products with category/price/barcode, stock set through an
 /// adjustment, old sales as history that don't touch stock, running it again doesn't double anything, and a
-/// later sale takes its own units out of stock while only a delivery shows up as an adjustment.
+/// later sale takes its own units out of stock while only a delivery shows up as an adjustment. After the first one it also runs by itself.
+/// Each test ends by taking the token out, so no later test finds a sync running by itself.
 /// </summary>
 public class LoyverseSyncTests : BlazorTestBase
 {
@@ -38,6 +39,7 @@ public class LoyverseSyncTests : BlazorTestBase
     [Fact]
     public async Task Sync_ImportsProductsStockAndSales_AndRunningItAgainDoesNotDoubleThem()
     {
+        Fixture.Server.FakeLoyverse.Reset();
         await LoginAsAdminAsync();
         await GotoAppAsync("loyverse-sync");
 
@@ -125,7 +127,7 @@ public class LoyverseSyncTests : BlazorTestBase
         await GotoAppAsync("loyverse-sync");
         await RunSyncAsync();
         await Assertions.Expect(Counter("Products added")).ToContainTextAsync("0");
-        await Assertions.Expect(Counter("Products updated")).ToContainTextAsync("3");
+        await Assertions.Expect(Counter("Products updated")).ToContainTextAsync("0");
         await Assertions.Expect(Counter("Sales imported")).ToContainTextAsync("0");
         await Assertions.Expect(Counter("Sales already there")).ToContainTextAsync("2");
         Assert.Equal(40m, AspirinStock(await LoyProductsAsync()));
@@ -259,7 +261,101 @@ public class LoyverseSyncTests : BlazorTestBase
         Assert.Equal(8.5m + 1015 - 500, after.GetProperty("drawerTotal").GetDecimal() - before.GetProperty("drawerTotal").GetDecimal());
         Assert.Equal(30m, after.GetProperty("fees").GetDecimal() - before.GetProperty("fees").GetDecimal());
         Assert.Equal(salesBefore + 58.5m + 30, (await JsonAsync("/api/dashboard/day?utcOffsetMinutes=0")).GetProperty("day").GetProperty("netSales").GetDecimal());
+        await DisconnectAsync();
         await AssertNoBlazorErrorAsync();
+    }
+
+    /// <summary>After the first sync, sales and price changes come over by themselves; each time only what changed is asked for, and only what differs is saved.</summary>
+    [Fact]
+    public async Task Sync_RunsByItself_AndTakesOnlyWhatChanged()
+    {
+        var loyverse = Fixture.Server.FakeLoyverse;
+        loyverse.Reset();
+        await LoginAsAdminAsync();
+        await SignInToNewBusinessAsync();
+        await ApiPutAsync("/api/admin/loyverse/token", new { token = FakeLoyverseServer.Token });
+
+        // On from the start, but the first one is for the owner to see.
+        await GotoAppAsync("loyverse-sync");
+        await ExpectTextAsync(Page.GetByTestId("loyverse-auto"), "Every 15 minutes");
+        await ExpectTextAsync(Page.GetByTestId("loyverse-next"), "Starts after the first sync");
+        await RunSyncAsync();
+        await ExpectTextAsync(Page.GetByTestId("loyverse-next"), "Next sync: ");
+
+        loyverse.SellAspirinNow("9-3001", 2);
+        loyverse.SetAspirinPrice(6);
+        loyverse.TakeRequests();
+        // Switched off and on again it doesn't wait its 15 minutes.
+        await SelectOptionAsync("How often", "Only when I press Sync now");
+        await ExpectCountAsync(Page.GetByTestId("loyverse-next"), 0);
+        await SelectOptionAsync("How often", "Every 5 minutes");
+        await ExpectResultAsync("1 new sale, 1 product updated");
+        var asked = loyverse.TakeRequests();
+        Assert.Contains(asked, r => r.StartsWith("receipts"));
+        Assert.All(asked.Where(r => r.StartsWith("receipts") || r.StartsWith("items") || r.StartsWith("inventory")), r => Assert.Matches("updated_at_min=|variant_ids=", r));
+
+        var aspirin = (await LoyProductsAsync()).Single(p => p.GetProperty("name").GetString() == "Loy Aspirin 500mg");
+        Assert.Equal((6m, 38m), (aspirin.GetProperty("salePrice").GetDecimal(), aspirin.GetProperty("stock").GetDecimal()));
+        Assert.Equal("Completed", await InvoiceStatusAsync("LV-9-3001"));
+
+        // An open dashboard takes in what a sync brings.
+        await GotoInAppAsync("");
+        await ExpectTextAsync(Page.Locator("#dayNetSales"), "₱10.00");
+        loyverse.SellAspirinNow("9-3002", 3);
+        await SyncByItselfAsync("1 new sale");
+        await Page.Locator("#bell").ClickAsync(); // it looks when the bell is opened, else every two minutes
+        await ExpectTextAsync(Page.Locator("#dayNetSales"), "₱28.00");
+        Assert.Equal(35m, AspirinStock(await LoyProductsAsync()));
+
+        // Asked again for the last ten minutes, to be sure, it gets the same again and saves none of it.
+        async Task<int> ChangesAsync() => (await ApiGetAsync("/api/audit-trail?entityType=Product")).GetProperty("total").GetInt32();
+        var changes = await ChangesAsync();
+        await SyncByItselfAsync("nothing new");
+        Assert.Equal(changes, await ChangesAsync());
+
+        // When Loyverse no longer lets it in, it says so where the owner looks.
+        loyverse.RefusesToken = true;
+        await ApiPutAsync("/api/admin/loyverse/auto-sync", new { minutes = (int?)null });
+        await ApiPutAsync("/api/admin/loyverse/auto-sync", new { minutes = 5 });
+        await UntilAsync(s => s.GetProperty("lastError").ValueKind == JsonValueKind.String);
+        await GotoAppAsync("");
+        await ExpectTextAsync(Page.GetByTestId("loyverse-widget-error"), "Loyverse did not accept the access token");
+        await GotoInAppAsync("loyverse-sync");
+        await ExpectTextAsync(Page.Locator("article.content"), "Loyverse did not accept the access token");
+        await DisconnectAsync();
+        await ExpectCountAsync(Page.GetByTestId("loyverse-auto"), 0);
+        await AssertNoBlazorErrorAsync();
+    }
+
+    // On the open page, which looks every ten seconds whether one ran by itself.
+    private Task ExpectResultAsync(string result) => Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync($"({result})",
+        new LocatorAssertionsToContainTextOptions { Timeout = 60000 });
+
+    private async Task SyncByItselfAsync(string result)
+    {
+        var before = (await ApiGetAsync("/api/admin/loyverse/settings")).GetProperty("lastSyncUtc").GetDateTime();
+        await ApiPutAsync("/api/admin/loyverse/auto-sync", new { minutes = (int?)null });
+        await ApiPutAsync("/api/admin/loyverse/auto-sync", new { minutes = 5 });
+        var after = await UntilAsync(s => s.GetProperty("lastSyncUtc").GetDateTime() > before);
+        Assert.Equal(result, after.GetProperty("lastSyncSummary").GetString());
+    }
+
+    private async Task<JsonElement> UntilAsync(Func<JsonElement, bool> isSo)
+    {
+        for (var i = 0; i < 60; i++)
+        {
+            var settings = await ApiGetAsync("/api/admin/loyverse/settings");
+            if (isSo(settings)) return settings;
+            await Task.Delay(500);
+        }
+        throw new TimeoutException("The sync didn't run by itself within 30 seconds.");
+    }
+
+    private async Task DisconnectAsync()
+    {
+        await GotoAppAsync("loyverse-sync");
+        await Page.GetByRole(AriaRole.Button, new PageGetByRoleOptions { Name = "Remove", Exact = true }).ClickAsync();
+        await ExpectVisibleAsync(TokenField);
     }
 
     private async Task<string?> InvoiceStatusAsync(string invoiceNumber)

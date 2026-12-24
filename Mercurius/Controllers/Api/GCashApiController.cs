@@ -3,6 +3,7 @@ using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
+using Mercurius.Services.Auditing;
 using Mercurius.Services.Loyverse;
 using Mercurius.Shared.GCash;
 using Microsoft.AspNetCore.Authorization;
@@ -24,11 +25,11 @@ namespace Mercurius.Controllers.Api
         private readonly IUnitOfWork _unitOfWork;
         private readonly LoyverseSyncService _sync;
         private readonly LoyverseSyncTracker _tracker;
-        private readonly LoyverseSyncQueue _queue;
+        private readonly IAuditLogger _audit;
 
-        public GCashApiController(IUnitOfWork unitOfWork, LoyverseSyncService sync, LoyverseSyncTracker tracker, LoyverseSyncQueue queue)
+        public GCashApiController(IUnitOfWork unitOfWork, LoyverseSyncService sync, LoyverseSyncTracker tracker, IAuditLogger audit)
         {
-            _unitOfWork = unitOfWork; _sync = sync; _tracker = tracker; _queue = queue;
+            _unitOfWork = unitOfWork; _sync = sync; _tracker = tracker; _audit = audit;
         }
 
         private int TenantId => int.TryParse(User.FindFirstValue(MercuriusClaimTypes.TenantId), out var id) ? id : 0;
@@ -132,16 +133,16 @@ namespace Mercurius.Controllers.Api
         [HttpPost("loyverse-sync")]
         public async Task<IActionResult> StartSync(StartGCashSyncRequest request, CancellationToken ct = default)
         {
-            if (await _sync.GetTokenAsync(TenantId, ct) == null) return BadRequest(new { error = "Loyverse isn't connected." });
-            if (!_tracker.TryStart(TenantId)) return Accepted(); // already running: the page just waits for it
-            await _queue.EnqueueAsync(new LoyverseSyncJob
+            var result = await _sync.StartAsync(new LoyverseSyncJob
             {
                 TenantId = TenantId,
                 UserId = UserId,
                 LocationId = await CurrentLocation.GetIdAsync(_unitOfWork, User),
                 UtcOffsetMinutes = Offset(request.UtcOffsetMinutes)
             }, ct);
-            return Accepted();
+            if (result == LoyverseSyncService.StartResult.NoToken) return BadRequest(new { error = "Loyverse isn't connected." });
+            if (result == LoyverseSyncService.StartResult.Started) await _audit.LogAsync(AuditActions.LoyverseSyncStarted, "Started the Loyverse sync from Cash & GCash", ct: ct);
+            return Accepted(); // or it is running already, and the page just waits for it
         }
     }
 }

@@ -59,6 +59,12 @@
     color: var(--mc-text-muted);
 }
 
+.lvw-error {
+    margin-top: 6px;
+    font-size: .85rem;
+    color: var(--mud-palette-error);
+}
+
 @media (prefers-reduced-motion: reduce) {
     .lvw-running .lvw-dot { animation: none; opacity: 1; }
 }
