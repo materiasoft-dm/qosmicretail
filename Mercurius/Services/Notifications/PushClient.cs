@@ -91,8 +91,7 @@ namespace Mercurius.Services.Notifications
             request.Headers.TryAddWithoutValidation("Authorization", await TokenAsync(service.GetLeftPart(UriPartial.Authority), device.Site, ct));
             request.Headers.Add("TTL", ((int)KeptFor.TotalSeconds).ToString());
             request.Headers.Add("Urgency", "high");
-            // Of those a device missed while it was off, it gets only the last: each says everything that waits.
-            request.Headers.Add("Topic", "mercurius");
+            // No "Topic" (it would drop all but the last of those a device missed): Apple is reported to refuse notifications over it (400 BadWebPushTopic).
             return await _http.CreateClient(nameof(PushClient)).SendAsync(request, ct);
         }
 

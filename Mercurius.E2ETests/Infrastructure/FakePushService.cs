@@ -82,12 +82,17 @@ public sealed class FakePushService : IDisposable
             var phone = call.Request.Url!.AbsolutePath.Trim('/');
             lock (_received)
             {
-                call.Response.StatusCode = _removed.Contains(phone) ? 410 : 201;
+                call.Response.StatusCode = !IsAsAppleWants(call.Request.Headers) ? 400 : _removed.Contains(phone) ? 410 : 201;
                 if (call.Response.StatusCode == 201) _received.Add(Read(phone, body.ToArray()));
             }
             call.Response.Close();
         }
     }
+
+    // Apple is the strictest: it wants these, and is reported to refuse a "Topic".
+    private static bool IsAsAppleWants(System.Collections.Specialized.NameValueCollection headers) =>
+        int.TryParse(headers["TTL"], out var seconds) && seconds > 0 && headers["Urgency"] == "high" && headers["Content-Encoding"] == "aes128gcm"
+        && headers["Authorization"]?.StartsWith("vapid t=") == true && headers["Topic"] == null;
 
     // What the phone does (RFC 8291 and 8188): the key comes from its own key pair, the sender's (sent along) and the secret only the two have.
     private Notification Read(string phone, byte[] message)
