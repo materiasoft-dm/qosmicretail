@@ -28,6 +28,7 @@ public class InvoiceListTests : BlazorTestBase
     public async Task InvoicesList_DefaultsToToday_AndFiltersByDateRange()
     {
         await LoginAsAdminAsync();
+        await SignInToNewBusinessAsync(); // other tests record sales in the past
         var productName = await CreateTestProductAsync("E2E Range Product");
 
         // Ring up a sale today.
