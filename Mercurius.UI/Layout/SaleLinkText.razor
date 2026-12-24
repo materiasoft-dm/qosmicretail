@@ -1,0 +1,25 @@
+@* What a link to the Sell page says: "Continue sale" while a ticket is waiting there. *@
+@inject SellTicket Ticket
+@inject NavigationManager Nav
+@implements IDisposable
+
+@(Ticket.Lines.Count > 0 && !OnSellPage ? "Continue sale" : "New sale")
+
+@code {
+    private bool OnSellPage => new Uri(Nav.Uri).AbsolutePath.TrimEnd('/').EndsWith("/sell", StringComparison.OrdinalIgnoreCase);
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!RendererInfo.IsInteractive) return;
+        Nav.LocationChanged += OnLocationChanged;
+        await Ticket.OpenAsync();
+    }
+
+    private void OnLocationChanged(object? sender, LocationChangedEventArgs e) => _ = InvokeAsync(async () =>
+    {
+        await Ticket.OpenAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => Nav.LocationChanged -= OnLocationChanged;
+}

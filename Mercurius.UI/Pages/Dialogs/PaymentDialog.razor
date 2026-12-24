@@ -1,8 +1,11 @@
 @inject SalesApiClient SalesApi
 @inject OfflineStoreService OfflineStore
 @inject SyncService Sync
+@inject NavigationManager Nav
 
-<MudDialog>
+@* Pressing outside closes it, but not while a charge is on its way: the sale would be recorded with the
+   ticket still there, looking unpaid. Submit holds the page for the same reason. *@
+<MudDialog OnBackdropClick="@(() => { if (!_busy) MudDialog.Cancel(); })">
     <DialogContent>
         @if (_error != null)
         {
@@ -79,10 +82,9 @@
     // The GCash cash-in or cash-out on the ticket, without its fee (0 = none).
     [Parameter] public decimal CashIn { get; set; }
     [Parameter] public decimal CashOut { get; set; }
-
-    // One id for this sale across every attempt: a retry after a lost response, or the same sale
-    // replayed from the offline queue, is recognised by the server instead of charged twice.
-    private readonly Guid _saleId = Guid.NewGuid();
+    // One id for this sale across every attempt (SellTicket.SaleId): a retry after a lost response or a refresh,
+    // or the same sale replayed from the offline queue, is recognised by the server instead of charged twice.
+    [Parameter] public Guid SaleId { get; set; }
 
     private decimal? _cashReceived;
     private string _changeLabel = string.Empty;
@@ -135,11 +137,17 @@
         if (_busy) return;
         _busy = true;
         _error = null;
+        // Back can't leave the page before the answer is in; only being sent to sign in can.
+        using var stay = Nav.RegisterLocationChangingHandler(change =>
+        {
+            if (!change.TargetLocation.Contains("account/login")) change.PreventNavigation();
+            return ValueTask.CompletedTask;
+        });
         try
         {
             var request = new CheckoutRequest
             {
-                SyncId = _saleId,
+                SyncId = SaleId,
                 CustomerId = CustomerId,
                 Notes = Notes,
                 PaymentMethod = method,
@@ -190,7 +198,7 @@
     {
         var offlineSale = new OfflineSaleRequest
         {
-            SyncId = _saleId,
+            SyncId = SaleId,
             CreatedAtUtc = DateTime.UtcNow,
             CustomerId = request.CustomerId,
             Notes = request.Notes,

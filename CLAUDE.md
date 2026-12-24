@@ -856,6 +856,13 @@ pages; add a rule there if you rename a route.
   (`ServerData="@((s, t) => _rows.LoadAsync(s, t, LoadPageAsync))"`, 50 rows a page, appended; any other reload starts
   over); a list the page has in full uses `ClientInfinite` (`Items="@(_more.Take(list))"`). Put `<InfiniteScroll>` under
   the table (IntersectionObserver, plus a "Show more" button). Don't add `MudTablePager`. Offline loaders are unchanged.
+- **The open ticket** (`SellTicket` in Mercurius.UI) is not in the Sell page, so opening another page keeps it: items, discounts,
+  customer and notes, for the person who made it, until it is charged, cleared or untouched for 8 hours. A copy on the device (the browser
+  tab's `sessionStorage`, or the app's SQLite) brings it back after a refresh or signing in again, offline too. Anything new on a ticket
+  goes in `SellTicket`, or it's lost on leaving. `SaleId` belongs to the ticket exactly as it is: any change renews it, a refresh doesn't, so
+  one that is refreshed in the middle of a charge and charged again is still one sale. The payment window can't be closed or left while a
+  charge is on its way. Links to the Sell page say `<SaleLinkText />`: "Continue sale" while a ticket waits. Tests: `SellTicketTests`,
+  `SellPageTests`.
 - **Sell ticket lines** open `TicketItemDialog` when tapped (the -/+/remove buttons on the line don't): SKU,
   barcode, category, stock, the count (-/+ or typed), price per item and line total. Changes only land on Apply;
   Remove takes the line off. Client-only, so it works offline.

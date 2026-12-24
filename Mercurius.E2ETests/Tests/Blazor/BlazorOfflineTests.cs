@@ -46,6 +46,17 @@ public class BlazorOfflineTests : BlazorTestBase
         var tile = Page.Locator(".mud-card").Filter(new LocatorFilterOptions { HasTextString = productName }).First;
         await Assertions.Expect(tile).ToBeVisibleAsync(new LocatorAssertionsToBeVisibleOptions { Timeout = UiTimeoutMs });
         await tile.ClickAsync();
+
+        // The ticket is kept without a connection too: on another page, and when the app is opened again.
+        var line = Page.Locator(".ticket-line").Filter(new LocatorFilterOptions { HasTextString = productName });
+        await ExpectCountAsync(line, 1);
+        await GotoInAppAsync("products");
+        await GotoInAppAsync("sell");
+        await ExpectCountAsync(line, 1);
+        await Page.ReloadAsync();
+        await WaitForInteractiveAsync();
+        await ExpectCountAsync(line, 1);
+
         var charge = Page.Locator("article.content button").Filter(new LocatorFilterOptions { HasTextString = "Charge" }).First;
         await charge.ClickAsync();
         var dialog = Page.Locator(".mud-dialog");

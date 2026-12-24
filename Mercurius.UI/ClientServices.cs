@@ -70,6 +70,7 @@ namespace Mercurius.Client
             services.AddScoped<AccountApiClient>();
             services.AddScoped<ReportsApiClient>();
             services.AddScoped<OfflineStoreService>();
+            services.AddScoped<SellTicket>();
             services.AddScoped<SyncService>();
             services.AddSingleton<SyncActivity>();
             services.AddScoped<PwaService>();

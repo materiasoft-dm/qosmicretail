@@ -51,7 +51,7 @@
                 <AppUpdateNotice />
                 <AuthorizeView Policy="@ModuleRegistry.Pages.NEWSALE_CREATE">
                     <MudButton Href="sell" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small"
-                               StartIcon="@Icons.Material.Filled.PointOfSale" Class="d-none d-sm-inline-flex">New sale</MudButton>
+                               StartIcon="@Icons.Material.Filled.PointOfSale" Class="d-none d-sm-inline-flex"><SaleLinkText /></MudButton>
                 </AuthorizeView>
                 <div class="account-menu" @onkeydown="OnAccountKey">
                     <button type="button" class="user-chip" id="userMenu" aria-haspopup="menu"

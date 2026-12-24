@@ -70,6 +70,16 @@ namespace Mercurius.Client.Services
 
         protected const string CatalogOwnerKey = "mercurius.catalogTenant";
 
+        // The Sell page's open ticket (SellTicket), one per person. On the web it belongs to the browser tab, so
+        // two tabs can ring up two customers.
+        public virtual async Task<string?> GetTicketAsync(string userId) =>
+            await _js.InvokeAsync<string?>("sessionStorage.getItem", TicketKey(userId));
+
+        public virtual Task SaveTicketAsync(string userId, string ticket) =>
+            _js.InvokeVoidAsync("sessionStorage.setItem", TicketKey(userId), ticket).AsTask();
+
+        protected static string TicketKey(string userId) => "mercurius.ticket." + userId;
+
         // The queue from before the outbox existed; read once at start to move its sales across.
         public virtual async Task<List<OfflineSaleRequest>> GetLegacyPendingSalesAsync() =>
             await _js.InvokeAsync<List<OfflineSaleRequest>>("mercuriusOfflineStore.getPendingSales");

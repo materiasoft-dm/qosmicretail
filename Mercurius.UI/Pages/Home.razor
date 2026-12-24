@@ -305,7 +305,7 @@ else
                                     {
                                         <a class="shortcut" href="@shortcut.Href">
                                             <i class="bi @(shortcut.Href == "products/new" ? CurrentUser.User.Business.ProductIcon : shortcut.Icon)"></i>
-                                            <span>@shortcut.Text</span>
+                                            <span>@if (shortcut.Href == "sell") { <SaleLinkText /> } else { @shortcut.Text }</span>
                                         </a>
                                     }
                                 </div>
