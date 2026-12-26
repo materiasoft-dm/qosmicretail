@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Mercurius.Client.Services;
+using Mercurius.Shared.Products;
 using Mercurius.Shared.Sales;
 
 namespace Mercurius.App.Core.Services
@@ -62,7 +63,14 @@ namespace Mercurius.App.Core.Services
             return products;
         }
 
-        public override async Task DecrementProductStockAsync(int productId, int quantity)
+        public override async Task<List<OfflineProductDto>> FindProductsByCodeAsync(string code) =>
+            ScannedCode.Find(await GetAllProductsAsync(), code, p => p.Barcode, p => p.ProductCode);
+
+        public override Task SetProductBarcodeAsync(int productId, string barcode) => ChangeProductAsync(productId, p => p.Barcode = barcode);
+
+        public override Task DecrementProductStockAsync(int productId, int quantity) => ChangeProductAsync(productId, p => p.Stock -= quantity);
+
+        private async Task ChangeProductAsync(int productId, Action<OfflineProductDto> change)
         {
             await using var connection = await _db.OpenAsync();
             await using var transaction = connection.BeginTransaction();
@@ -76,7 +84,7 @@ namespace Mercurius.App.Core.Services
             var product = json == null ? null : JsonSerializer.Deserialize<OfflineProductDto>(json, Json);
             if (product != null)
             {
-                product.Stock -= quantity;
+                change(product);
                 await using var write = connection.CreateCommand();
                 write.CommandText = "UPDATE products SET json = $json WHERE id = $id";
                 write.Parameters.AddWithValue("$id", productId);

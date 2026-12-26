@@ -1,0 +1,37 @@
+.ubd {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.ubd-code {
+    overflow-wrap: anywhere;
+}
+
+/* The search box stays in sight above a long list. */
+.ubd ::deep .ubd-items {
+    max-height: 40vh;
+    overflow-y: auto;
+}
+
+/* The radio group puts what fits next to each other. */
+.ubd-line {
+    flex: 0 0 100%;
+}
+
+.ubd-item {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.35;
+    padding: 4px 0;
+}
+
+.ubd-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.ubd-help {
+    font-size: 0.85rem;
+    color: var(--mc-text-muted);
+}

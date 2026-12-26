@@ -1,12 +1,11 @@
 @page "/sell"
 @attribute [Authorize(Policy = ModuleRegistry.Pages.NEWSALE_CREATE)]
 @using Mercurius.Client.Pages.Dialogs
-@inject ProductsApiClient ProductsApi
+@inject TillCatalog Catalog
 @inject SalesApiClient SalesApi
 @inject IJSRuntime JS
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
-@inject OfflineStoreService OfflineStore
 @inject SyncService Sync
 @inject IScrollManager ScrollManager
 @inject CurrentUserState CurrentUser
@@ -14,6 +13,8 @@
 @implements IDisposable
 
 <PageTitle>Sell</PageTitle>
+
+<ScanListener T="ProductListItemDto" @ref="_scans" Find="Catalog.FindByCodeAsync" OnItem="AddFoundAsync" />
 
 @if (_usingOfflineCatalog || _pendingSaleCount > 0)
 {
@@ -41,7 +42,7 @@
     <MudItem xs="12" md="8">
         <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
             <MudTextField T="string" @ref="_searchField" Value="_search" ValueChanged="OnSearchChanged" Immediate="true" OnKeyDown="OnSearchKeyDown"
-                          Placeholder="Search, or scan a barcode / SKU and press Enter" Variant="Variant.Outlined" Clearable="true"
+                          Placeholder="Search, or scan a barcode" Variant="Variant.Outlined" Clearable="true"
                           Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.QrCodeScanner" Style="min-width:300px; max-width:420px" Margin="Margin.Dense"
                           UserAttributes="@(new Dictionary<string, object> { ["id"] = "sellSearch" })" />
             <MudButtonGroup Variant="Variant.Filled" Size="Size.Small">
@@ -250,7 +251,9 @@
     private List<ProductCategoryDto> _categories = new();
     private bool _loading = true;
     private MudTextField<string>? _searchField;
+    private ScanListener<ProductListItemDto>? _scans;
     private string _search = string.Empty;
+    private string? _listedSearch; // what the list on the page is of, or is being loaded for
     private int _categoryId;
     private bool _isGridView = true;
     private CancellationTokenSource? _debounce;
@@ -323,6 +326,8 @@
         _ = Ticket.SaveAsync();
     }
 
+    private const int MostShown = 100;
+
     // Only the newest search may fill the list: an earlier one that answers late is dropped.
     private int _loadRun;
 
@@ -330,34 +335,11 @@
     {
         var run = ++_loadRun;
         _loading = true;
-        try
-        {
-            if (!Sync.Status.BrowserOnline) throw new HttpRequestException("offline");
-            var result = await ProductsApi.GetForTillAsync(_search, 100, _categoryId);
-            if (run != _loadRun) return;
-            _products = result.Items;
-            _usingOfflineCatalog = false;
-        }
-        catch
-        {
-            // No connection — search the last-synced catalog cached in IndexedDB instead.
-            if (run != _loadRun) return;
-            var offline = await OfflineStore.GetAllProductsAsync();
-            if (run != _loadRun) return;
-            IEnumerable<OfflineProductDto> filtered = offline;
-            if (_categoryId > 0) filtered = filtered.Where(p => p.CategoryId == _categoryId);
-            if (!string.IsNullOrWhiteSpace(_search))
-            {
-                var s = _search.Trim();
-                filtered = filtered.Where(p => p.Name.Contains(s, StringComparison.OrdinalIgnoreCase)
-                    || p.ProductCode.Contains(s, StringComparison.OrdinalIgnoreCase)
-                    || (p.Barcode != null && p.Barcode.Contains(s, StringComparison.OrdinalIgnoreCase)));
-            }
-            _products = filtered.OrderBy(p => p.Name).Take(100)
-                .Select(p => new ProductListItemDto { Id = p.Id, ProductCode = p.ProductCode, Barcode = p.Barcode, Name = p.Name, Category = p.Category, Stock = p.Stock, SalePrice = p.SalePrice, LowStockCount = p.LowStockCount, IsActive = true, GCashKind = p.GCashKind })
-                .ToList();
-            _usingOfflineCatalog = true;
-        }
+        _listedSearch = _search;
+        var found = await Catalog.SearchAsync(_search, MostShown, _categoryId);
+        if (run != _loadRun) return;
+        _products = found.Items;
+        _usingOfflineCatalog = found.FromDevice;
         _loading = false;
     }
 
@@ -367,35 +349,58 @@
         _debounce?.Cancel();
         _debounce = new CancellationTokenSource();
         var token = _debounce.Token;
-        try { await Task.Delay(300, token); await LoadProductsAsync(); StateHasChanged(); }
+        try
+        {
+            await Task.Delay(300, token);
+            // A scan puts its first characters in the box, and takes them out again.
+            if (_search == _listedSearch) return;
+            await LoadProductsAsync();
+            StateHasChanged();
+        }
         catch (TaskCanceledException) { }
     }
 
-    // Enter in the search box — what a barcode scanner sends after the code. An exact barcode or
-    // SKU match (or the only product the search finds) goes straight onto the ticket.
+    // Enter in the search box: the item with that barcode or SKU, else the only one the search finds, goes on the ticket.
     private async Task OnSearchKeyDown(KeyboardEventArgs e)
     {
         if (e.Key is not ("Enter" or "NumpadEnter")) return;
         var term = _search.Trim();
         if (term.Length == 0) return;
 
-        _debounce?.Cancel();
-        await LoadProductsAsync();
-        var match = _products.FirstOrDefault(p => string.Equals(p.Barcode, term, StringComparison.OrdinalIgnoreCase))
-            ?? _products.FirstOrDefault(p => string.Equals(p.ProductCode, term, StringComparison.OrdinalIgnoreCase))
-            ?? (_products.Count == 1 ? _products[0] : null);
-        if (match == null)
+        // A barcode someone typed, or one from a scanner too slow for ScanListener to notice. The box is emptied at once: that one types
+        // the next barcode into it as well.
+        if (ScannedCode.LooksLikeBarcode(term))
         {
-            Snackbar.Add(_products.Count == 0 ? $"No product matches \"{term}\"." : "More than one product matches — tap the one you want.", Severity.Info);
+            await Task.WhenAll(_scans!.OnScannedAsync(term), ClearSearchAsync());
             return;
         }
 
-        await AddToCartAsync(match);
-        if (GCashItems.IsGCash(match.GCashKind)) return;
-        Snackbar.Add($"Added {match.Name}.", Severity.Success, o => o.VisibleStateDuration = 1500);
+        // Its own search: the list may still be of what was in the box before.
+        var found = (await Catalog.SearchAsync(term, MostShown, _categoryId)).Items;
+        if (ScannedCode.Find(found, term, p => p.Barcode, p => p.ProductCode) is { Count: 1 } exact) found = exact;
+        if (found.Count != 1)
+        {
+            Snackbar.Add(found.Count == 0 ? $"No product matches \"{term}\"." : "More than one product matches — tap the one you want.", Severity.Info);
+            return;
+        }
+        await AddFoundAsync(found[0]);
+        if (_search.Trim() == term) await ClearSearchAsync();
+    }
+
+    private async Task ClearSearchAsync()
+    {
         _search = string.Empty;
         if (_searchField != null) await _searchField.ClearAsync();
-        await LoadProductsAsync();
+    }
+
+    // Scanned, or entered in the search box. Said as well, because the cashier may not be looking at the ticket.
+    private async Task AddFoundAsync(ProductListItemDto product)
+    {
+        await Ticket.OpenAsync(); // a scan can come before the page has brought the ticket back
+        await AddToCartAsync(product);
+        if (GCashItems.IsGCash(product.GCashKind)) return;
+        var quantity = CartQtyFor(product.Id);
+        Snackbar.Add(quantity == 1 ? $"Added {product.Name}." : $"{product.Name}: {quantity} on the ticket.", Severity.Success, o => o.VisibleStateDuration = 1500);
     }
 
     private async Task<IEnumerable<CustomerOptionDto>> SearchCustomersAsync(string? value, CancellationToken token)
@@ -636,6 +641,7 @@
 
     private async Task OpenPayment()
     {
+        await _scans!.Finished; // an item just scanned belongs to this sale
         await Ticket.SaveAsync(); // so the sale id below is for exactly this ticket, and comes back with it after a refresh
         var parameters = new DialogParameters<PaymentDialog>
         {

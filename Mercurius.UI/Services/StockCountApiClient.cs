@@ -16,6 +16,10 @@ namespace Mercurius.Client.Services
             return await _http.GetFromJsonAsync<StockCountPageDto>(url, ct) ?? new();
         }
 
+        // By a scanned code (ScanListener), counted or not.
+        public async Task<List<StockCountItemDto>> FindAsync(string period, string code) =>
+            (await _http.GetFreshAsync<StockCountPageDto>($"api/stock-count?period={Uri.EscapeDataString(period)}&filter=all&code={Uri.EscapeDataString(code)}")).Items;
+
         public async Task<List<StockCountMonthDto>> GetMonthsAsync(CancellationToken ct = default) =>
             await _http.GetFromJsonAsync<List<StockCountMonthDto>>("api/stock-count/months", ct) ?? new();
 

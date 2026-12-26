@@ -13,8 +13,9 @@ namespace Mercurius.Shared.Adjustments
     }
 
     /// <summary>One product on the count sheet, with its count (if counted).</summary>
-    public class StockCountItemDto
+    public class StockCountItemDto : Mercurius.Shared.Products.IProductChoice
     {
+        int Mercurius.Shared.Products.IProductChoice.Id => ProductId;
         public int ProductId { get; set; }
         public string Name { get; set; } = string.Empty;
         public string ProductCode { get; set; } = string.Empty;

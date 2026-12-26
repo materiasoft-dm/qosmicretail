@@ -2,7 +2,7 @@ namespace Mercurius.Shared.Wholesale
 {
     // A product as the wholesale order form offers it: what a line will be charged, and whether
     // that's a real wholesale price or the retail fallback (no wholesale price set).
-    public class WholesaleProductOptionDto
+    public class WholesaleProductOptionDto : Mercurius.Shared.Products.IProductChoice
     {
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;

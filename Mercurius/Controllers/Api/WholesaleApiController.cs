@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Services;
 using Mercurius.Shared.Sales;
 using Mercurius.Shared.Wholesale;
 using Microsoft.AspNetCore.Authorization;
@@ -110,12 +111,17 @@ namespace Mercurius.Controllers.Api
             return Ok(BuildDetail(order));
         }
 
+        // code: a scanned barcode or SKU, matched exactly.
         [HttpGet("products")]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.WHOLESALE_CREATE)]
-        public ActionResult<List<WholesaleProductOptionDto>> GetProducts(string? search = null)
+        public ActionResult<List<WholesaleProductOptionDto>> GetProducts(string? search = null, string? code = null)
         {
             var query = _unitOfWork.Query<Product>().Where(p => p.IsActive);
-            if (!string.IsNullOrWhiteSpace(search))
+            if (!string.IsNullOrWhiteSpace(code))
+            {
+                query = query.WithCode(code);
+            }
+            else if (!string.IsNullOrWhiteSpace(search))
             {
                 var s = search.Trim().ToLowerInvariant();
                 query = query.Where(p => (p.Name != null && p.Name.ToLower().Contains(s)) || (p.ProductCode != null && p.ProductCode.ToLower().Contains(s))

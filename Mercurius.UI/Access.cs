@@ -21,6 +21,10 @@ namespace Mercurius.Client
                 user.CanAny(ModuleRegistry.Pages.ADJUSTMENTS_REQUEST, ModuleRegistry.Pages.ADJUSTMENTS_CREATE, ModuleRegistry.Pages.ADJUSTMENTS_APPROVE));
         }
 
+        // Onto an item that has none. Replacing one takes ProductAccess().Details.
+        public static bool CanSaveBarcode(this ClaimsPrincipal user) => user.Can(ModuleRegistry.Pages.PRODUCTS_INDEX)
+            && user.CanAny(ModuleRegistry.Pages.PRODUCTS_SAVE_BARCODE, ModuleRegistry.Pages.PRODUCTS_EDIT_DETAILS, ModuleRegistry.Pages.PRODUCTS_EDIT);
+
         // Where a role without the dashboard starts instead: the first of these it can open. Settings
         // is open to every signed-in user.
         private static readonly (string Permission, string Href)[] StartPages =

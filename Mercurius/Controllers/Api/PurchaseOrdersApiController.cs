@@ -158,12 +158,17 @@ namespace Mercurius.Controllers.Api
             return Ok(items);
         }
 
+        // code: a scanned barcode or SKU, matched exactly.
         [HttpGet("products")]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_LIST)]
-        public ActionResult<List<ProductOptionDto>> GetProducts(string? search = null)
+        public ActionResult<List<ProductOptionDto>> GetProducts(string? search = null, string? code = null)
         {
             var query = _unitOfWork.Query<Product>().Where(p => p.IsActive);
-            if (!string.IsNullOrWhiteSpace(search))
+            if (!string.IsNullOrWhiteSpace(code))
+            {
+                query = query.WithCode(code);
+            }
+            else if (!string.IsNullOrWhiteSpace(search))
             {
                 var s = search.Trim().ToLowerInvariant();
                 query = query.Where(p => (p.Name != null && p.Name.ToLower().Contains(s)) || (p.ProductCode != null && p.ProductCode.ToLower().Contains(s))

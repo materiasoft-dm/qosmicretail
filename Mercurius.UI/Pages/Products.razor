@@ -4,9 +4,12 @@
 @inject NavigationManager Nav
 @inject OfflineStoreService OfflineStore
 @inject SyncService Sync
+@inject TillCatalog Catalog
 @inject CurrentUserState CurrentUser
 
 <PageTitle>Products</PageTitle>
+
+<ScanListener T="ProductListItemDto" Find="Catalog.FindByCodeAsync" OnItem="ShowScannedAsync" />
 
 <div class="prod-head">
     <MudText Typo="Typo.h4" Class="prod-title">Products</MudText>
@@ -289,6 +292,16 @@
         {
             // Superseded by a newer keystroke: ignore.
         }
+    }
+
+    // Lists the scanned item, by the barcode as it is saved: a 12-digit one can be scanned as 13 digits.
+    private async Task ShowScannedAsync(ProductListItemDto item)
+    {
+        _debounce?.Cancel();
+        _search = string.IsNullOrWhiteSpace(item.Barcode) ? item.ProductCode : item.Barcode;
+        _categoryId = null;
+        KeepFiltersInAddress();
+        if (_table != null) await _table.ReloadServerData();
     }
 
     private async Task OnCategoryChanged(int? value)

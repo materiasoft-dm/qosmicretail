@@ -6,6 +6,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Services;
 using Mercurius.Shared.Adjustments;
 using Mercurius.Shared.Common;
 using Microsoft.AspNetCore.Authorization;
@@ -115,15 +116,21 @@ namespace Mercurius.Controllers.Api
             return Ok(items);
         }
 
+        // code: a scanned barcode or SKU, matched exactly.
         [HttpGet("products")]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.ADJUSTMENTS_CREATE)]
-        public ActionResult<List<ProductOptionDto>> GetProducts(string? search = null)
+        public ActionResult<List<ProductOptionDto>> GetProducts(string? search = null, string? code = null)
         {
             var query = _unitOfWork.Query<Product>().Where(p => p.IsActive);
-            if (!string.IsNullOrWhiteSpace(search))
+            if (!string.IsNullOrWhiteSpace(code))
+            {
+                query = query.WithCode(code);
+            }
+            else if (!string.IsNullOrWhiteSpace(search))
             {
                 var s = search.Trim().ToLowerInvariant();
-                query = query.Where(p => (p.Name != null && p.Name.ToLower().Contains(s)) || (p.ProductCode != null && p.ProductCode.ToLower().Contains(s)));
+                query = query.Where(p => (p.Name != null && p.Name.ToLower().Contains(s)) || (p.ProductCode != null && p.ProductCode.ToLower().Contains(s))
+                    || (p.Barcode != null && p.Barcode.ToLower().Contains(s)));
             }
             var items = query.OrderBy(p => p.Name).Take(50)
                 .Select(p => new ProductOptionDto { Id = p.Id, Name = p.Name ?? string.Empty, ProductCode = p.ProductCode ?? string.Empty }).ToList();

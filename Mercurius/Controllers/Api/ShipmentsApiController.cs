@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Services;
 using Mercurius.Shared.Common;
 using Mercurius.Shared.Shipments;
 using Microsoft.AspNetCore.Authorization;
@@ -283,13 +284,17 @@ namespace Mercurius.Controllers.Api
             }).ToList());
         }
 
-        // Products to add to a delivery that isn't against a purchase order (or isn't on it).
+        // Products to add to a delivery that isn't against a purchase order (or isn't on it). code: a scanned barcode or SKU, matched exactly.
         [HttpGet("products")]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.SHIPMENT_CREATE)]
-        public ActionResult<List<ReceivableProductDto>> SearchProducts(string? search = null)
+        public ActionResult<List<ReceivableProductDto>> SearchProducts(string? search = null, string? code = null)
         {
             var query = _unitOfWork.Query<Product>().Where(p => p.IsActive);
-            if (!string.IsNullOrWhiteSpace(search))
+            if (!string.IsNullOrWhiteSpace(code))
+            {
+                query = query.WithCode(code);
+            }
+            else if (!string.IsNullOrWhiteSpace(search))
             {
                 var s = search.Trim().ToLowerInvariant();
                 query = query.Where(p => (p.Name != null && p.Name.ToLower().Contains(s)) || (p.ProductCode != null && p.ProductCode.ToLower().Contains(s))

@@ -7,6 +7,7 @@
 <PageTitle>New Wholesale Order</PageTitle>
 
 <BackButton Fallback="wholesale" />
+<ScanListener T="WholesaleProductOptionDto" Find="Api.FindProductsAsync" OnItem="AddScanned" />
 
 <MudText Typo="Typo.h4" Class="mb-4">New wholesale order</MudText>
 
@@ -121,6 +122,20 @@
 
     private async Task<IEnumerable<WholesaleProductOptionDto>> SearchProductsAsync(string? value, CancellationToken token) =>
         await Api.GetProductsAsync(value, token);
+
+    // One more of an item that is already on the order, else on the first line without one.
+    private void AddScanned(WholesaleProductOptionDto product)
+    {
+        if (_lines.FirstOrDefault(l => l.Product?.Id == product.Id) is { } line)
+        {
+            line.Quantity++;
+            Snackbar.Add($"{product.Name}: quantity is now {line.Quantity:0.##}.", Severity.Info);
+            return;
+        }
+        line = _lines.FirstOrDefault(l => l.Product == null);
+        if (line == null) _lines.Add(line = new LineModel());
+        line.Product = product;
+    }
 
     private static string DescribeProduct(WholesaleProductOptionDto? product) =>
         product == null ? string.Empty : $"{product.Name} ({product.ProductCode})";

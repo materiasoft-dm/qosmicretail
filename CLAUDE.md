@@ -237,7 +237,7 @@ browser against a real instance of the app:
 - **Every page is covered**: `EveryScreenTests` opens each one on a computer and a phone size, in a business with some of
   everything, and fails on a page error, a failed request, a console error, a nameless button or sideways scrolling. A new
   `@page` must be added to its `Screens` list (a test compares the list with the built app). Feature tests by area:
-  `SellPageTests`, `SettingsRecordsTests`, `StaffAccessTests`, `StockScreensTests`, `CustomersAndOrdersTests`, `OutboxTests`,
+  `SellPageTests`, `BarcodeScannerTests`, `SettingsRecordsTests`, `StaffAccessTests`, `StockScreensTests`, `CustomersAndOrdersTests`, `OutboxTests`,
   `AdminToolsTests`, `NotificationTests`, `LowStockOrderTests`. `BlazorTestBase` has helpers to set up through the API (`ApiCreateProductAsync`, `ApiCreateStaffAsync`,
   `SignInToNewBusinessAsync` for a test that counts rows or changes shared settings) and `GotoInAppAsync`, much quicker than
   a page load.
@@ -341,7 +341,7 @@ Install page `/install`) and keeps working without a connection. Pieces:
   outbox instead and the page gets `202 {"queued":true}` + `X-Mercurius-Queued`, so existing pages carry
   on as if it had worked (`MainLayout` announces "saved on this computer"). Queueable now: refunds,
   stock adjustments and stock changes, received shipments, customers (create/update), suppliers, batches, wholesale
-  orders and payments, PO approve/mark-sent, **product edits**. NOT queueable (need the answer, or too
+  orders and payments, PO approve/mark-sent, **product edits**, scanned barcodes. NOT queueable (need the answer, or too
   sensitive from a disconnected PC): creating a product or purchase order (the page opens the new id),
   CSV import, photos, users, roles, settings, security, platform admin. A server refusal (4xx) is never
   queued. Any other change made without a connection answers 503 with `OfflineWriteHandler.NeedsConnection` ("This needs a
@@ -394,7 +394,7 @@ access token; read-only, nothing is ever written to Loyverse). Permission `CONFI
   sent back to the browser. `Loyverse:BaseUrl` (config) points elsewhere, `Loyverse:PauseMilliseconds`/`RetryDelaySeconds`
   tune throttling; the E2E suite uses `FakeLoyverseServer` through these.
 - **Re-runnable.** Product = Loyverse *variant*; its id is kept as `Product.SyncId`, so a re-run updates name, SKU,
-  barcode, category (created by name if new), cost, price and low-stock level where they differ. Items deleted in Loyverse come over
+  barcode (one saved here stays while Loyverse has none), category (created by name if new), cost, price and low-stock level where they differ. Items deleted in Loyverse come over
   inactive. **Sales**: one `Invoice` per receipt (`LV-<receipt number>`, SyncId derived from the number so it is
   created once, `SourceChannel = "Loyverse"`), lines keep Loyverse's price/cost and a discounted line keeps what was
   charged in `CustomTotalPrice`; a sale of an unknown product is skipped and counted. Loyverse only serves the last 31
@@ -572,6 +572,7 @@ changed a label — don't reintroduce either.
 - **Permissions** (`ProductAccess` in `Access.cs`): `PRODUCTS_EDIT` is the whole product, cost included. Parts of it for staff:
   `PRODUCTS_EDIT_DETAILS` (name, barcode, category, description, remarks, low stock warning) and `PRODUCTS_EDIT_PRICE` (the sale price only).
   They save through `PUT api/products/{id}/details`, which holds only what changed, so nothing they can't see or change can be cleared.
+  `PRODUCTS_SAVE_BARCODE` is less than that: a barcode for an item that has none (Barcode scanners, below).
 - **A typed sale price reaches the batches** (`BatchPricingService.RepriceAsync`): the batch being sold and the others at its price get the new
   one, a later delivery at another price keeps its own. On the product alone, the next sale would put the old price back. A full edit does this
   only when `CurrentSalePrice` differs from `BaseSalePrice`, the price that was on the screen; older app builds don't send that one.
@@ -583,6 +584,37 @@ changed a label — don't reintroduce either.
 - Migration `AddStaffProductPermissions` (`Migrations/Data/StaffProductPermissions.cs`): the owner's roles get all of it. In DM's business there is
   also "Senior Staff" (Staff plus the parts above and "Adjust stock"), given to Ghen, and Staff loses shipments, because those show costs.
 - Offline: edits queue. Tests: `ProductAccessTests` (E2E), `ProductDraftTests`, `ProductEditingTests`, `StaffProductPermissionsTests`.
+
+### Barcode scanners (`ScanListener`, `wwwroot/js/barcodeScanner.js`, `ScannedCode`)
+
+A USB or Bluetooth scanner is a keyboard: it types the code within a few ms per character, then usually presses Enter. `barcodeScanner.js` knows it
+by that speed (the keys' own `timeStamp`), so a scan is taken **wherever the cursor is** and never stays behind in the box that had it.
+
+- **A page or window that takes scans has a `<ScanListener T="..." Find="..." OnItem="..." />`** (in a window, inside `DialogContent`): Sell, Products,
+  the purchase order form, Receive Shipment, New wholesale order, Monthly Stock Count, New Adjustment and the dashboard's Quick order. The window in
+  front gets the scan; if it has no listener, the person is asked to close it and nothing is added behind it. A form's box for the barcode itself
+  has `data-scan="field"` and gets the code. On every other page the scanner just types.
+- Scans are dealt with one after another, however slow the answers. What must not overtake them waits for `Finished` (Charge does).
+- **The first 3 characters reach the page** before it is clear who is typing, and are taken out again. `MudAutocomplete` only hears of them when it
+  was a person, and keys for a `MudSelect` are held back: it goes to the entry that starts with what is typed, which used to change the supplier.
+  Anything else that reacts to a key at once needs the same care.
+- **Only the whole code counts** (`ScannedCode`; `WithCode` for the database, `findProductsByCode` in offlineStore.js): the item with that barcode, else
+  with that SKU, never a part of one. A 12-digit code and the same one with a 0 in front are one barcode. The product searches take it as `?code=`.
+  When several items have it, `SameBarcodeDialog` asks which one.
+- `TillCatalog` (Sell, Products, the window below) asks the device's catalog first, so a scan doesn't wait for the connection, and the server only
+  about a code the device doesn't know.
+- **A barcode no item has yet** opens `UnknownBarcodeDialog`: the person picks the item once and it is saved there (`PUT api/products/{id}/barcode`).
+  `PRODUCTS_SAVE_BARCODE` (Staff has it) only gives a barcode to an item without one; replacing it takes `PRODUCTS_EDIT_DETAILS`. Refused when another
+  active item has that code. An item has one barcode.
+- **The Loyverse sync** keeps a barcode saved here while Loyverse has none for the item, and replaces it with Loyverse's own when it has. So one that is
+  removed in Loyverse has to be removed here too. Nothing is sent to Loyverse.
+- **Stock count**: a scan puts the item on top with the cursor in its count, and saves what was typed for the item before. A number as long as a
+  barcode isn't accepted as a count.
+- Offline: Sell, Products, the stock count and adjustments look in the device's catalog, and a barcode saved then waits in the Outbox while this
+  device knows it already. The other pages say that the item couldn't be looked up.
+- Tests: `BarcodeScannerTests` (E2E; `Infrastructure/BarcodeScanner` types like one. Typing in a test without a `Delay` and Enter right after it is a
+  scan, too), `ScannedCodeTests`, `ProductEditingTests`, `LoyverseSyncTests`. Migration `AddSaveBarcodePermission`. Not tried with a real scanner or on
+  Android yet.
 
 ### Adjust stock and Stock Approvals (`StockChange`, `StockChangesApiController` at `api/stock-changes`, `/stock-approvals`)
 

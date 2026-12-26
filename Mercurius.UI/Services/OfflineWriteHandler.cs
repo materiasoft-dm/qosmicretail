@@ -43,6 +43,7 @@ namespace Mercurius.Client.Services
             Q("POST", "api/customers", "customer", "New customer"),
             Q("PUT", @"api/customers/\d+", "customer", "Customer update"),
             Q("PUT", @"api/products/\d+(/details)?", "product", "Product edit"),
+            Q("PUT", @"api/products/\d+/barcode", "product", "Barcode"),
             Q("POST", "api/suppliers", "supplier", "New supplier"),
             Q("PUT", @"api/suppliers/\d+", "supplier", "Supplier update"),
             Q("POST", "api/medicine-batches", "batch", "New batch"),

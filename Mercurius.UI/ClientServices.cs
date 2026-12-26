@@ -74,6 +74,7 @@ namespace Mercurius.Client
             services.AddScoped<SellTicket>();
             services.AddScoped<BellState>();
             services.AddScoped<SyncService>();
+            services.AddScoped<TillCatalog>();
             services.AddScoped<DeviceNotifications>();
             services.AddSingleton<SyncActivity>();
             services.AddSingleton<DeviceErrors>();

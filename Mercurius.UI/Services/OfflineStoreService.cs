@@ -1,3 +1,4 @@
+using Mercurius.Shared.Products;
 using Mercurius.Shared.Sales;
 using Microsoft.JSInterop;
 
@@ -47,6 +48,14 @@ namespace Mercurius.Client.Services
 
         public virtual async Task<List<OfflineProductDto>> GetAllProductsAsync() =>
             await _js.InvokeAsync<List<OfflineProductDto>>("mercuriusOfflineStore.getAllProducts");
+
+        /// <summary>The items a scanned code means (ScannedCode). Looked for in the browser: bringing the whole catalog over takes a while.</summary>
+        public virtual async Task<List<OfflineProductDto>> FindProductsByCodeAsync(string code) =>
+            await _js.InvokeAsync<List<OfflineProductDto>>("mercuriusOfflineStore.findProductsByCode", ScannedCode.Forms(code), code.Trim().ToLowerInvariant());
+
+        /// <summary>So a barcode saved without a connection is found here at once. The next catalog brings what the server made of it.</summary>
+        public virtual Task SetProductBarcodeAsync(int productId, string barcode) =>
+            _js.InvokeVoidAsync("mercuriusOfflineStore.setProductBarcode", productId, barcode).AsTask();
 
         public virtual Task DecrementProductStockAsync(int productId, int quantity) =>
             _js.InvokeVoidAsync("mercuriusOfflineStore.decrementProductStock", productId, quantity).AsTask();

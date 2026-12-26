@@ -66,6 +66,7 @@ namespace Mercurius.Common
                 Item("Edit product (everything, cost included)", P.PRODUCTS_EDIT),
                 Item("Edit product details only (name, barcode, category, description, remarks, low stock)", P.PRODUCTS_EDIT_DETAILS),
                 Item("Change sale price", P.PRODUCTS_EDIT_PRICE),
+                Item("Save a scanned barcode on an item that has none", P.PRODUCTS_SAVE_BARCODE),
                 Item("Delete (archive) product", P.PRODUCTS_DELETE),
                 Item("View product history", P.PRODUCT_HISTORY),
                 Item("Print product history", P.PRODUCT_HISTORY_PRINT)),

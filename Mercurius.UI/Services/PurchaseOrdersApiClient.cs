@@ -27,6 +27,10 @@ namespace Mercurius.Client.Services
         public async Task<List<ProductOptionDto>> GetProductsAsync(string? search, CancellationToken ct = default) =>
             await _http.GetFromJsonAsync<List<ProductOptionDto>>("api/purchase-orders/products?search=" + Uri.EscapeDataString(search ?? string.Empty), ct) ?? new();
 
+        // By a scanned code (ScanListener).
+        public Task<List<ProductOptionDto>> FindProductsAsync(string code) =>
+            _http.GetFreshAsync<List<ProductOptionDto>>("api/purchase-orders/products?code=" + Uri.EscapeDataString(code));
+
         public async Task<List<LowStockItemDto>> GetLowStockAsync() =>
             await _http.GetFromJsonAsync<List<LowStockItemDto>>("api/purchase-orders/low-stock") ?? new();
 

@@ -22,6 +22,7 @@
 }
 else
 {
+<ScanListener T="StockCountItemDto" Find="FindScannedAsync" OnItem="ShowScanned" />
 <div class="sc-page">
 <div class="sc-head">
     <div>
@@ -118,7 +119,7 @@ else if (_data != null)
     }
 </div>
 
-@if (_loading && _items.Count == 0)
+@if (_loading && !Shown.Any())
 {
     <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
 }
@@ -126,7 +127,7 @@ else if (_loadError != null)
 {
     <MudAlert Severity="Severity.Info" Dense="true">@_loadError</MudAlert>
 }
-else if (_items.Count == 0)
+else if (!Shown.Any())
 {
     <MudPaper Class="pa-6 sc-empty" Elevation="0">
         <MudText>@EmptyText</MudText>
@@ -135,11 +136,11 @@ else if (_items.Count == 0)
 else
 {
     <div class="sc-list" data-testid="count-list">
-        @foreach (var item in _items)
+        @foreach (var item in Shown)
         {
             var row = Row(item);
-            var editing = CanEdit && (row.Editing || (row.Line == null && !row.Queued));
-            <MudPaper Class="@($"sc-row {(row.Line != null ? "sc-row-done" : "")} {(row.Queued ? "sc-row-queued" : "")}")" Elevation="1" data-testid="count-row" data-product-id="@item.ProductId">
+            var editing = CanEdit && row.IsOpen;
+            <MudPaper @key="item.ProductId" Class="@($"sc-row {(row.Line != null ? "sc-row-done" : "")} {(row.Queued ? "sc-row-queued" : "")}")" Elevation="1" data-testid="count-row" data-product-id="@item.ProductId">
                 <div class="sc-item">
                     <div class="sc-name">@item.Name</div>
                     <div class="sc-meta">
@@ -178,7 +179,7 @@ else
                 @if (editing)
                 {
                     <div class="sc-entry">
-                        <MudNumericField T="decimal?" @bind-Value="row.Entry" Placeholder="Count" Variant="Variant.Outlined" Margin="Margin.Dense"
+                        <MudNumericField T="decimal?" @bind-Value="row.Entry" Disabled="_lookingUp" Placeholder="Count" Variant="Variant.Outlined" Margin="Margin.Dense"
                                          Min="0" HideSpinButtons="true" Immediate="true" Format="0.##" Class="sc-input" InputMode="@(InputMode.@decimal)"
                                          @ref="row.Field" OnKeyUp="@(e => OnEntryKeyUp(e, item))" aria-label="@($"Count for {item.Name}")" data-testid="count-input" />
                         <BusyButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(row.Entry == null || row.Entry < 0)"
@@ -235,12 +236,15 @@ else
         // What is waiting in the outbox: a count, or null for "removed".
         public decimal? QueuedQuantity { get; set; }
         public MudNumericField<decimal?>? Field { get; set; }
+        public decimal? Counted => Line?.CountedQuantity ?? QueuedQuantity;
+        public bool IsOpen => Editing || (Line == null && !Queued);
     }
 
     private readonly string _currentPeriod = DateTime.Now.ToString("yyyy-MM", CultureInfo.InvariantCulture);
     private string _period = DateTime.Now.ToString("yyyy-MM", CultureInfo.InvariantCulture);
     private string _filter = "uncounted";
     private string _search = string.Empty;
+    private string? _listedSearch; // what the list is of, or is being loaded for
     private bool _canCount;
     private bool _canApprove;
     private List<StockCountItemDto> _items = new();
@@ -257,6 +261,12 @@ else
     // Counted since the search last changed. A search still loading then leaves them out of "To count", which would
     // take the row away right after it was saved.
     private readonly HashSet<int> _justCounted = new();
+    // Items found by scanning them, newest first. They stay on top of the list, whatever it is filtered to, until another search.
+    private readonly List<StockCountItemDto> _scanned = new();
+    private bool _lookingUp;
+    private RowState? _focusNext;
+
+    private IEnumerable<StockCountItemDto> Shown => _scanned.Concat(_items.Where(i => _scanned.All(s => s.ProductId != i.ProductId)));
 
     // Counts can be entered while the month's count is a draft (or not started). Offline the status
     // isn't known: entering is allowed, and the server refuses it later if the count was submitted.
@@ -367,6 +377,7 @@ else
         {
             _rows.Clear();
             _justCounted.Clear();
+            _scanned.Clear();
         }
         await LoadAsync(append: false);
     }
@@ -388,6 +399,7 @@ else
     private async Task LoadAsync(bool append)
     {
         var version = ++_loadVersion;
+        _listedSearch = _search;
         _loading = true;
         _loadError = null;
         try
@@ -430,10 +442,13 @@ else
         var list = filtered.OrderBy(p => p.Name).ToList();
         _total = list.Count;
         var pageItems = list.Skip((_page - 1) * PageSize).Take(PageSize)
-            .Select(p => new StockCountItemDto { ProductId = p.Id, Name = p.Name, ProductCode = p.ProductCode, Barcode = p.Barcode, Category = p.Category })
+            .Select(ToItem)
             .ToList();
         _items = append ? _items.Concat(pageItems).ToList() : pageItems;
     }
+
+    private static StockCountItemDto ToItem(OfflineProductDto p) =>
+        new() { ProductId = p.Id, Name = p.Name, ProductCode = p.ProductCode, Barcode = p.Barcode, Category = p.Category };
 
     private async Task OnSearchChanged(string? value)
     {
@@ -445,6 +460,8 @@ else
         try
         {
             await Task.Delay(300, token);
+            if (_search == _listedSearch) return; // a scan puts its first characters in the box, and takes them out again
+            _scanned.Clear();
             await ReloadAsync();
         }
         catch (TaskCanceledException)
@@ -453,24 +470,67 @@ else
         }
     }
 
-    // A barcode scanner types the code and presses Enter: when that finds one item, go straight to its count.
+    // When that finds one item, go straight to its count.
     private async Task OnSearchKeyUp(KeyboardEventArgs e)
     {
         if (e.Key != "Enter") return;
         _debounce?.Cancel();
+        _scanned.Clear();
         await ReloadAsync();
+        if (_items.Count == 1 && CanEdit && Row(_items[0]).IsOpen) _focusNext = Row(_items[0]);
+    }
+
+    private async Task<List<StockCountItemDto>> FindScannedAsync(string code)
+    {
+        // What is typed from here on is for the new item, so the box of the one before takes nothing more. A count typed in it is saved. One
+        // that was already saved isn't saved again: its difference is with the stock at that time.
+        _lookingUp = true;
         StateHasChanged();
-        if (_items.Count == 1 && CanEdit)
+        try
         {
-            await Task.Yield();
-            if (Row(_items[0]).Field is { } field) await field.FocusAsync();
+            if (_scanned.FirstOrDefault() is { } last)
+            {
+                var row = Row(last);
+                if (row.Entry != null && row.Entry != row.Counted) await SaveAsync(last);
+                else row.Editing = false;
+            }
+            return await Api.FindAsync(_period, code);
         }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            return (await OfflineStore.FindProductsByCodeAsync(code)).Where(p => !GCashItems.IsGCash(p.GCashKind)).Select(ToItem).ToList();
+        }
+        finally
+        {
+            _lookingUp = false;
+            StateHasChanged();
+        }
+    }
+
+    private void ShowScanned(StockCountItemDto item)
+    {
+        _scanned.RemoveAll(i => i.ProductId == item.ProductId);
+        _scanned.Insert(0, item);
+        SyncRows(new[] { item });
+        if (!CanEdit) return;
+        var row = Row(item);
+        if (!row.IsOpen) StartEdit(row);
+        _focusNext = row;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focusNext?.Field is not { } field) return;
+        _focusNext = null;
+        await field.FocusAsync();
+        await field.SelectAsync();
     }
 
     private async Task OnFilterChanged(string? value)
     {
         _filter = value ?? "uncounted";
         _justCounted.Clear();
+        _scanned.Clear();
         await ReloadAsync();
     }
 
@@ -488,7 +548,7 @@ else
 
     private void StartEdit(RowState row)
     {
-        row.Entry = row.Line?.CountedQuantity ?? row.QueuedQuantity;
+        row.Entry = row.Counted;
         row.Editing = true;
     }
 
@@ -496,6 +556,12 @@ else
     {
         var row = Row(item);
         if (row.Entry is not decimal counted || counted < 0) return;
+        if (ScannedCode.LooksLikeBarcode(Qty(counted)))
+        {
+            Snackbar.Add($"{Qty(counted)} is a barcode, not a count.", Severity.Warning);
+            row.Entry = null;
+            return;
+        }
         var (line, queued, error) = await Api.SaveLineAsync(_period, new SaveStockCountRequest
         {
             ProductId = item.ProductId,

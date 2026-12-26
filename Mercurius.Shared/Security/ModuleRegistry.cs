@@ -20,6 +20,7 @@ namespace Mercurius.Common
                     ModuleRegistry.Pages.PRODUCTS_EDIT,
                     ModuleRegistry.Pages.PRODUCTS_EDIT_DETAILS,
                     ModuleRegistry.Pages.PRODUCTS_EDIT_PRICE,
+                    ModuleRegistry.Pages.PRODUCTS_SAVE_BARCODE,
                     ModuleRegistry.Pages.PRODUCTS_DELETE,
                     ModuleRegistry.Pages.PRODUCTS_CREATE_SHOW_COST,
 
@@ -140,10 +141,12 @@ namespace Mercurius.Common
             public const string PRODUCTS_CREATE_SHOW_COST = "Product Create Page - Show Cost Price";
 
             public const string PRODUCTS_CREATE_SHOW_MARKUP = "Product Create Page - Show Markup";
-            // The whole product, its cost, batches and whether it is sold included. The two below are parts of it, for staff.
+            // The whole product, its cost, batches and whether it is sold included. The three below are parts of it, for staff.
             public const string PRODUCTS_EDIT = "Product Edit Page";
             public const string PRODUCTS_EDIT_DETAILS = "Product Edit - Details";
             public const string PRODUCTS_EDIT_PRICE = "Product Edit - Sale Price";
+            // A scanned barcode, onto an item that has none. PRODUCTS_EDIT_DETAILS can also replace one.
+            public const string PRODUCTS_SAVE_BARCODE = "Product Edit - Save Barcode";
             public const string PRODUCTS_DELETE = "Product Delete";
             public const string PRODUCT_HISTORY = "Product History";
             public const string PRODUCT_HISTORY_PRINT = "Product History - Print";

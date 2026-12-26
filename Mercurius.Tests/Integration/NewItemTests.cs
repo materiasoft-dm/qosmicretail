@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Mercurius.Tests.Integration
 {
-    // Items added by name while ordering: who may, and which one a new Loyverse item is.
+    // Items added by name while ordering, and barcodes saved by scanning: who may. And which of the added ones a new Loyverse item is.
     public class NewItemTests
     {
         private static LoyverseSyncService.ProductRow Row(string name, string sku = "10001", string? barcode = null, bool active = true) =>
@@ -38,15 +38,17 @@ namespace Mercurius.Tests.Integration
         public void LoyverseItem_IsMatchedToTheOneAddedHere(string name, string sku, string? barcode, bool active, int? expected) =>
             Assert.Equal(expected, LoyverseSyncService.FindAddedHere(Row(name, sku, barcode, active), AddedHere)?.Id);
 
-        [Fact]
-        public void Migration_LetsAdministratorsAndStaffAddANewItem()
+        [Theory]
+        [InlineData("_AddOrderNewItemPermission", ModuleRegistry.Pages.PURCHASE_ORDERS_ADD_ITEM)]
+        [InlineData("_AddSaveBarcodePermission", ModuleRegistry.Pages.PRODUCTS_SAVE_BARCODE)]
+        public void Migration_GivesAdministratorsAndStaffThePermission(string migration, string permission)
         {
             using var connection = new SqliteConnection("Data Source=:memory:");
             connection.Open();
             using var context = new MercuriusDbContext(new DbContextOptionsBuilder<MercuriusDbContext>().UseSqlite(connection).Options, TestTenantContext.Instance);
             var migrator = context.GetService<IMigrator>();
             var all = context.Database.GetMigrations().ToList();
-            var added = all.Single(m => m.EndsWith("_AddOrderNewItemPermission"));
+            var added = all.Single(m => m.EndsWith(migration));
             migrator.Migrate(all[all.IndexOf(added) - 1]);
             context.Database.ExecuteSqlRaw("""
                 INSERT INTO Tenants (Id, Name, IsActive, CreatedDate, VatRate, ShowVat) VALUES (91, 'A', 1, '2026-01-01', '12', 1);
@@ -57,7 +59,7 @@ namespace Mercurius.Tests.Integration
             migrator.Migrate(added);
 
             var granted = context.Database.SqlQueryRaw<string>("SELECT RoleId || ':' || ClaimValue AS Value FROM AspNetRoleClaims").ToList();
-            Assert.Equal(new[] { "a1", "s1" }.Select(r => $"{r}:{ModuleRegistry.Pages.PURCHASE_ORDERS_ADD_ITEM}"), granted.Order());
+            Assert.Equal(new[] { "a1", "s1" }.Select(r => $"{r}:{permission}"), granted.Order());
         }
     }
 }

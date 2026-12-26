@@ -24,6 +24,10 @@ namespace Mercurius.Client.Services
         public async Task<List<ProductOptionDto>> GetProductsAsync(string? search, CancellationToken ct = default) =>
             await _http.GetFromJsonAsync<List<ProductOptionDto>>("api/adjustments/products?search=" + Uri.EscapeDataString(search ?? string.Empty), ct) ?? new();
 
+        // By a scanned code (ScanListener).
+        public Task<List<ProductOptionDto>> FindProductsAsync(string code) =>
+            _http.GetFreshAsync<List<ProductOptionDto>>("api/adjustments/products?code=" + Uri.EscapeDataString(code));
+
         public async Task<(bool Success, string? Error)> CreateAsync(CreateAdjustmentRequest request)
         {
             var response = await _http.PostAsJsonAsync("api/adjustments", request);

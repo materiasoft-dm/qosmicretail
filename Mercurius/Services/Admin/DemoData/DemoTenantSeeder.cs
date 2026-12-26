@@ -305,7 +305,7 @@ namespace Mercurius.Services.Admin.DemoData
                 ModuleRegistry.Pages.HOME_PAGE, ModuleRegistry.Pages.CLIENT_DASHBOARD,
                 ModuleRegistry.Pages.CLIENT_DASHBOARD_DailySalesWidget, ModuleRegistry.Pages.CLIENT_DASHBOARD_ItemsSoldTodayWidget,
                 ModuleRegistry.Pages.CLIENT_DASHBOARD_ShortcutWidget,
-                ModuleRegistry.Pages.PRODUCTS_INDEX, ModuleRegistry.Pages.NEWSALE_CREATE,
+                ModuleRegistry.Pages.PRODUCTS_INDEX, ModuleRegistry.Pages.PRODUCTS_SAVE_BARCODE, ModuleRegistry.Pages.NEWSALE_CREATE,
                 ModuleRegistry.Pages.INVOICE_INDEX, ModuleRegistry.Pages.INVOICE_VIEW,
                 ModuleRegistry.Pages.CUSTOMER_LIST, ModuleRegistry.Pages.CUSTOMER_ADD, ModuleRegistry.Pages.CUSTOMER_EDIT, ModuleRegistry.Pages.CUSTOMER_VIEW,
                 ModuleRegistry.Pages.STOCK_COUNT,

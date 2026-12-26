@@ -1,6 +1,6 @@
 namespace Mercurius.Shared.Products
 {
-    public class ProductListItemDto
+    public class ProductListItemDto : IProductChoice
     {
         public int Id { get; set; }
         public string ProductCode { get; set; } = string.Empty;

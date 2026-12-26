@@ -87,8 +87,9 @@ namespace Mercurius.Client.Services
 
         private Dictionary<int, string?> CustomFieldValues() => Product.CustomFields.ToDictionary(f => f.CategoryFieldId, f => f.Value);
 
-        private static (string, string, int?, decimal, decimal?, string, decimal?, bool) LoyverseValues(Values v) =>
-            (v.Details.Name, v.Details.Barcode, v.Details.Category, v.Details.LowStock, v.SalePrice, v.Rest.Sku, v.Rest.Cost, v.Rest.IsActive);
+        // A barcode for an item that had none stays: Loyverse has none for it, or it would have been here already.
+        private (string, string?, int?, decimal, decimal?, string, decimal?, bool) LoyverseValues(Values v) =>
+            (v.Details.Name, _loaded.Details.Barcode == "" ? null : v.Details.Barcode, v.Details.Category, v.Details.LowStock, v.SalePrice, v.Rest.Sku, v.Rest.Cost, v.Rest.IsActive);
 
         // An emptied field can come back as null or as "", which is no change.
         private sealed record Values(

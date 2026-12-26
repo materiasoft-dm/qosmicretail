@@ -4,6 +4,7 @@
 
 <MudDialog>
     <DialogContent>
+        <ScanListener T="ProductOptionDto" Find="Api.FindProductsAsync" OnItem="@(product => _product = product)" />
         <MudGrid Spacing="2">
             <MudItem xs="12">
                 <MudAutocomplete T="ProductOptionDto" @bind-Value="_product" SearchFunc="SearchAsync" ToStringFunc="@(p => p == null ? string.Empty : $"{p.Name} ({p.ProductCode})")"

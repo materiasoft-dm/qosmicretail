@@ -653,7 +653,8 @@ namespace Mercurius.Services.Loyverse
                         var before = FromLoyverse(product);
                         product.ProductCode = row.Sku.Trim();
                         product.Name = row.Name.Trim();
-                        product.Barcode = barcode;
+                        // One saved here by scanning it stays while Loyverse has none for the item.
+                        product.Barcode = barcode ?? product.Barcode;
                         product.ProductCategoryId = categoryId;
                         product.CurrentCostPrice = row.Cost;
                         product.CurrentSalePrice = row.Price;

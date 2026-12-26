@@ -3,6 +3,7 @@
 
 <MudDialog>
     <DialogContent>
+        <ScanListener T="ProductOptionDto" Find="FindScannedAsync" OnItem="@(product => _product = product)" />
         <MudGrid Spacing="2">
             <MudItem xs="12">
                 <MudAutocomplete T="ProductOptionDto" @bind-Value="_product" SearchFunc="SearchProductsAsync" ToStringFunc="DescribeProduct"
@@ -74,9 +75,23 @@
             return (await OfflineStore.GetAllProductsAsync())
                 .Where(p => p.Name.Contains(term, StringComparison.OrdinalIgnoreCase) || p.ProductCode.Contains(term, StringComparison.OrdinalIgnoreCase))
                 .OrderBy(p => p.Name).Take(50)
-                .Select(p => new ProductOptionDto { Id = p.Id, Name = p.Name, ProductCode = p.ProductCode });
+                .Select(ToOption);
         }
     }
+
+    private async Task<List<ProductOptionDto>> FindScannedAsync(string code)
+    {
+        try
+        {
+            return await Api.FindProductsAsync(code);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
+        {
+            return (await OfflineStore.FindProductsByCodeAsync(code)).Select(ToOption).ToList();
+        }
+    }
+
+    private static ProductOptionDto ToOption(OfflineProductDto p) => new() { Id = p.Id, Name = p.Name, ProductCode = p.ProductCode };
 
     private static string DescribeProduct(ProductOptionDto? product) =>
         product == null ? string.Empty : $"{product.Name} ({product.ProductCode})";

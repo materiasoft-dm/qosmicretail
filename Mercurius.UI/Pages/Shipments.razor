@@ -57,6 +57,7 @@
 
         @if (Receiving)
         {
+            <ScanListener T="ReceivableProductDto" Find="Api.FindProductsAsync" OnItem="AddScannedAsync" />
             @* Stock is added when a shipment is recorded as Received, one batch per line. *@
             <MudText Typo="Typo.subtitle1" Class="mt-4 mb-1">What arrived</MudText>
             <MudText Typo="Typo.body2" Class="mud-text-secondary mb-2">
@@ -134,7 +135,7 @@
 
             @foreach (var line in _lines)
             {
-                <MudGrid Spacing="2" Class="mb-1 align-center">
+                <MudGrid @key="line" Spacing="2" Class="mb-1 align-center">
                     <MudItem xs="12" md="@(TracksExpiry ? 3 : 5)">
                         <MudText Class="fw-semibold">@line.Name</MudText>
                         <MudText Typo="Typo.caption" Class="mud-text-secondary">
@@ -156,7 +157,7 @@
                         }
                     </MudItem>
                     <MudItem xs="4" md="@(TracksExpiry ? 1 : 2)">
-                        <MudNumericField T="decimal" @bind-Value="line.Quantity" Label="Quantity received" Min="0" Format="0.##" Variant="Variant.Outlined" HideSpinButtons="true" />
+                        <MudNumericField T="decimal" @ref="line.QuantityField" @bind-Value="line.Quantity" Label="Quantity received" Min="0" Format="0.##" Variant="Variant.Outlined" HideSpinButtons="true" />
                     </MudItem>
                     @if (_canSeeCost)
                     {
@@ -243,6 +244,7 @@
         public decimal Ordered { get; init; }
         public decimal AlreadyReceived { get; init; }
         public decimal Quantity { get; set; }
+        public MudNumericField<decimal>? QuantityField { get; set; }
         public decimal UnitCost { get; set; }
         public decimal UnitSalePrice { get; set; }
         public string? BatchNumber { get; set; }
@@ -357,6 +359,25 @@
 
     private async Task<IEnumerable<ReceivableProductDto>> SearchProductsAsync(string? value, CancellationToken token) =>
         await Api.SearchProductsAsync(value, token);
+
+    // One more of an item that is already listed. A purchase order's line already has the quantity that is expected, so there the
+    // cursor goes to it, to type what arrived if that is something else.
+    private async Task AddScannedAsync(ReceivableProductDto product)
+    {
+        if (_lines.FirstOrDefault(l => l.ProductId == product.Id) is not { } line)
+        {
+            AddProduct(product);
+            return;
+        }
+        if (line.Ordered > 0 && line.QuantityField is { } field)
+        {
+            await field.FocusAsync();
+            await field.SelectAsync();
+            return;
+        }
+        line.Quantity++;
+        Snackbar.Add($"{product.Name}: quantity is now {line.Quantity:0.##}.", Severity.Info);
+    }
 
     private void AddProduct(ReceivableProductDto? product)
     {

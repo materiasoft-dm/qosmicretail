@@ -8,6 +8,7 @@ using System.Threading.Tasks;
 using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Services;
 using Mercurius.Shared.Adjustments;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -62,8 +63,9 @@ namespace Mercurius.Controllers.Api
             _unitOfWork.Query<StockCountSheet>().FirstOrDefault(s => s.Period == period);
 
         // filter: uncounted (default) | counted | mismatch (approvers) | all. Search: name, SKU, barcode or category.
+        // code: a scanned barcode or SKU, matched exactly.
         [HttpGet]
-        public ActionResult<StockCountPageDto> Get(string period, string? search = null, string? filter = null,
+        public ActionResult<StockCountPageDto> Get(string period, string? search = null, string? code = null, string? filter = null,
             int page = 1, int pageSize = 30, CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
@@ -84,7 +86,11 @@ namespace Mercurius.Controllers.Api
                 .Where(l => activeIds.Contains(l.ProductId)).ToList();
 
             var query = products;
-            if (!string.IsNullOrWhiteSpace(search))
+            if (!string.IsNullOrWhiteSpace(code))
+            {
+                query = query.WithCode(code);
+            }
+            else if (!string.IsNullOrWhiteSpace(search))
             {
                 var s = search.Trim().ToLowerInvariant();
                 query = query.Where(p => (p.Name != null && p.Name.ToLower().Contains(s)) ||

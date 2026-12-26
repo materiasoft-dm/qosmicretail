@@ -1,0 +1,120 @@
+@typeparam T where T : class, IProductChoice
+@using System.Text.Json
+@using Mercurius.Client.Pages.Dialogs
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+@* Takes what a barcode scanner reads while this page is open, wherever the cursor is (wwwroot/js/barcodeScanner.js), and gives the page the item
+   it is on. In a window it goes inside DialogContent, and takes the scans while that window is in front.
+   Only the whole barcode or SKU counts (ScannedCode). One that no item has yet can be saved here, on the item the person picks.
+   Scans are handled one after another: the next one waits for a slow answer, or for a question to the person, so they can't get mixed up. *@
+<span @ref="_here" hidden></span>
+
+@code {
+    /// <summary>The items with exactly this barcode or SKU, as this page needs them.</summary>
+    [Parameter, EditorRequired] public Func<string, Task<List<T>>> Find { get; set; } = default!;
+    [Parameter, EditorRequired] public EventCallback<T> OnItem { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private readonly string _id = Guid.NewGuid().ToString("N");
+    private readonly Queue<string> _waiting = new();
+    private ElementReference _here;
+    private DotNetObjectReference<ScanListener<T>>? _self;
+    private Task _work = Task.CompletedTask;
+    private bool _closed;
+
+    /// <summary>Done when every scan so far has been dealt with.</summary>
+    public Task Finished => _work;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        _self = DotNetObjectReference.Create(this);
+        try
+        {
+            await JS.InvokeVoidAsync("mercuriusScanner.listen", _id, _here, _self);
+        }
+        catch (JSException)
+        {
+            // A page saved before scans were taken this way has no such script: the scanner types into the box that has the cursor.
+        }
+    }
+
+    [JSInvokable]
+    public Task OnScannedAsync(string code)
+    {
+        _waiting.Enqueue(code.Trim());
+        if (_work.IsCompleted) _work = WorkAsync();
+        return _work;
+    }
+
+    [JSInvokable]
+    public Task OnCoveredAsync()
+    {
+        Snackbar.Add("Close this window first, then scan again.", Severity.Warning);
+        return Task.CompletedTask;
+    }
+
+    private async Task WorkAsync()
+    {
+        while (_waiting.TryDequeue(out var code))
+        {
+            try
+            {
+                if (await ItemOfAsync(code) is { } item) await OnItem.InvokeAsync(item);
+            }
+            catch (Exception ex)
+            {
+                await DispatchExceptionAsync(ex); // shown and reported like an error of any other handler
+            }
+        }
+    }
+
+    // Null: there is nothing to do with this scan, and the person was told why.
+    private async Task<T?> ItemOfAsync(string code)
+    {
+        var found = await LookUpAsync(code);
+        if (found is { Count: 0 } && !_closed)
+        {
+            if (code.Length > ScannedCode.MaxLength || !(await AuthState).User.CanSaveBarcode())
+            {
+                Snackbar.Add($"No item has the barcode {code}. Someone who edits products can add it.", Severity.Warning);
+                return null;
+            }
+            if (!await UnknownBarcodeDialog.ShowAsync(DialogService, code)) return null;
+            found = await LookUpAsync(code);
+        }
+        if (found == null) Snackbar.Add("The item couldn't be looked up. Check the connection and scan it again.", Severity.Warning);
+        return found is { Count: > 1 } && !_closed ? await SameBarcodeDialog.ShowAsync(DialogService, code, found) : found?.FirstOrDefault();
+    }
+
+    // Null: neither the server nor this device could be asked.
+    private async Task<List<T>?> LookUpAsync(string code)
+    {
+        try
+        {
+            return await Find(code);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException or JSException)
+        {
+            return null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _closed = true;
+        _waiting.Clear();
+        if (_self == null) return;
+        try
+        {
+            await JS.InvokeVoidAsync("mercuriusScanner.stop", _id);
+        }
+        catch (Exception ex) when (ex is JSException or JSDisconnectedException or OperationCanceledException)
+        {
+            // The app is closing.
+        }
+        _self.Dispose();
+    }
+}

@@ -70,7 +70,7 @@ namespace Mercurius.Shared.Shipments
     }
 
     // A product to receive that isn't on a purchase order.
-    public class ReceivableProductDto
+    public class ReceivableProductDto : Mercurius.Shared.Products.IProductChoice
     {
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;

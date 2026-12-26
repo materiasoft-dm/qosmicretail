@@ -13,7 +13,7 @@
                     <MudTextField @bind-Value="_model.ProductCode" Label="SKU" HelperText="Leave blank if you don't know it yet" Variant="Variant.Outlined" autocomplete="off" />
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudTextField @bind-Value="_model.Barcode" Label="Barcode" MaxLength="64" Variant="Variant.Outlined" autocomplete="off" />
+                    <MudTextField @bind-Value="_model.Barcode" Label="Barcode" MaxLength="64" Variant="Variant.Outlined" autocomplete="off" data-scan="field" />
                 </MudItem>
                 @if (_categories.Count > 0)
                 {

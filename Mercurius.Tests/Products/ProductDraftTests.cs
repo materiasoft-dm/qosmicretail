@@ -61,8 +61,14 @@ namespace Mercurius.Tests.Products
             draft.Product.Description = "For fever";
             draft.Product.WholesalePrice = 4;
             Assert.False(draft.LoyverseReplacesIt);
+            draft.Product.Barcode = "4800153130012"; // the sync keeps it while Loyverse has none
+            Assert.False(draft.LoyverseReplacesIt);
             draft.Product.CurrentSalePrice = 6;
             Assert.True(draft.LoyverseReplacesIt);
+
+            var another = new ProductDraft(new ProductDetailDto { Name = "Biogesic", Barcode = "4800153130012" });
+            another.Product.Barcode = "4800153130029";
+            Assert.True(another.LoyverseReplacesIt);
         }
     }
 }

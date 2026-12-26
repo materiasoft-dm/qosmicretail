@@ -6,7 +6,7 @@ namespace Mercurius.Shared.Common
         public int Total { get; set; }
     }
 
-    public class ProductOptionDto
+    public class ProductOptionDto : Mercurius.Shared.Products.IProductChoice
     {
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;

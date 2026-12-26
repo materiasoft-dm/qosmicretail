@@ -50,15 +50,18 @@ namespace Mercurius.Controllers.Api
 
         // ------------------------------------------------------------------ list
 
+        // code: a scanned barcode or SKU, matched exactly.
         [HttpGet]
         public ActionResult<ProductListResultDto> Get(
             string? search = null,
+            string? code = null,
             int? categoryId = null,
             int page = 1,
             int pageSize = 25,
             string? sort = null,
             bool desc = false,
             bool lowStock = false,
+            bool activeOnly = false,
             CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
@@ -67,7 +70,12 @@ namespace Mercurius.Controllers.Api
             if (pageSize > 200) pageSize = 200;
 
             var query = _unitOfWork.Query<Product>();
-            if (!string.IsNullOrWhiteSpace(search))
+            if (activeOnly) query = query.Where(p => p.IsActive);
+            if (!string.IsNullOrWhiteSpace(code))
+            {
+                query = query.WithCode(code);
+            }
+            else if (!string.IsNullOrWhiteSpace(search))
             {
                 var s = search.Trim().ToLowerInvariant();
                 query = query.Where(p =>
@@ -283,7 +291,7 @@ namespace Mercurius.Controllers.Api
             if (request.Details is { } edit)
             {
                 if (string.IsNullOrWhiteSpace(edit.Name)) return BadRequest(new { error = "The item's name is required." });
-                if (edit.Barcode?.Trim().Length > MaxBarcodeLength) return BadRequest(new { error = $"A barcode can be {MaxBarcodeLength} characters at most." });
+                if (edit.Barcode?.Trim().Length > ScannedCode.MaxLength) return BadRequest(new { error = BarcodeTooLong });
                 if (edit.LowStockCount < 0) return BadRequest(new { error = "The low stock warning can't be below zero." });
                 if (edit.ProductCategoryId is int category && !_unitOfWork.Query<ProductCategory>().Any(c => c.Id == category))
                 {
@@ -307,6 +315,45 @@ namespace Mercurius.Controllers.Api
                 // Worked out here: the person may not see the cost it is based on.
                 if (product.CurrentCostPrice is decimal cost && cost > 0) product.MarkUpPercentage = Math.Round((price / cost - 1) * 100, 2);
             }
+            product.DetailsVersion++;
+            product.UpdatedDate = DateTime.UtcNow;
+            product.UpdatedBy = CurrentUserId;
+            await _unitOfWork.Repository<Product>().UpdateAsync(product, ct);
+            await _unitOfWork.SaveChangesAsync(ct);
+            return Ok();
+        }
+
+        // A scanned barcode no item had yet, for the item someone picked. Saving the same one again changes nothing, so it can wait in the
+        // Outbox. PRODUCTS_SAVE_BARCODE only gives a barcode to an item that has none; replacing one is editing the item.
+        [HttpPut("{id:int}/barcode")]
+        public Task<IActionResult> SaveBarcode(int id, SaveBarcodeRequest request, CancellationToken ct = default) =>
+            ConcurrencyRetry.RunAsync(_unitOfWork, () => SaveBarcodeAsync(id, request, ct), ct);
+
+        private async Task<IActionResult> SaveBarcodeAsync(int id, SaveBarcodeRequest request, CancellationToken ct)
+        {
+            var mayReplace = Can(ModuleRegistry.Pages.PRODUCTS_EDIT_DETAILS);
+            if (!mayReplace && !Can(ModuleRegistry.Pages.PRODUCTS_SAVE_BARCODE)) return Forbid();
+            if (NormalizeBarcode(request.Barcode) is not { } barcode) return BadRequest(new { error = "There is no barcode to save." });
+            if (barcode.Length > ScannedCode.MaxLength) return BadRequest(new { error = BarcodeTooLong });
+
+            var product = await _unitOfWork.Repository<Product>().GetByIdAsync(id, ct);
+            if (product == null || !product.IsActive) return NotFound(new { error = "This item is no longer in the catalog." });
+            if (ScannedCode.SameBarcode(product.Barcode, barcode)) return Ok();
+
+            // On two items (or as the SKU of another) the till couldn't tell which one was scanned.
+            var other = _unitOfWork.Query<Product>().Where(p => p.IsActive && p.Id != id).WithCode(barcode).Select(p => p.Name).FirstOrDefault();
+            if (other != null) return Conflict(new { error = $"{barcode} is already saved on \"{other}\"." });
+
+            if (!string.IsNullOrWhiteSpace(product.Barcode))
+            {
+                if (request.Replaces == null || !ScannedCode.SameBarcode(product.Barcode, request.Replaces))
+                {
+                    return Conflict(new { error = $"\"{product.Name}\" already has the barcode {product.Barcode}." });
+                }
+                if (!mayReplace) return Forbid();
+            }
+
+            product.Barcode = barcode;
             product.DetailsVersion++;
             product.UpdatedDate = DateTime.UtcNow;
             product.UpdatedBy = CurrentUserId;
@@ -494,7 +541,7 @@ namespace Mercurius.Controllers.Api
         private Guid CurrentUserId =>
             Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var uid) ? uid : Guid.Empty;
 
-        private const int MaxBarcodeLength = 64;
+        private static readonly string BarcodeTooLong = $"A barcode can be {ScannedCode.MaxLength} characters at most.";
 
         private static string? NormalizeBarcode(string? barcode) =>
             string.IsNullOrWhiteSpace(barcode) ? null : barcode.Trim();

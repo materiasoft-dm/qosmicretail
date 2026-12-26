@@ -49,6 +49,19 @@ async function getAll(storeName) {
     });
 }
 
+function changeProduct(productId, change) {
+    return withStore('products', 'readwrite', (store) => {
+        const getReq = store.get(productId);
+        getReq.onsuccess = () => {
+            const product = getReq.result;
+            if (product) {
+                change(product);
+                store.put(product);
+            }
+        };
+    });
+}
+
 window.mercuriusOfflineStore = {
     async replaceProducts(products) {
         const db = await openDb();
@@ -66,17 +79,19 @@ window.mercuriusOfflineStore = {
         return getAll('products');
     },
 
-    async decrementProductStock(productId, quantity) {
-        return withStore('products', 'readwrite', (store) => {
-            const getReq = store.get(productId);
-            getReq.onsuccess = () => {
-                const product = getReq.result;
-                if (product) {
-                    product.stock -= quantity;
-                    store.put(product);
-                }
-            };
-        });
+    // The products with one of these barcodes, else with this SKU (all in lower case; ScannedCode in Mercurius.Shared).
+    async findProductsByCode(barcodes, sku) {
+        const products = await getAll('products');
+        const found = products.filter((p) => p.barcode && barcodes.includes(p.barcode.trim().toLowerCase()));
+        return found.length ? found : products.filter((p) => p.productCode && p.productCode.trim().toLowerCase() === sku);
+    },
+
+    setProductBarcode(productId, barcode) {
+        return changeProduct(productId, (product) => { product.barcode = barcode; });
+    },
+
+    decrementProductStock(productId, quantity) {
+        return changeProduct(productId, (product) => { product.stock -= quantity; });
     },
 
     // ---- outbox

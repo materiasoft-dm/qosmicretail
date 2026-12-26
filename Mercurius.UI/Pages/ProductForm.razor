@@ -26,7 +26,7 @@
                 </MudItem>
                 <MudItem xs="6" sm="4">
                     <MudTextField @bind-Value="P.Barcode" @bind-Value:after="OnChanged.InvokeAsync" Label="Barcode" Placeholder="@(Can.Details ? "Scan or type" : null)" MaxLength="64"
-                                  Variant="Variant.Outlined" autocomplete="off" @attributes="LockUnless(Can.Details)" />
+                                  Variant="Variant.Outlined" autocomplete="off" data-scan="field" @attributes="LockUnless(Can.Details)" />
                 </MudItem>
                 @if (!string.IsNullOrWhiteSpace(P.Model))
                 {

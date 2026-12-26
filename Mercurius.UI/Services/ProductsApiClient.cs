@@ -28,20 +28,15 @@ namespace Mercurius.Client.Services
             return result ?? new ProductListResultDto();
         }
 
-        // The till's search. Waits at most 6 seconds, and never takes the service worker's saved copy of
-        // a search: offline, the Sell page searches this device's own catalog instead, which also knows
-        // the stock taken by sales made offline.
-        public async Task<ProductListResultDto> GetForTillAsync(string? search, int pageSize, int? categoryId)
-        {
-            var url = $"api/products?search={Uri.EscapeDataString(search ?? string.Empty)}&page=1&pageSize={pageSize}";
-            if (categoryId is > 0) url += $"&categoryId={categoryId.Value}";
-            using var request = new HttpRequestMessage(HttpMethod.Get, url);
-            request.Headers.Add("X-Mercurius-Offline-Fallback", "none");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(6));
-            using var response = await _http.SendAsync(request, timeout.Token);
-            response.EnsureSuccessStatusCode();
-            return await response.Content.ReadFromJsonAsync<ProductListResultDto>(timeout.Token) ?? new ProductListResultDto();
-        }
+        // The till's search (TillCatalog): only what is still sold. Never a saved copy: offline, this device's own catalog is
+        // searched instead, which also knows the stock taken by sales made offline.
+        public Task<ProductListResultDto> GetForTillAsync(string? search, int pageSize, int? categoryId = null) =>
+            _http.GetFreshAsync<ProductListResultDto>($"api/products?activeOnly=true&page=1&pageSize={pageSize}&search={Uri.EscapeDataString(search ?? string.Empty)}"
+                + (categoryId is > 0 ? $"&categoryId={categoryId.Value}" : ""));
+
+        // By a scanned code (ScanListener).
+        public async Task<List<ProductListItemDto>> FindAsync(string code) =>
+            (await _http.GetFreshAsync<ProductListResultDto>($"api/products?activeOnly=true&code={Uri.EscapeDataString(code)}")).Items;
 
         public async Task<ProductDetailDto?> GetDetailAsync(int id)
         {
@@ -67,6 +62,9 @@ namespace Mercurius.Client.Services
         // For someone who may change only part of a product.
         public Task<(bool Success, bool Queued, string? Error)> UpdateDetailsAsync(int id, UpdateProductDetailsRequest request) =>
             SaveAsync($"api/products/{id}/details", request);
+
+        public Task<(bool Success, bool Queued, string? Error)> SaveBarcodeAsync(int id, SaveBarcodeRequest request) =>
+            SaveAsync($"api/products/{id}/barcode", request);
 
         // Queued: there's no connection, so it waits in the Outbox.
         private async Task<(bool Success, bool Queued, string? Error)> SaveAsync<T>(string url, T request)

@@ -28,6 +28,10 @@ namespace Mercurius.Client.Services
         public async Task<List<WholesaleProductOptionDto>> GetProductsAsync(string? search, CancellationToken ct = default) =>
             await _http.GetFromJsonAsync<List<WholesaleProductOptionDto>>("api/wholesale/products?search=" + Uri.EscapeDataString(search ?? string.Empty), ct) ?? new();
 
+        // By a scanned code (ScanListener).
+        public Task<List<WholesaleProductOptionDto>> FindProductsAsync(string code) =>
+            _http.GetFreshAsync<List<WholesaleProductOptionDto>>("api/wholesale/products?code=" + Uri.EscapeDataString(code));
+
         public async Task<List<CustomerOptionDto>> GetCustomersAsync(string? search, CancellationToken ct = default) =>
             await _http.GetFromJsonAsync<List<CustomerOptionDto>>("api/wholesale/customers?search=" + Uri.EscapeDataString(search ?? string.Empty), ct) ?? new();
 

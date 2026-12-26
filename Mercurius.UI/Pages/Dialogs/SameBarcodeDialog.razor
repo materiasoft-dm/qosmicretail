@@ -1,0 +1,29 @@
+@* More than one item has the scanned barcode. Only the person holding it can tell which one it is. *@
+<MudDialog>
+    <DialogContent>
+        <div class="d-flex flex-column gap-2">
+            <div>These items all have the barcode <strong>@Barcode</strong>. Give each its own under Products, and scanning won't ask again.</div>
+            @foreach (var item in Items)
+            {
+                <BusyButton Variant="Variant.Outlined" FullWidth="true" OnClick="@(() => Dialog.Close(DialogResult.Ok(item)))">@item.Name (@item.ProductCode)</BusyButton>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => Dialog.Cancel())">Cancel</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [Parameter, EditorRequired] public string Barcode { get; set; } = string.Empty;
+    [Parameter, EditorRequired] public IReadOnlyList<IProductChoice> Items { get; set; } = Array.Empty<IProductChoice>();
+
+    /// <summary>The item that was chosen, or null when cancelled.</summary>
+    public static async Task<T?> ShowAsync<T>(IDialogService dialogs, string barcode, List<T> items) where T : class, IProductChoice
+    {
+        var parameters = new DialogParameters<SameBarcodeDialog> { { d => d.Barcode, barcode }, { d => d.Items, items } };
+        var dialog = await dialogs.ShowAsync<SameBarcodeDialog>("Which item is this?", parameters, new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true });
+        return await dialog.Result is { Canceled: false, Data: T item } ? item : null;
+    }
+}

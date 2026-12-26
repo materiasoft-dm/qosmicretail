@@ -1,0 +1,110 @@
+@* A scanned barcode that no item has yet: the person finds the item it is on, and it is saved there, so the next scan finds it. Without a
+   connection it waits in the Outbox, and this device knows it at once. Who may only add barcodes can't pick an item that has one. *@
+@inject ProductsApiClient Api
+@inject TillCatalog Catalog
+@inject OfflineStoreService OfflineStore
+@inject ISnackbar Snackbar
+
+<MudDialog DefaultFocus="DefaultFocus.FirstChild">
+    <DialogContent>
+        <div class="ubd">
+            <div>No item has the barcode <strong class="ubd-code">@Barcode</strong> yet. Find the item you scanned, and it will be saved there.</div>
+            <MudTextField T="string" Value="_search" ValueChanged="SearchAsync" Immediate="true" DebounceInterval="300" Clearable="true"
+                          Label="Item" Placeholder="Name or SKU" Variant="Variant.Outlined" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search"
+                          autocomplete="off" />
+            @if (_found is { Count: 0 })
+            {
+                <div class="ubd-help">No item matches.</div>
+            }
+            else if (_found != null)
+            {
+                <MudRadioGroup T="int" Value="@(_item?.Id ?? 0)" ValueChanged="@(id => _item = _found.First(i => i.Id == id))" Class="ubd-items">
+                    @foreach (var item in _found)
+                    {
+                        <div @key="item.Id" class="ubd-line">
+                            <MudRadio T="int" Value="item.Id" Color="Color.Primary" Disabled="@(HasBarcode(item) && !_mayReplace)">
+                                <span class="ubd-item">
+                                    <span class="ubd-name">@item.Name</span>
+                                    <span class="ubd-help">@Describe(item)</span>
+                                </span>
+                            </MudRadio>
+                        </div>
+                    }
+                </MudRadioGroup>
+                @if (!_mayReplace && _found.Any(HasBarcode))
+                {
+                    <div class="ubd-help">An item in grey already has a barcode. Someone who edits products can change it.</div>
+                }
+            }
+            @if (_item is { } chosen && HasBarcode(chosen))
+            {
+                <MudAlert Severity="Severity.Warning" Dense="true">@chosen.Name has the barcode @chosen.Barcode. An item can only have one, so this replaces it.</MudAlert>
+            }
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+            }
+        </div>
+    </DialogContent>
+    <DialogActions>
+        <BusyButton OnClick="@(() => Dialog.Cancel())">Cancel</BusyButton>
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_item == null)" OnClick="SaveAsync">@(_item is { } i && HasBarcode(i) ? "Replace barcode" : "Save barcode")</BusyButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+    [Parameter, EditorRequired] public string Barcode { get; set; } = string.Empty;
+
+    private bool _mayReplace;
+    private string _search = string.Empty;
+    private int _searchRun;
+    private List<ProductListItemDto>? _found;
+    private ProductListItemDto? _item;
+    private string? _error;
+
+    /// <summary>For someone who may save a barcode (Access.CanSaveBarcode). True: an item has it now.</summary>
+    public static async Task<bool> ShowAsync(IDialogService dialogs, string barcode)
+    {
+        var dialog = await dialogs.ShowAsync<UnknownBarcodeDialog>("Which item is this?", new DialogParameters<UnknownBarcodeDialog> { { d => d.Barcode, barcode } },
+            new DialogOptions { MaxWidth = MaxWidth.ExtraSmall, FullWidth = true, BackdropClick = false });
+        return await dialog.Result is { Canceled: false };
+    }
+
+    protected override async Task OnInitializedAsync() => _mayReplace = (await AuthState).User.ProductAccess().Details;
+
+    private static bool HasBarcode(ProductListItemDto item) => !string.IsNullOrWhiteSpace(item.Barcode);
+
+    private static string Describe(ProductListItemDto item) => string.Join(" · ", new[]
+    {
+        item.ProductCode, item.Category, item.SalePrice is decimal price ? Money.Format(price) : null, HasBarcode(item) ? $"Barcode {item.Barcode}" : null
+    }.Where(part => !string.IsNullOrWhiteSpace(part)));
+
+    private async Task SearchAsync(string? search)
+    {
+        _search = search ?? string.Empty;
+        _item = null;
+        _error = null;
+        var run = ++_searchRun;
+        var found = string.IsNullOrWhiteSpace(_search) ? null : (await Catalog.SearchAsync(_search, 20)).Items;
+        if (run == _searchRun) _found = found;
+    }
+
+    private async Task SaveAsync()
+    {
+        var item = _item!;
+        (var saved, var queued, _error) = await Api.SaveBarcodeAsync(item.Id, new SaveBarcodeRequest { Barcode = Barcode, Replaces = item.Barcode, ProductName = item.Name });
+        if (!saved) return;
+        try
+        {
+            await OfflineStore.SetProductBarcodeAsync(item.Id, Barcode);
+        }
+        catch (JSException)
+        {
+            // This device keeps no catalog (a private window).
+        }
+        if (!queued) Snackbar.Add($"Barcode saved on {item.Name}.", Severity.Success);
+        Dialog.Close(DialogResult.Ok(true));
+    }
+}

@@ -158,6 +158,75 @@ namespace Mercurius.Tests.Products
             Assert.Equal(new[] { 8m, 8m, 7m }, BatchPrices);
         }
 
+        // ------------------------------------------------------------------ scanned barcodes
+
+        [Fact]
+        public async Task SaveBarcode_GivesAnItemItsFirstOne_AndSavingItAgainChangesNothing()
+        {
+            Assert.IsType<ForbidResult>(await Products(P.PRODUCTS_INDEX, P.PRODUCTS_EDIT_PRICE).SaveBarcode(_product, new() { Barcode = "4800153130012" }));
+            foreach (var bad in new[] { " ", new string('4', ScannedCode.MaxLength + 1) })
+                Assert.IsType<BadRequestObjectResult>(await Products(P.PRODUCTS_SAVE_BARCODE).SaveBarcode(_product, new() { Barcode = bad }));
+            Assert.Null(Saved.Barcode);
+
+            foreach (var same in new[] { " 0036000291452 ", "0036000291452", "036000291452" })
+            {
+                Assert.IsType<OkResult>(await Products(P.PRODUCTS_SAVE_BARCODE).SaveBarcode(_product, new() { Barcode = same }));
+                Assert.Equal(("0036000291452", 1, Ghen), (Saved.Barcode, Saved.DetailsVersion, Saved.UpdatedBy!.Value));
+            }
+        }
+
+        [Fact]
+        public async Task SaveBarcode_ReplacesOne_OnlyForSomeoneWhoEditsProducts_AndOnlyTheOneTheySaw()
+        {
+            await Products(P.PRODUCTS_SAVE_BARCODE).SaveBarcode(_product, new() { Barcode = "480001" });
+
+            Assert.IsType<ConflictObjectResult>(await Products(P.PRODUCTS_SAVE_BARCODE).SaveBarcode(_product, new() { Barcode = "480002" }));
+            Assert.IsType<ForbidResult>(await Products(P.PRODUCTS_SAVE_BARCODE).SaveBarcode(_product, new() { Barcode = "480002", Replaces = "480001" }));
+            Assert.IsType<ConflictObjectResult>(await Products(P.PRODUCTS_EDIT_DETAILS).SaveBarcode(_product, new() { Barcode = "480002", Replaces = "479999" }));
+            Assert.Equal("480001", Saved.Barcode);
+
+            Assert.IsType<OkResult>(await Products(P.PRODUCTS_EDIT_DETAILS).SaveBarcode(_product, new() { Barcode = "480002", Replaces = "480001" }));
+            Assert.Equal("480002", Saved.Barcode);
+        }
+
+        [Fact]
+        public async Task SaveBarcode_RefusesOneThatAnotherItemHas_UnlessThatOneIsSwitchedOff()
+        {
+            var other = new Product { TenantId = TestTenantContext.DefaultTenantId, Name = "Neozep", ProductCode = "480009", Barcode = "480001", CurrentSalePrice = 6, IsActive = true };
+            _context.Products.Add(other);
+            _context.SaveChanges();
+            async Task<string> RefusedAsync(string barcode) => System.Text.Json.JsonSerializer.SerializeToElement(
+                Assert.IsType<ConflictObjectResult>(await Products(P.PRODUCTS_SAVE_BARCODE).SaveBarcode(_product, new() { Barcode = barcode })).Value).GetProperty("error").GetString()!;
+            Assert.Equal("480001 is already saved on \"Neozep\".", await RefusedAsync("480001"));
+            Assert.Contains("Neozep", await RefusedAsync("480009")); // its SKU: scanning finds it by that too
+
+            other.IsActive = false;
+            _context.SaveChanges();
+            Assert.IsType<OkResult>(await Products(P.PRODUCTS_SAVE_BARCODE).SaveBarcode(_product, new() { Barcode = "480001" }));
+            Assert.IsType<NotFoundObjectResult>(await Products(P.PRODUCTS_SAVE_BARCODE).SaveBarcode(other.Id, new() { Barcode = "480003" }));
+        }
+
+        [Fact]
+        public void AScannedCode_FindsTheWholeCodeOnly()
+        {
+            _context.Products.AddRange(
+                new Product { TenantId = TestTenantContext.DefaultTenantId, Name = "Aspirin", ProductCode = "A1", Barcode = "14800153130012", IsActive = true },
+                new Product { TenantId = TestTenantContext.DefaultTenantId, Name = "Neozep", ProductCode = "A2", Barcode = "4800153130012", IsActive = true },
+                new Product { TenantId = TestTenantContext.DefaultTenantId, Name = "Tylenol", ProductCode = "A3", Barcode = "036000291452", IsActive = true },
+                new Product { TenantId = TestTenantContext.DefaultTenantId, Name = "Old", ProductCode = "a2", Barcode = "4800777", IsActive = false });
+            _context.SaveChanges();
+            string Found(string code, bool activeOnly = true) => string.Join(",", Assert.IsType<ProductListResultDto>(
+                Assert.IsType<OkObjectResult>(Products(P.PRODUCTS_INDEX).Get(code: code, activeOnly: activeOnly).Result).Value).Items.Select(i => i.Name));
+
+            Assert.Equal("Neozep", Found("4800153130012"));
+            Assert.Equal("Neozep", Found("a2"));
+            Assert.Equal("Tylenol", Found("0036000291452"));
+            Assert.Equal("Biogesic", Found("10023"));
+            Assert.Equal("", Found("480015313001"));
+            Assert.Equal("", Found("4800777"));
+            Assert.Equal("Old", Found("4800777", activeOnly: false));
+        }
+
         // ------------------------------------------------------------------ cost
 
         [Fact]

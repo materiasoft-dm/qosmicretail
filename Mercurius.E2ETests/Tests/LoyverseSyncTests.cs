@@ -123,11 +123,13 @@ public class LoyverseSyncTests : BlazorTestBase
         await Assertions.Expect(summary).ToContainTextAsync("GCASH");
         await Assertions.Expect(Page.GetByTestId("invoice-header")).ToContainTextAsync("Loyverse");
 
-        // Running it again changes nothing twice.
+        // Running it again changes nothing twice, and keeps a barcode that was scanned here for an item without one in Loyverse.
+        await ApiPutAsync($"/api/products/{addedId}/barcode", new { barcode = "4800002" });
         await GotoAppAsync("loyverse-sync");
         await RunSyncAsync();
         await Assertions.Expect(Counter("Products added")).ToContainTextAsync("0");
         await Assertions.Expect(Counter("Products updated")).ToContainTextAsync("0");
+        Assert.Equal("4800002", (await ApiGetAsync($"/api/products/{addedId}")).GetProperty("barcode").GetString());
         await Assertions.Expect(Counter("Sales imported")).ToContainTextAsync("0");
         await Assertions.Expect(Counter("Sales already there")).ToContainTextAsync("2");
         Assert.Equal(40m, AspirinStock(await LoyProductsAsync()));
