@@ -239,6 +239,12 @@ main {
     font-weight: 500;
 }
 
+/* The chosen one of several: filled like a button, as MudBlazor's faint tint can hardly be seen. */
+.mud-chip-outlined.mud-chip-color-primary.mud-chip-selected {
+    background-color: var(--mud-palette-primary) !important;
+    color: var(--mud-palette-primary-text) !important;
+}
+
 /* Dialogs: dimmed, slightly blurred backdrop; a light footer like IntelliMed's modals. */
 .mud-dialog {
     border-radius: var(--mc-radius);
