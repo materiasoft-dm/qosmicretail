@@ -2,14 +2,11 @@
 
 <MudSelect T="int" Value="SupplierId" ValueChanged="SupplierIdChanged" Label="Usual supplier" Variant="Variant.Outlined" HelperText="@HelperText">
     <MudSelectItem T="int" Value="0">@None</MudSelectItem>
-    @foreach (var supplier in Suppliers)
+    @foreach (var (id, name) in Options)
     {
-        <MudSelectItem T="int" Value="@supplier.Id">@supplier.Name</MudSelectItem>
-    }
-    @if (SupplierId > 0 && Suppliers.All(s => s.Id != SupplierId))
-    {
-        @* Switched off since, so it isn't in the list. *@
-        <MudSelectItem T="int" Value="@SupplierId">@Current</MudSelectItem>
+        @* By key: the one it has now is there before the list is, and has to stay the same item when the list comes in.
+           When an item goes, MudSelect forgets its value, and would then show the number instead of the name. *@
+        <MudSelectItem @key="id" T="int" Value="@id">@name</MudSelectItem>
     }
 </MudSelect>
 
@@ -21,4 +18,14 @@
     [Parameter] public string? Current { get; set; }
     [Parameter] public string None { get; set; } = "Not set";
     [Parameter] public string? HelperText { get; set; }
+
+    private IEnumerable<(int Id, string? Name)> Options
+    {
+        get
+        {
+            foreach (var supplier in Suppliers) yield return (supplier.Id, supplier.Name);
+            // Not in the list: it hasn't come in yet, or this one was switched off since.
+            if (SupplierId > 0 && Suppliers.All(s => s.Id != SupplierId)) yield return (SupplierId, Current);
+        }
+    }
 }

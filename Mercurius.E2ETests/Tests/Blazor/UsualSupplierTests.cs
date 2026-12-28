@@ -88,6 +88,30 @@ public class UsualSupplierTests : BlazorTestBase
     }
 
     [Fact]
+    public async Task AnItemsSupplier_IsShownByItsName_AlsoAfterItWasSwitchedOff()
+    {
+        await LoginAsAdminAsync();
+        await SignInToNewBusinessAsync();
+        await ApiCreateSupplierAsync("Norvic");
+        var rk = await ApiCreateSupplierAsync("RK Pharma");
+        var category = (await ApiPostAsync("/api/product-categories", new { name = "Branded" })).GetProperty("id").GetInt32();
+        var neozep = await ApiCreateProductAsync("Neozep");
+        await SetAsync(neozep, category, rk);
+
+        // The page has the item before it has the list of suppliers. Choosing from the list means that it has both.
+        await GotoAppAsync($"products/{neozep}");
+        await SelectOptionAsync("Usual supplier", "Norvic");
+        await SelectOptionAsync("Usual supplier", "RK Pharma");
+        await ExpectChosenAsync("Usual supplier", "RK Pharma");
+
+        await ApiPutAsync($"/api/suppliers/{rk}", new { name = "RK Pharma", isActive = false });
+        await GotoAppAsync($"products/{neozep}");
+        await ExpectChosenAsync("Category", "Branded"); // both lists are in
+        await ExpectChosenAsync("Usual supplier", "RK Pharma");
+        await AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
     public async Task LowStockList_IsForOneSupplierAtATime()
     {
         await LoginAsAdminAsync();
