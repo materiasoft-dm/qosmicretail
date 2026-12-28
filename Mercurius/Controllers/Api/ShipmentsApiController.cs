@@ -194,13 +194,16 @@ namespace Mercurius.Controllers.Api
         public ActionResult<ListResultDto<ShipmentListItemDto>> Get(CancellationToken ct = default)
         {
             ct.ThrowIfCancellationRequested();
-            var shipments = _unitOfWork.Query<ShipmentArrival>().OrderByDescending(s => s.ShipmentArrivalDate).ToList();
+            var shipments = _unitOfWork.Query<ShipmentArrival>().Where(s => s.IsActive).OrderByDescending(s => s.ShipmentArrivalDate).ThenByDescending(s => s.Id).ToList();
 
             var statusIds = shipments.Select(s => s.ShipmentArrivalStatusId).Distinct().ToList();
             var statusLookup = _unitOfWork.Query<ShipmentArrivalStatus>().Where(s => statusIds.Contains(s.Id)).ToDictionary(s => s.Id, s => s.Name ?? string.Empty);
 
             var supplierIds = shipments.Where(s => s.SupplierId.HasValue).Select(s => s.SupplierId!.Value).Distinct().ToList();
             var supplierLookup = _unitOfWork.Query<Supplier>().Where(s => supplierIds.Contains(s.Id)).ToDictionary(s => s.Id, s => s.Name ?? string.Empty);
+
+            var orderIds = shipments.Where(s => s.PurchaseOrderId.HasValue).Select(s => s.PurchaseOrderId!.Value).Distinct().ToList();
+            var orderNumbers = _unitOfWork.Query<PurchaseOrder>().Where(o => orderIds.Contains(o.Id)).ToDictionary(o => o.Id, o => o.OrderNumber);
 
             var shipmentIds = shipments.Select(s => s.Id).ToList();
             var unitsByShipment = _unitOfWork.Query<ShipmentArrivalItem>().Where(i => shipmentIds.Contains(i.ShipmentArrivalId))
@@ -214,7 +217,9 @@ namespace Mercurius.Controllers.Api
                 StatusName = statusLookup.TryGetValue(s.ShipmentArrivalStatusId, out var sn) ? sn : "Unknown",
                 Date = s.ShipmentArrivalDate,
                 SupplierName = s.SupplierId.HasValue && supplierLookup.TryGetValue(s.SupplierId.Value, out var n) ? n : string.Empty,
-                TrackingNumber = s.TrackingNumber ?? string.Empty
+                TrackingNumber = s.TrackingNumber ?? string.Empty,
+                PurchaseOrderId = s.PurchaseOrderId,
+                PurchaseOrderNumber = orderNumbers.GetValueOrDefault(s.PurchaseOrderId ?? 0) ?? string.Empty
             }).ToList();
             return Ok(new ListResultDto<ShipmentListItemDto> { Items = items, Total = items.Count });
         }
@@ -242,6 +247,7 @@ namespace Mercurius.Controllers.Api
             {
                 Id = o.Id,
                 OrderNumber = o.OrderNumber,
+                OrderDate = o.OrderDate,
                 SupplierId = o.SupplierId,
                 SupplierName = supplierLookup.TryGetValue(o.SupplierId, out var n) ? n : string.Empty
             }).ToList();

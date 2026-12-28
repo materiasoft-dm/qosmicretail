@@ -16,6 +16,7 @@ namespace Mercurius.Shared.PurchaseOrders
     {
         public int Id { get; set; }
         public string OrderNumber { get; set; } = string.Empty;
+        public int SupplierId { get; set; }
         public string SupplierName { get; set; } = string.Empty;
         public int ItemCount { get; set; }
     }
@@ -70,6 +71,8 @@ namespace Mercurius.Shared.PurchaseOrders
         public DateTime? ApprovedDate { get; set; }
         public DateTime? SentDate { get; set; }
         public string? Notes { get; set; }
+        // A delivery that was recorded from stock added in Loyverse, which can be undone.
+        public bool FromAddedStock { get; set; }
         public List<PurchaseOrderLineDto> Items { get; set; } = new();
     }
 }

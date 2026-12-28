@@ -29,6 +29,9 @@ namespace Mercurius.Services.Auditing
         public const string LogsCleared = "LogsCleared";
         public const string ImportStarted = "ImportStarted";
         public const string LoyverseSyncStarted = "LoyverseSyncStarted";
+        public const string AddedStockRecorded = "AddedStockRecorded";
+        public const string AddedStockUndone = "AddedStockUndone";
+        public const string AddedStockSetAside = "AddedStockSetAside";
     }
 
     // Identifies the actor explicitly, for events where HttpContext.User isn't (yet, or any

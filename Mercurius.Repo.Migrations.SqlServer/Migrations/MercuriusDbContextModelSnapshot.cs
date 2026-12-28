@@ -225,6 +225,9 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                     b.Property<int>("LocationId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("NotADelivery")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Note")
                         .HasColumnType("nvarchar(max)");
 
@@ -236,6 +239,9 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                         .HasColumnType("decimal(18,4)");
 
                     b.Property<int>("ReasonId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ShipmentArrivalId")
                         .HasColumnType("int");
 
                     b.Property<int>("TenantId")
@@ -254,6 +260,8 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                     b.HasIndex("ProductId");
 
                     b.HasIndex("ReasonId");
+
+                    b.HasIndex("ShipmentArrivalId");
 
                     b.ToTable("Adjustments");
                 });
@@ -1484,6 +1492,9 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                     b.Property<DateTime?>("SoldOutUtc")
                         .HasColumnType("datetime2");
 
+                    b.Property<int?>("SupplierId")
+                        .HasColumnType("int");
+
                     b.Property<Guid>("SyncId")
                         .HasColumnType("uniqueidentifier");
 
@@ -1518,6 +1529,8 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
 
                     b.HasIndex("ProductCode");
 
+                    b.HasIndex("SupplierId");
+
                     b.HasIndex("TenantId", "SyncId")
                         .IsUnique();
 
@@ -1548,6 +1561,9 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("SupplierId")
+                        .HasColumnType("int");
+
                     b.Property<int>("TenantId")
                         .HasColumnType("int");
 
@@ -1558,6 +1574,8 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SupplierId");
 
                     b.ToTable("ProductCategories");
                 });
@@ -2429,11 +2447,18 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Mercurius.Repo.Models.ShipmentArrival", "ShipmentArrival")
+                        .WithMany()
+                        .HasForeignKey("ShipmentArrivalId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("InvoiceItemRefund");
 
                     b.Navigation("Product");
 
                     b.Navigation("Reason");
+
+                    b.Navigation("ShipmentArrival");
                 });
 
             modelBuilder.Entity("Mercurius.Repo.Models.Customer", b =>
@@ -2581,7 +2606,24 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                         .HasForeignKey("ProductCategoryId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Mercurius.Repo.Models.Supplier", "Supplier")
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("ProductCategory");
+
+                    b.Navigation("Supplier");
+                });
+
+            modelBuilder.Entity("Mercurius.Repo.Models.ProductCategory", b =>
+                {
+                    b.HasOne("Mercurius.Repo.Models.Supplier", "Supplier")
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Supplier");
                 });
 
             modelBuilder.Entity("Mercurius.Repo.Models.PurchaseOrder", b =>

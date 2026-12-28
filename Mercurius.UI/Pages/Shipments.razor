@@ -1,6 +1,7 @@
 @page "/shipments"
 @attribute [Authorize(Policy = ModuleRegistry.Pages.SHIPMENT_LIST)]
 @inject ShipmentsApiClient Api
+@inject AddedStockApiClient AddedStock
 @inject IAppHost Host
 @inject ISnackbar Snackbar
 @inject CurrentUserState CurrentUser
@@ -17,10 +18,23 @@
     }
 </div>
 
+@if (_canCheckAdded && _added is { Connected: true } or { ToCheck: > 0 })
+{
+    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.FactCheck" Href="shipments/added-stock" Class="mb-4" id="addedStock">
+        Stock added in Loyverse@(_added.ToCheck > 0 ? $": {_added.ToCheck:N0} to check" : "")
+    </MudButton>
+}
+
 @if (_showCreate)
 {
     <MudPaper Class="pa-4 mb-4" Elevation="2">
         <MudText Typo="Typo.h6" Class="mb-3">Receive a shipment</MudText>
+        @if (_added is { Connected: true } && Receiving)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">
+                Your stock is kept in Loyverse, so the next sync takes off again what you receive here. Add the delivery in Loyverse instead@(_canCheckAdded ? ", then save it from Stock added in Loyverse." : ".")
+            </MudAlert>
+        }
         <MudGrid Spacing="2">
             <MudItem xs="12" md="4">
                 <MudSelect T="int" @bind-Value="_purchaseOrderId" @bind-Value:after="OnPurchaseOrderChanged" Label="Purchase order (optional)" Variant="Variant.Outlined">
@@ -199,7 +213,7 @@
     </MudPaper>
 }
 
-<MudTextField T="string" Value="_search" ValueChanged="@(v => { _search = v ?? string.Empty; _more.Reset(); })" Label="Search supplier, tracking # or status" Variant="Variant.Outlined"
+<MudTextField T="string" Value="_search" ValueChanged="@(v => { _search = v ?? string.Empty; _more.Reset(); })" Label="Search supplier, tracking #, order or status" Variant="Variant.Outlined"
               Immediate="true" DebounceInterval="200" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mb-4" Style="max-width:360px;" />
 
 <MudPaper Class="pa-2" Elevation="2">
@@ -209,6 +223,7 @@
             <MudTh>Arrival date</MudTh>
             <MudTh>Supplier</MudTh>
             <MudTh>Tracking #</MudTh>
+            <MudTh>Order</MudTh>
             <MudTh Style="text-align:right;">Units received</MudTh>
         </HeaderContent>
         <RowTemplate>
@@ -216,6 +231,16 @@
             <MudTd DataLabel="Arrival date">@LocalTime.FormatDate(context.Date)</MudTd>
             <MudTd DataLabel="Supplier">@context.SupplierName</MudTd>
             <MudTd DataLabel="Tracking #">@context.TrackingNumber</MudTd>
+            <MudTd DataLabel="Order">
+                @if (context.PurchaseOrderId is int order && _canSeeOrders)
+                {
+                    <MudLink Href="@($"purchase-orders/{order}")">@context.PurchaseOrderNumber</MudLink>
+                }
+                else
+                {
+                    @context.PurchaseOrderNumber
+                }
+            </MudTd>
             <MudTd DataLabel="Units received" Style="text-align:right;">@(context.UnitsReceived > 0 ? context.UnitsReceived.ToString("0.##") : "—")</MudTd>
         </RowTemplate>
         <NoRecordsContent>
@@ -255,7 +280,8 @@
 
     // Off: batch numbers and expiry dates aren't asked for (the server keeps the batch without them).
     private bool TracksExpiry => CurrentUser.User.TracksExpiry;
-    private bool _canCreate, _canSeeCost;
+    private bool _canCreate, _canSeeCost, _canSeeOrders, _canCheckAdded;
+    private AddedStockSummaryDto? _added;
     private ListResultDto<ShipmentListItemDto>? _result;
     private List<SupplierOptionDto> _suppliers = new();
     private List<PurchaseOrderOptionDto> _purchaseOrders = new();
@@ -285,7 +311,10 @@
         _canCreate = user.Can(ModuleRegistry.Pages.SHIPMENT_CREATE);
         _canSeeCost = user.Can(ModuleRegistry.Pages.SHIPMENT_VIEW_COSTPRICE);
         _canPickReader = user.Can(ModuleRegistry.Pages.CONFIG_RECEIPT_READER);
+        _canSeeOrders = user.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_LIST);
+        _canCheckAdded = _canCreate && user.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_APPROVE);
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
+        if (_canCreate) _added = await AddedStock.GetSummaryAsync();
         await LoadAsync();
         if (PoId is > 0 && _canCreate) await ShowCreateAsync(PoId);
     }
@@ -295,7 +324,7 @@
     // The list is loaded in full, so searching it needs no connection.
     private string _search = string.Empty;
     private List<ShipmentListItemDto> Visible => (_result?.Items ?? new()).Where(s => string.IsNullOrWhiteSpace(_search)
-        || new[] { s.SupplierName, s.TrackingNumber, s.StatusName }.Any(v => v.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
+        || new[] { s.SupplierName, s.TrackingNumber, s.PurchaseOrderNumber, s.StatusName }.Any(v => v.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
 
     private static Color StatusColor(string status) => status switch
     {

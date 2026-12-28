@@ -5,6 +5,8 @@ namespace Mercurius.Shared.Suppliers
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public bool IsActive { get; set; }
+        // Active items usually bought from this supplier.
+        public int ProductCount { get; set; }
     }
 
     public class SupplierListResultDto

@@ -39,6 +39,7 @@ public class EveryScreenTests : BlazorTestBase
         new("/purchase-orders/{Id:int}", "Screen Item"),
         new("/purchase-orders/{Id:int}/edit", "Screen Item"),
         new("/shipments", "Screen Supplier"),
+        new("/shipments/added-stock", "Nothing to check"),
         new("/adjustments", "Screen Item"),
         new("/stock-approvals", "Nothing is waiting"),
         new("/stock-count", "Monthly Stock Count"),

@@ -13,7 +13,7 @@
                 <MudItem xs="12">
                     <MudTextField @bind-Value="P.Name" @bind-Value:after="OnChanged.InvokeAsync" Label="Item name" Required="@Can.Details" Variant="Variant.Outlined" @attributes="LockUnless(Can.Details)" />
                 </MudItem>
-                <MudItem xs="12" sm="4">
+                <MudItem xs="12" sm="6">
                     <MudSelect T="int?" Value="P.ProductCategoryId" ValueChanged="OnCategoryChanged" Label="Category" Variant="Variant.Outlined" Clearable="@Can.Details" @attributes="LockUnless(Can.Details)">
                         @foreach (var c in _categories)
                         {
@@ -21,10 +21,21 @@
                         }
                     </MudSelect>
                 </MudItem>
-                <MudItem xs="6" sm="4">
+                <MudItem xs="12" sm="6">
+                    @if (Can.Details)
+                    {
+                        <UsualSupplierSelect Suppliers="_suppliers" SupplierId="@(P.SupplierId ?? 0)" SupplierIdChanged="@((int v) => Set(() => P.SupplierId = v > 0 ? v : null))"
+                                             Current="@P.SupplierName" None="@(CategorySupplier is { } name ? $"{name} (from the category)" : "Not set")" />
+                    }
+                    else
+                    {
+                        <MudTextField T="string" Value="P.SupplierName" Label="Usual supplier" Variant="Variant.Outlined" @attributes="LockUnless(false)" />
+                    }
+                </MudItem>
+                <MudItem xs="6">
                     <MudTextField @bind-Value="P.ProductCode" @bind-Value:after="OnChanged.InvokeAsync" Label="SKU" Required="@Can.Everything" Variant="Variant.Outlined" @attributes="LockUnless(Can.Everything)" />
                 </MudItem>
-                <MudItem xs="6" sm="4">
+                <MudItem xs="6">
                     <MudTextField @bind-Value="P.Barcode" @bind-Value:after="OnChanged.InvokeAsync" Label="Barcode" Placeholder="@(Can.Details ? "Scan or type" : null)" MaxLength="64"
                                   Variant="Variant.Outlined" autocomplete="off" data-scan="field" @attributes="LockUnless(Can.Details)" />
                 </MudItem>
@@ -221,11 +232,13 @@
 
     private ProductDraft? _shown;
     private List<Mercurius.Shared.Configuration.ProductCategoryDto> _categories = new();
+    private List<SupplierOptionDto> _suppliers = new();
     private string? _savedPhotoSrc;
     private string? _qrSrc;
 
     private ProductDetailDto P => Draft.Product;
     private bool IsNew => P.Id <= 0;
+    private string? CategorySupplier => _categories.FirstOrDefault(c => c.Id == P.ProductCategoryId)?.SupplierName;
     private string? PhotoSrc => Draft.Photo?.DataUrl ?? _savedPhotoSrc;
     private string QrUrl => $"/api/products/{P.Id}/qrcode";
 
@@ -236,7 +249,7 @@
     {
         if (ReferenceEquals(_shown, Draft)) return;
         _shown = Draft;
-        if (Can.Details && _categories.Count == 0) _categories = await CategoriesAsync();
+        if (Can.Details && _categories.Count == 0) (_categories, _suppliers) = (await ListAsync(Api.GetCategoryOptionsAsync), await ListAsync(Api.GetSupplierOptionsAsync));
         // One that is switched off, or for someone who can't change it, isn't in the list but is still this product's.
         if (P.ProductCategoryId is int id && _categories.All(c => c.Id != id)) _categories.Add(new() { Id = id, Name = P.CategoryName ?? string.Empty });
         if (IsNew) return;
@@ -244,11 +257,11 @@
         _qrSrc ??= await Host.ImageSourceAsync(QrUrl);
     }
 
-    private async Task<List<Mercurius.Shared.Configuration.ProductCategoryDto>> CategoriesAsync()
+    private static async Task<List<T>> ListAsync<T>(Func<Task<List<T>>> load)
     {
         try
         {
-            return await Api.GetCategoryOptionsAsync();
+            return await load();
         }
         catch (HttpRequestException)
         {

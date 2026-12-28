@@ -9,6 +9,7 @@ using Mercurius.Common;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
+using Mercurius.Services.Loyverse;
 using Mercurius.Shared.Common;
 using Mercurius.Shared.Products;
 using Mercurius.Shared.PurchaseOrders;
@@ -78,6 +79,7 @@ namespace Mercurius.Controllers.Api
                 ApprovedDate = order.ApprovedDate,
                 SentDate = order.SentDate,
                 Notes = order.Notes,
+                FromAddedStock = new AddedStock(_unitOfWork).IsRecorded(order.Id),
                 Items = items.Select(i => new PurchaseOrderLineDto
                 {
                     ProductId = i.ProductId,
@@ -176,7 +178,10 @@ namespace Mercurius.Controllers.Api
                     || (p.Barcode != null && p.Barcode.ToLower().Contains(s)));
             }
             var items = query.OrderBy(p => p.Name).Take(50)
-                .Select(p => new ProductOptionDto { Id = p.Id, Name = p.Name ?? string.Empty, ProductCode = p.ProductCode ?? string.Empty }).ToList();
+                .Select(p => new ProductOptionDto
+                {
+                    Id = p.Id, Name = p.Name ?? string.Empty, ProductCode = p.ProductCode ?? string.Empty, SupplierId = p.SupplierId ?? p.ProductCategory.SupplierId
+                }).ToList();
             return Ok(items);
         }
 
@@ -249,6 +254,7 @@ namespace Mercurius.Controllers.Api
             {
                 Id = o.Id,
                 OrderNumber = o.OrderNumber,
+                SupplierId = o.SupplierId,
                 SupplierName = suppliers.GetValueOrDefault(o.SupplierId, string.Empty),
                 ItemCount = counts.GetValueOrDefault(o.Id)
             }).ToList());

@@ -78,6 +78,7 @@ namespace Mercurius.Client.Services
             Barcode = p.Barcode,
             Name = p.Name,
             Category = p.Category,
+            Supplier = p.Supplier,
             Stock = p.Stock,
             SalePrice = p.SalePrice,
             LowStockCount = p.LowStockCount,

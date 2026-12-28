@@ -1,6 +1,7 @@
 @page "/purchase-orders/{Id:int}"
 @attribute [Authorize(Policy = ModuleRegistry.Pages.PURCHASE_ORDERS_LIST)]
 @inject PurchaseOrdersApiClient Api
+@inject AddedStockApiClient AddedStock
 @inject ISnackbar Snackbar
 @inject SyncService Sync
 @inject NavigationManager Nav
@@ -29,6 +30,10 @@ else
             @if (PurchaseOrderStatus.CanReceive(_order.Status) && _user.Can(ModuleRegistry.Pages.SHIPMENT_CREATE))
             {
                 <MudButton Variant="Variant.Outlined" Href="@($"shipments?poId={Id}")" StartIcon="@Icons.Material.Filled.LocalShipping">Receive shipment</MudButton>
+            }
+            @if (_order.FromAddedStock && _canApprove && _user.Can(ModuleRegistry.Pages.SHIPMENT_CREATE))
+            {
+                <BusyButton Variant="Variant.Text" Color="Color.Error" OnClick="TakeBackAsync">Take back</BusyButton>
             }
             @if (_order.Status == PurchaseOrderStatus.Draft && _order.CanEdit)
             {
@@ -142,6 +147,22 @@ else
         }
         Snackbar.Add("Draft discarded.", Severity.Success);
         Nav.NavigateTo("purchase-orders");
+    }
+
+    private async Task TakeBackAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync("Take this delivery back?",
+            (_order!.ApprovedDate == null ? $"{_order.OrderNumber} and its shipment will be removed" : $"Its shipment will be removed and {_order.OrderNumber} will be open again")
+                + ". You can then check its items again under Stock added in Loyverse. Your stock stays as it is.",
+            yesText: "Take back", cancelText: "Keep it");
+        if (confirmed != true) return;
+        if (await AddedStock.UndoAsync(Id) is { } error)
+        {
+            Snackbar.Add(error, Severity.Error);
+            return;
+        }
+        Snackbar.Add("Taken back. Its items are under To check again.", Severity.Success);
+        Nav.NavigateTo("shipments/added-stock");
     }
 
     private async Task RunAsync(Func<Task<(bool Success, string? Error)>> action, string successMessage)

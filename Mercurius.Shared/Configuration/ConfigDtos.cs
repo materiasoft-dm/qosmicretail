@@ -30,17 +30,23 @@ namespace Mercurius.Shared.Configuration
         public string Name { get; set; } = string.Empty;
         public string? Description { get; set; }
         public bool IsActive { get; set; }
+        // Where its items are usually bought. An item can have a supplier of its own.
+        public int? SupplierId { get; set; }
+        public string? SupplierName { get; set; }
     }
     public class CreateProductCategoryRequest
     {
         public string Name { get; set; } = string.Empty;
         public string? Description { get; set; }
+        public int? SupplierId { get; set; }
     }
     public class UpdateProductCategoryRequest
     {
         public string Name { get; set; } = string.Empty;
         public string? Description { get; set; }
         public bool IsActive { get; set; }
+        // 0: none. Null leaves it as it is (older callers).
+        public int? SupplierId { get; set; }
     }
 
     // A Location owns an Address and a ContactInformation row; the DTO flattens the fields the

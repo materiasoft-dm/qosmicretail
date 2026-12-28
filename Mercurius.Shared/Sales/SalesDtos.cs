@@ -67,6 +67,9 @@ namespace Mercurius.Shared.Sales
         public string Name { get; set; } = string.Empty;
         public int? CategoryId { get; set; }
         public string? Category { get; set; }
+        // Where it is usually bought: its own supplier, or its category's.
+        public int? SupplierId { get; set; }
+        public string? Supplier { get; set; }
         public decimal? SalePrice { get; set; }
         public decimal Stock { get; set; }
         public decimal LowStockCount { get; set; }

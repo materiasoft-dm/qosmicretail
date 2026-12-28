@@ -36,6 +36,7 @@ namespace Mercurius.Client.Services
             Name = Product.Name,
             Description = Product.Description,
             ProductCategoryId = Product.ProductCategoryId,
+            SupplierId = Product.SupplierId ?? 0,
             CurrentCostPrice = Product.CurrentCostPrice,
             MarkUpPercentage = Product.MarkUpPercentage,
             CurrentSalePrice = Product.CurrentSalePrice,
@@ -54,6 +55,7 @@ namespace Mercurius.Client.Services
             Name = Product.Name,
             Description = Product.Description,
             ProductCategoryId = Product.ProductCategoryId,
+            SupplierId = Product.SupplierId ?? 0,
             CurrentCostPrice = Product.CurrentCostPrice,
             MarkUpPercentage = Product.MarkUpPercentage,
             CurrentSalePrice = Product.CurrentSalePrice,
@@ -77,6 +79,7 @@ namespace Mercurius.Client.Services
                 Name = Product.Name,
                 Barcode = Product.Barcode,
                 ProductCategoryId = Product.ProductCategoryId,
+                SupplierId = Product.SupplierId ?? 0,
                 Description = Product.Description,
                 Note = Product.Note,
                 LowStockCount = Product.LowStockCount
@@ -93,12 +96,12 @@ namespace Mercurius.Client.Services
 
         // An emptied field can come back as null or as "", which is no change.
         private sealed record Values(
-            (string Name, string Barcode, int? Category, string Description, string Note, decimal LowStock) Details,
+            (string Name, string Barcode, int? Category, int? Supplier, string Description, string Note, decimal LowStock) Details,
             decimal? SalePrice,
             (string Sku, decimal? Cost, decimal Markup, decimal? Wholesale, int GCash, int? LeadTime, bool IsActive, string CustomFields) Rest)
         {
             public static Values Of(ProductDetailDto p) => new(
-                (p.Name ?? "", p.Barcode ?? "", p.ProductCategoryId, p.Description ?? "", p.Note ?? "", p.LowStockCount),
+                (p.Name ?? "", p.Barcode ?? "", p.ProductCategoryId, p.SupplierId, p.Description ?? "", p.Note ?? "", p.LowStockCount),
                 p.CurrentSalePrice,
                 (p.ProductCode ?? "", p.CurrentCostPrice, p.MarkUpPercentage, p.WholesalePrice, p.GCashKind ?? 0, p.LeadTimeDays, p.IsActive,
                     string.Join('\n', p.CustomFields.Select(f => $"{f.CategoryFieldId}={f.Value}"))));

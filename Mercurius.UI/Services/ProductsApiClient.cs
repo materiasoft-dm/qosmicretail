@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Mercurius.Shared.Common;
 using Mercurius.Shared.Products;
 using Microsoft.AspNetCore.Components.Forms;
 
@@ -18,11 +19,13 @@ namespace Mercurius.Client.Services
             _http = http;
         }
 
+        // supplierId: usually bought from this one; 0 for the items without a supplier.
         public async Task<ProductListResultDto> GetAsync(string? search, int page, int pageSize, int? categoryId = null,
-            string? sort = null, bool desc = false, CancellationToken ct = default)
+            string? sort = null, bool desc = false, int? supplierId = null, CancellationToken ct = default)
         {
             var url = $"api/products?search={Uri.EscapeDataString(search ?? string.Empty)}&page={page}&pageSize={pageSize}";
             if (categoryId.HasValue && categoryId.Value > 0) url += $"&categoryId={categoryId.Value}";
+            if (supplierId.HasValue) url += $"&supplierId={supplierId.Value}";
             if (!string.IsNullOrEmpty(sort)) url += $"&sort={Uri.EscapeDataString(sort)}&desc={(desc ? "true" : "false")}";
             var result = await _http.GetFromJsonAsync<ProductListResultDto>(url, ct);
             return result ?? new ProductListResultDto();
@@ -48,6 +51,9 @@ namespace Mercurius.Client.Services
 
         public async Task<List<Mercurius.Shared.Configuration.ProductCategoryDto>> GetCategoryOptionsAsync() =>
             await _http.GetFromJsonAsync<List<Mercurius.Shared.Configuration.ProductCategoryDto>>("api/products/categories") ?? new();
+
+        public async Task<List<SupplierOptionDto>> GetSupplierOptionsAsync() =>
+            await _http.GetFromJsonAsync<List<SupplierOptionDto>>("api/products/suppliers") ?? new();
 
         public async Task<List<ProductCustomFieldDto>> GetCategoryFieldsAsync(int categoryId, int? productId = null)
         {

@@ -21,6 +21,7 @@ namespace Mercurius.Services
     /// <item>A refund that put stock back also wrote a "Refund" adjustment; that adjustment is folded into the
     /// refund event (so it isn't counted twice).</item>
     /// <item>A delivery also starts a batch; only batches added by hand (Batches page) are their own event.</item>
+    /// <item>Stock added in Loyverse that was recorded as a delivery (AddedStock) is that delivery, no longer an adjustment.</item>
     /// <item>Edits come from the audit trail. Every sale also updates the product row (stock), so only rows
     /// that changed something a person would call "the item" (name, prices, SKU, ...) are shown.</item>
     /// </list>
@@ -45,6 +46,7 @@ namespace Mercurius.Services
             ["ProductCode"] = "SKU",
             ["Barcode"] = "Barcode",
             ["ProductCategoryId"] = "Category",
+            ["SupplierId"] = "Usual supplier",
             ["CurrentSalePrice"] = "Sale price",
             ["CurrentCostPrice"] = "Cost price",
             ["WholesalePrice"] = "Wholesale price",
@@ -149,9 +151,9 @@ namespace Mercurius.Services
                 });
             }
 
-            // ---- Stock adjustments (manual, Loyverse stock sync, cancellations; a refund's restock is shown on the refund)
+            // ---- Stock adjustments (manual, Loyverse stock sync, cancellations; a refund's restock is shown on the refund, a delivery's stock on the delivery)
             var adjustments = await _unitOfWork.Query<Adjustment>()
-                .Where(a => a.ProductId == r.ProductId && a.InvoiceItemRefundId == null && a.AdjustmentDate >= since && a.AdjustmentDate < until)
+                .Where(a => a.ProductId == r.ProductId && a.InvoiceItemRefundId == null && a.ShipmentArrivalId == null && a.AdjustmentDate >= since && a.AdjustmentDate < until)
                 .Select(a => new { a.Id, a.AdjustmentDate, a.Quantity, a.Note, a.ReasonId, a.CreatedBy, a.IsActive })
                 .ToListAsync(ct);
             var approvers = await _unitOfWork.Query<StockChange>().Where(c => c.ProductId == r.ProductId && c.AdjustmentId != null && c.DecidedBy != null)
@@ -211,20 +213,27 @@ namespace Mercurius.Services
             var poNumbers = poIds.Count == 0 ? new Dictionary<int, string>() : await _unitOfWork.Query<PurchaseOrder>()
                 .Where(p => poIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.OrderNumber ?? "", ct);
 
+            // Recorded from stock added in Loyverse: the stock went up by what was typed there, which isn't always what was delivered.
+            var receivedIds = received.Select(d => d.Id).Distinct().ToList();
+            var typedIn = (await _unitOfWork.Query<Adjustment>().Where(a => a.ProductId == r.ProductId && a.ShipmentArrivalId != null && receivedIds.Contains(a.ShipmentArrivalId.Value))
+                .Select(a => new { ShipmentId = a.ShipmentArrivalId!.Value, a.Quantity }).ToListAsync(ct)).GroupBy(a => a.ShipmentId).ToDictionary(g => g.Key, g => g.Sum(a => a.Quantity));
+
             foreach (var d in received)
             {
                 var supplier = d.SupplierId.HasValue ? suppliers.GetValueOrDefault(d.SupplierId.Value) : null;
                 var poNumber = d.PurchaseOrderId.HasValue ? poNumbers.GetValueOrDefault(d.PurchaseOrderId.Value) : null;
                 AddUser(d.CreatedBy);
+                var stockChange = d.ItemCount;
+                if (typedIn.Remove(d.Id, out var typed)) stockChange += typed - received.Where(x => x.Id == d.Id).Sum(x => x.ItemCount);
                 events.Add(new ProductHistoryEventDto
                 {
                     Kind = ProductHistoryKinds.Received,
                     DateUtc = d.ShipmentArrivalDate,
                     Title = string.IsNullOrEmpty(supplier) ? "Delivery received" : $"Received from {supplier}",
                     Detail = Join(string.IsNullOrEmpty(poNumber) ? null : $"PO {poNumber}", Blank(d.TrackingNumber),
-                        $"sells at {Money(d.SalesPrice)}"),
+                        stockChange == d.ItemCount ? null : $"{Qty(d.ItemCount)} delivered", $"sells at {Money(d.SalesPrice)}"),
                     Note = Blank(d.Notes),
-                    StockChange = d.ItemCount,
+                    StockChange = stockChange,
                     Amount = r.ShowCost ? d.CostPrice : null,
                     AmountLabel = r.ShowCost ? "Unit cost" : null,
                     Link = d.PurchaseOrderId.HasValue ? $"purchase-orders/{d.PurchaseOrderId}" : "shipments",
@@ -287,7 +296,6 @@ namespace Mercurius.Services
                             && a.TimestampUtc >= since && a.TimestampUtc < until)
                 .Select(a => new { a.TimestampUtc, a.Action, a.Details, a.UserName, a.UserId, a.CorrelationId })
                 .ToListAsync(ct);
-            var categoryNames = new Dictionary<int, string>();
             var parsed = new List<(DateTime When, string Action, List<(string Field, string? Old, string? New)> Changes, string? By)>();
             // Creating an item can save it twice in one request (e.g. the price is worked out after the insert):
             // that follow-up is part of "Item created", not an edit.
@@ -307,14 +315,15 @@ namespace Mercurius.Services
                 parsed.Add((a.TimestampUtc, a.Action, changes, a.UserId ?? a.UserName));
                 if (a.UserId != null) userIds.Add(a.UserId);
             }
-            var categoryIds = parsed.SelectMany(p => p.Changes).Where(c => c.Field == "ProductCategoryId")
+            List<int> Mentioned(string field) => parsed.SelectMany(p => p.Changes).Where(c => c.Field == field)
                 .SelectMany(c => new[] { c.Old, c.New }).Select(v => int.TryParse(v, out var id) ? id : 0).Where(id => id > 0).Distinct().ToList();
-            if (categoryIds.Count > 0)
-                categoryNames = await _unitOfWork.Query<ProductCategory>().Where(c => categoryIds.Contains(c.Id))
-                    .ToDictionaryAsync(c => c.Id, c => c.Name ?? "", ct);
+            var recordNames = new Dictionary<string, Dictionary<int, string>>(); // what the ids in those edits stand for
+            if (Mentioned("ProductCategoryId") is { Count: > 0 } categoryIds)
+                recordNames["ProductCategoryId"] = await _unitOfWork.Query<ProductCategory>().Where(c => categoryIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.Name ?? "", ct);
+            if (Mentioned("SupplierId").Count > 0) recordNames["SupplierId"] = UsualSuppliers.Names(_unitOfWork);
             foreach (var p in parsed)
             {
-                var lines = p.Changes.Select(c => FormatChange(c.Field, c.Old, c.New, categoryNames)).ToList();
+                var lines = p.Changes.Select(c => FormatChange(c.Field, c.Old, c.New, recordNames)).ToList();
                 var priceChange = p.Changes.FirstOrDefault(c => c.Field == "CurrentSalePrice");
                 events.Add(new ProductHistoryEventDto
                 {
@@ -393,13 +402,13 @@ namespace Mercurius.Services
             _ => value.GetRawText()
         };
 
-        private static string FormatChange(string field, string? oldValue, string? newValue, Dictionary<int, string> categories)
+        private static string FormatChange(string field, string? oldValue, string? newValue, Dictionary<string, Dictionary<int, string>> names)
         {
             var label = FieldLabels.TryGetValue(field, out var l) ? l : SplitWords(field);
             string Show(string? v)
             {
-                if (string.IsNullOrWhiteSpace(v)) return "—";
-                if (field == "ProductCategoryId") return int.TryParse(v, out var id) && categories.TryGetValue(id, out var n) ? n : v;
+                if (string.IsNullOrWhiteSpace(v)) return field == "SupplierId" ? "the category's" : "—";
+                if (names.TryGetValue(field, out var known)) return int.TryParse(v, out var id) && known.TryGetValue(id, out var n) ? n : v;
                 if (field == "IsActive") return v == "true" ? "Yes" : "No";
                 if (field == "ImageFilename") return "photo";
                 if (field.EndsWith("Price", StringComparison.Ordinal) && decimal.TryParse(v, NumberStyles.Number, CultureInfo.InvariantCulture, out var money))

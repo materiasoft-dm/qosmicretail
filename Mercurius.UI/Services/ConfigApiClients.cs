@@ -42,6 +42,9 @@ namespace Mercurius.Client.Services
             return await _http.GetFromJsonAsync<ListResultDto<ProductCategoryDto>>(url) ?? new();
         }
 
+        public async Task<List<SupplierOptionDto>> GetSuppliersAsync() =>
+            await _http.GetFromJsonAsync<List<SupplierOptionDto>>("api/product-categories/suppliers") ?? new();
+
         public async Task<(ProductCategoryDto? Created, string? Error)> CreateAsync(CreateProductCategoryRequest request)
         {
             var response = await _http.PostAsJsonAsync("api/product-categories", request);

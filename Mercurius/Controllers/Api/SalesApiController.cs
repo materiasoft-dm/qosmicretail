@@ -97,6 +97,8 @@ namespace Mercurius.Controllers.Api
                     Name = p.Name ?? string.Empty,
                     CategoryId = p.ProductCategoryId,
                     Category = p.ProductCategory != null ? p.ProductCategory.Name : null,
+                    SupplierId = p.SupplierId ?? p.ProductCategory!.SupplierId,
+                    Supplier = p.Supplier!.Name ?? p.ProductCategory!.Supplier!.Name,
                     SalePrice = p.CurrentSalePrice,
                     Stock = p.CurrentStock,
                     LowStockCount = p.LowStockCount,

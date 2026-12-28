@@ -9,6 +9,10 @@ namespace Mercurius.Shared.Products
         public string? Description { get; set; }
         public int? ProductCategoryId { get; set; }
         public string? CategoryName { get; set; }
+        // Where it is usually bought, when that isn't its category's supplier. Null: the category's.
+        public int? SupplierId { get; set; }
+        // Its own supplier's name, or else the category's.
+        public string? SupplierName { get; set; }
         // The caller may not see costs (CostAccess), so the cost and markup below are null and 0.
         public bool CostHidden { get; set; }
         public decimal? CurrentCostPrice { get; set; }
@@ -57,6 +61,8 @@ namespace Mercurius.Shared.Products
         public string Name { get; set; } = string.Empty;
         public string? Description { get; set; }
         public int? ProductCategoryId { get; set; }
+        // Where it is usually bought. 0: from its category's supplier. Null leaves it as it is (older callers).
+        public int? SupplierId { get; set; }
         public decimal? CurrentCostPrice { get; set; }
         public decimal MarkUpPercentage { get; set; }
         public decimal? CurrentSalePrice { get; set; }
@@ -77,6 +83,8 @@ namespace Mercurius.Shared.Products
         public string Name { get; set; } = string.Empty;
         public string? Description { get; set; }
         public int? ProductCategoryId { get; set; }
+        // Where it is usually bought. 0: from its category's supplier. Null leaves it as it is (older callers).
+        public int? SupplierId { get; set; }
         public decimal? CurrentCostPrice { get; set; }
         public decimal MarkUpPercentage { get; set; }
         public decimal? CurrentSalePrice { get; set; }
@@ -110,6 +118,8 @@ namespace Mercurius.Shared.Products
         public string Name { get; set; } = string.Empty;
         public string? Barcode { get; set; }
         public int? ProductCategoryId { get; set; }
+        // Where it is usually bought. 0: from its category's supplier. Null leaves it as it is (older callers).
+        public int? SupplierId { get; set; }
         public string? Description { get; set; }
         public string? Note { get; set; }
         public decimal LowStockCount { get; set; }

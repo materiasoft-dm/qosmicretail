@@ -27,7 +27,7 @@
 </div>
 
 @* Search, plus (phones only) a sort control: the table's own column headers are hidden there. Pinned while
-   scrolling on phones. What's typed is kept in the address (?q=&category=) so going into a product and back
+   scrolling on phones. What's typed is kept in the address (?q=&category=&supplier=) so going into a product and back
    returns to the same results. *@
 <div class="prod-toolbar" id="productFilters">
     <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Placeholder="Name, SKU, barcode or category" Variant="Variant.Outlined"
@@ -44,14 +44,25 @@
         </MudSelect>
     </div>
 </div>
-<div class="prod-category">
-    <MudSelect T="int?" Value="_categoryId" ValueChanged="OnCategoryChanged" Label="Category" Variant="Variant.Outlined" Margin="Margin.Dense"
-               Clearable="true" Class="prod-category-select">
+<div class="prod-filters">
+    <MudSelect T="int?" Value="_categoryId" ValueChanged="@(v => FilterAsync(v, _supplierId))" Label="Category" Variant="Variant.Outlined" Margin="Margin.Dense"
+               Clearable="true" Class="prod-filter">
         @foreach (var c in _categories)
         {
             <MudSelectItem T="int?" Value="@((int?)c.Id)">@c.Name</MudSelectItem>
         }
     </MudSelect>
+    @if (_suppliers.Count > 0)
+    {
+        <MudSelect T="int?" Value="_supplierId" ValueChanged="@(v => FilterAsync(_categoryId, v))" Label="Usual supplier" Variant="Variant.Outlined" Margin="Margin.Dense"
+                   Clearable="true" Class="prod-filter">
+            @foreach (var s in _suppliers)
+            {
+                <MudSelectItem T="int?" Value="@((int?)s.Id)">@s.Name</MudSelectItem>
+            }
+            <MudSelectItem T="int?" Value="0">No supplier</MudSelectItem>
+        </MudSelect>
+    }
 </div>
 
 @if (_usingOfflineCatalog)
@@ -89,7 +100,13 @@
                     <MudText Typo="Typo.caption" Class="mud-text-secondary">Barcode @context.Barcode</MudText>
                 }
             </MudTd>
-            <MudTd DataLabel="Category" Class="prod-col">@context.Category</MudTd>
+            <MudTd DataLabel="Category" Class="prod-col">
+                <div>@context.Category</div>
+                @if (!string.IsNullOrEmpty(context.Supplier))
+                {
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@context.Supplier</MudText>
+                }
+            </MudTd>
             @if (_seesCost)
             {
                 <MudTd DataLabel="Cost price" Class="prod-col cell-nowrap" Style="text-align:right;">@(context.CostPrice.HasValue ? Money.Format(context.CostPrice.Value) : "-")</MudTd>
@@ -116,17 +133,13 @@
                     <div class="prod-card-main">
                         <div class="prod-card-name">@context.Name</div>
                         <div class="prod-card-meta">
-                            @if (!string.IsNullOrEmpty(context.ProductCode))
+                            @foreach (var (text, first) in new[] { context.ProductCode, context.Category, context.Supplier }.Where(t => !string.IsNullOrEmpty(t)).Select((t, i) => (t, i == 0)))
                             {
-                                <span>@context.ProductCode</span>
-                            }
-                            @if (!string.IsNullOrEmpty(context.Category))
-                            {
-                                @if (!string.IsNullOrEmpty(context.ProductCode))
+                                @if (!first)
                                 {
                                     <span class="prod-dot">·</span>
                                 }
-                                <span>@context.Category</span>
+                                <span>@text</span>
                             }
                         </div>
                         <div class="prod-card-chips">
@@ -148,7 +161,7 @@
             </MudTd>
         </RowTemplate>
         <NoRecordsContent>
-            <MudText>@(string.IsNullOrWhiteSpace(_search) && _categoryId is null ? "No products found." : "No products match your search.")</MudText>
+            <MudText>@(string.IsNullOrWhiteSpace(_search) && _categoryId is null && _supplierId is null ? "No products found." : "No products match your search.")</MudText>
         </NoRecordsContent>
         <LoadingContent>
             <MudText>Loading...</MudText>
@@ -162,6 +175,7 @@
     [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
     [SupplyParameterFromQuery(Name = "q")] public string? SearchQuery { get; set; }
     [SupplyParameterFromQuery(Name = "category")] public int? CategoryQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "supplier")] public int? SupplierQuery { get; set; }
 
     private System.Security.Claims.ClaimsPrincipal _user = new();
     private bool _seesCost;
@@ -171,14 +185,17 @@
     private readonly InfiniteServerData<ProductListItemDto> _rows = new();
     private string _search = string.Empty;
     private int? _categoryId;
+    private int? _supplierId; // 0: the items without one
     private CancellationTokenSource? _debounce;
     private List<Mercurius.Shared.Configuration.ProductCategoryDto> _categories = new();
+    private List<SupplierOptionDto> _suppliers = new();
     private bool _usingOfflineCatalog;
 
     protected override async Task OnInitializedAsync()
     {
         _search = SearchQuery ?? string.Empty;
         _categoryId = CategoryQuery is > 0 ? CategoryQuery : null;
+        _supplierId = SupplierQuery;
         _user = (await AuthState).User;
         _seesCost = _user.SeesCost();
         _canEdit = _user.ProductAccess().AnyField;
@@ -186,10 +203,11 @@
         try
         {
             _categories = await Api.GetCategoryOptionsAsync();
+            _suppliers = await Api.GetSupplierOptionsAsync();
         }
         catch (HttpRequestException)
         {
-            // Offline and never opened online: the category list stays empty, search still works.
+            // Offline and never opened online: the lists stay empty, search still works.
         }
     }
 
@@ -232,7 +250,7 @@
         {
             if (!Sync.Status.BrowserOnline) throw new HttpRequestException("offline");
             var (sortBy, desc) = EffectiveSort(state);
-            var result = await Api.GetAsync(_search, page + 1, state.PageSize, _categoryId, sortBy, desc, token);
+            var result = await Api.GetAsync(_search, page + 1, state.PageSize, _categoryId, sortBy, desc, _supplierId, token);
             _usingOfflineCatalog = false;
             return new TableData<ProductListItemDto> { Items = result.Items, TotalItems = result.Total };
         }
@@ -248,6 +266,7 @@
         var offline = await OfflineStore.GetAllProductsAsync();
         IEnumerable<OfflineProductDto> filtered = offline;
         if (_categoryId > 0) filtered = filtered.Where(p => p.CategoryId == _categoryId);
+        if (_supplierId is int supplier) filtered = filtered.Where(p => (p.SupplierId ?? 0) == supplier);
         if (!string.IsNullOrWhiteSpace(_search))
         {
             var s = _search.Trim();
@@ -271,7 +290,7 @@
         {
             TotalItems = list.Count,
             Items = list.Skip(page * state.PageSize).Take(state.PageSize)
-                .Select(p => new ProductListItemDto { Id = p.Id, ProductCode = p.ProductCode, Barcode = p.Barcode, Name = p.Name, Category = p.Category, Stock = p.Stock, SalePrice = p.SalePrice, LowStockCount = p.LowStockCount, IsActive = true })
+                .Select(p => new ProductListItemDto { Id = p.Id, ProductCode = p.ProductCode, Barcode = p.Barcode, Name = p.Name, Category = p.Category, Supplier = p.Supplier, Stock = p.Stock, SalePrice = p.SalePrice, LowStockCount = p.LowStockCount, IsActive = true })
                 .ToList()
         };
     }
@@ -299,14 +318,13 @@
     {
         _debounce?.Cancel();
         _search = string.IsNullOrWhiteSpace(item.Barcode) ? item.ProductCode : item.Barcode;
-        _categoryId = null;
-        KeepFiltersInAddress();
-        if (_table != null) await _table.ReloadServerData();
+        await FilterAsync(null, null);
     }
 
-    private async Task OnCategoryChanged(int? value)
+    private async Task FilterAsync(int? categoryId, int? supplierId)
     {
-        _categoryId = value;
+        _categoryId = categoryId;
+        _supplierId = supplierId;
         KeepFiltersInAddress();
         if (_table != null) await _table.ReloadServerData();
     }
@@ -316,7 +334,8 @@
         var url = Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
         {
             ["q"] = string.IsNullOrWhiteSpace(_search) ? null : _search.Trim(),
-            ["category"] = _categoryId
+            ["category"] = _categoryId,
+            ["supplier"] = _supplierId
         });
         Nav.NavigateTo(url, new NavigationOptions { ReplaceHistoryEntry = true });
     }

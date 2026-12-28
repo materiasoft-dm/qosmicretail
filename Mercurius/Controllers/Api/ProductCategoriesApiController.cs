@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Services;
 using Mercurius.Shared.Common;
 using Mercurius.Shared.Configuration;
 using Microsoft.AspNetCore.Authorization;
@@ -35,10 +37,17 @@ namespace Mercurius.Controllers.Api
                 Id = c.Id,
                 Name = c.Name ?? string.Empty,
                 Description = c.Description,
-                IsActive = c.IsActive
+                IsActive = c.IsActive,
+                SupplierId = c.SupplierId,
+                SupplierName = c.Supplier!.Name
             }).ToList();
             return Ok(new ListResultDto<ProductCategoryDto> { Items = items, Total = items.Count });
         }
+
+        [HttpGet("suppliers")]
+        public ActionResult<List<SupplierOptionDto>> GetSuppliers() =>
+            Ok(_unitOfWork.Query<Supplier>().Where(s => s.IsActive).OrderBy(s => s.Name)
+                .Select(s => new SupplierOptionDto { Id = s.Id, Name = s.Name ?? string.Empty }).ToList());
 
         // Two with the same name can't be told apart in a list. Names already doubled stay editable.
         private string? NameTaken(string name, int exceptId = 0)
@@ -56,18 +65,20 @@ namespace Mercurius.Controllers.Api
         {
             if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "Name is required." });
             if (NameTaken(request.Name) is { } taken) return BadRequest(new { error = taken });
+            if (!UsualSuppliers.Exists(_unitOfWork, request.SupplierId)) return BadRequest(new { error = UsualSuppliers.NotFound });
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             var category = new ProductCategory
             {
                 Name = request.Name.Trim(),
                 Description = request.Description,
+                SupplierId = UsualSuppliers.Chosen(request.SupplierId, null),
                 IsActive = true,
                 CreatedDate = DateTime.UtcNow,
                 CreatedBy = Guid.TryParse(userId, out var uid) ? uid : Guid.Empty
             };
             await _unitOfWork.Repository<ProductCategory>().AddAsync(category, ct);
             await _unitOfWork.SaveChangesAsync(ct);
-            return Ok(new ProductCategoryDto { Id = category.Id, Name = category.Name, Description = category.Description, IsActive = category.IsActive });
+            return Ok(new ProductCategoryDto { Id = category.Id, Name = category.Name, Description = category.Description, IsActive = category.IsActive, SupplierId = category.SupplierId });
         }
 
         // IsActive=false is the delete (soft) — the MVC Delete hard-deleted, which also fails
@@ -79,10 +90,12 @@ namespace Mercurius.Controllers.Api
             var category = await _unitOfWork.Repository<ProductCategory>().GetByIdAsync(id, ct);
             if (category == null) return NotFound();
             if (!string.Equals(category.Name, request.Name.Trim(), StringComparison.OrdinalIgnoreCase) && NameTaken(request.Name, id) is { } taken) return BadRequest(new { error = taken });
+            if (!UsualSuppliers.Exists(_unitOfWork, request.SupplierId)) return BadRequest(new { error = UsualSuppliers.NotFound });
 
             var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
             category.Name = request.Name.Trim();
             category.Description = request.Description ?? string.Empty;
+            category.SupplierId = UsualSuppliers.Chosen(request.SupplierId, category.SupplierId);
             category.IsActive = request.IsActive;
             category.UpdatedDate = DateTime.UtcNow;
             category.UpdatedBy = Guid.TryParse(userId, out var uid) ? uid : null;

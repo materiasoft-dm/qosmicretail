@@ -99,15 +99,16 @@ namespace Mercurius.Services
 
             if (purchaseOrder != null)
             {
-                await UpdatePurchaseOrderAsync(unitOfWork, purchaseOrder, items, ct);
+                await UpdatePurchaseOrderAsync(unitOfWork, purchaseOrder, items.Select(i => (i.ProductId, i.Quantity)), ct);
             }
             return null;
         }
 
-        private static async Task UpdatePurchaseOrderAsync(IUnitOfWork unitOfWork, PurchaseOrder order,
-            IReadOnlyList<ShipmentItemRequest> items, CancellationToken ct)
+        /// <summary>Counts what arrived towards the order's lines, and gives the order the status that follows.</summary>
+        internal static async Task UpdatePurchaseOrderAsync(IUnitOfWork unitOfWork, PurchaseOrder order,
+            IEnumerable<(int ProductId, decimal Quantity)> arrivedItems, CancellationToken ct)
         {
-            var arrivedByProduct = items.GroupBy(i => i.ProductId).ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
+            var arrivedByProduct = arrivedItems.GroupBy(i => i.ProductId).ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
             var lines = (await unitOfWork.Repository<PurchaseOrderItem>().FindAsync(l => l.PurchaseOrderId == order.Id, ct)).ToList();
 
             foreach (var line in lines)

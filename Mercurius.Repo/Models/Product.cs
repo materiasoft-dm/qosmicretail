@@ -37,6 +37,10 @@ public string ProductCode { get; set; }
 public string Description { get; set; }
 
     public int? ProductCategoryId { get; set; }
+
+    // Where this item is usually bought, when that isn't where the rest of its category comes from. Null: the category's
+    // supplier (ProductCategory.SupplierId). Only a starting point for orders: each order and delivery has its own supplier.
+    public int? SupplierId { get; set; }
 public DateTime CreateDate { get; set; }
 
     public Guid CreatedBy { get; set; }
@@ -82,6 +86,7 @@ public decimal MarkUpPercentage { get; set; }
 public virtual ICollection<Adjustment> Adjustments { get; set; } = new List<Adjustment>();
 public virtual ICollection<InvoiceItem> InvoiceItems { get; set; } = new List<InvoiceItem>();
 public virtual ProductCategory ProductCategory { get; set; }
+public virtual Supplier? Supplier { get; set; }
 public virtual ICollection<ShipmentArrivalItem> ShipmentArrivalItems { get; set; } = new List<ShipmentArrivalItem>();
 public virtual ICollection<InvoiceItemRefund> InvoiceItemRefunds { get; set; } = new List<InvoiceItemRefund>();
 public virtual ICollection<MedicineBatch> MedicineBatches { get; set; } = new List<MedicineBatch>();

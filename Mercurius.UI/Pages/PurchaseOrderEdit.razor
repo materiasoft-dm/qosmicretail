@@ -280,6 +280,13 @@ else
             return;
         }
         _lines.Insert(0, new PurchaseOrderLine.Model { Product = product, EstimatedUnitCost = cost });
+        SuggestSupplier(product.SupplierId);
+    }
+
+    // An order without a supplier takes the one its first items usually come from. It can still be changed.
+    private void SuggestSupplier(int? supplierId)
+    {
+        if (_supplierId is not > 0 && _suppliers.Any(s => s.Id == supplierId)) _supplierId = supplierId;
     }
 
     // For an item that isn't in Products yet: creates it in a dialog and puts it on the order.
@@ -296,7 +303,7 @@ else
     private async Task AddLowStockAsync()
     {
         _choosingLowStock = true;
-        var picked = await LowStockDialog.ShowAsync(DialogService, _lines.Select(l => l.Product.Id));
+        var picked = await LowStockDialog.ShowAsync(DialogService, _lines.Select(l => l.Product.Id), _supplierId);
         _choosingLowStock = false;
         // Out of the address again, or the same link in the bell would do nothing a second time.
         if (Nav.Uri.EndsWith("new?lowStock=true")) Nav.NavigateTo("purchase-orders/new", replace: true);
@@ -307,6 +314,7 @@ else
             Quantity = p.Quantity,
             EstimatedUnitCost = p.Item.UnitCost
         }));
+        if (picked.Select(p => p.Item.SupplierId).Distinct().ToList() is [var supplier]) SuggestSupplier(supplier);
     }
 
     private static string DescribeProduct(ProductOptionDto? product) =>

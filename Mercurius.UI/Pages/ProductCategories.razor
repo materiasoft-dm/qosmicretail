@@ -21,7 +21,8 @@
     <MudPaper Class="pa-4 mb-4" Elevation="2">
         <MudGrid>
             <MudItem xs="12" md="4"><MudTextField @bind-Value="_name" Label="Name" Variant="Variant.Outlined" /></MudItem>
-            <MudItem xs="12" md="6"><MudTextField @bind-Value="_description" Label="Description" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="4"><MudTextField @bind-Value="_description" Label="Description" Variant="Variant.Outlined" /></MudItem>
+            <MudItem xs="12" md="4"><UsualSupplierSelect Suppliers="_suppliers" @bind-SupplierId="_supplierId" HelperText="For its items that don't have their own" /></MudItem>
         </MudGrid>
         @if (_error != null)
         {
@@ -39,12 +40,14 @@
         <HeaderContent>
             <MudTh>Name</MudTh>
             <MudTh>Description</MudTh>
+            <MudTh>Usual supplier</MudTh>
             <MudTh>Status</MudTh>
             <MudTh></MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Name">@context.Name</MudTd>
             <MudTd DataLabel="Description">@context.Description</MudTd>
+            <MudTd DataLabel="Usual supplier">@(context.SupplierName ?? "-")</MudTd>
             <MudTd DataLabel="Status">
                 <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">
                     @(context.IsActive ? "Active" : "Inactive")
@@ -67,21 +70,24 @@
     private ListResultDto<ProductCategoryDto>? _result;
     private bool _showCreate;
     private string _name = string.Empty, _description = string.Empty;
+    private List<SupplierOptionDto> _suppliers = new();
+    private int _supplierId;
     private string? _error;
 
     protected override async Task OnInitializedAsync()
     {
         if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
+        _suppliers = await Api.GetSuppliersAsync();
         await LoadAsync();
     }
     private async Task LoadAsync() => _result = await Api.GetAsync();
 
-    private void ShowCreate() { _showCreate = true; _error = null; _name = _description = string.Empty; }
+    private void ShowCreate() { _showCreate = true; _error = null; _name = _description = string.Empty; _supplierId = 0; }
 
     private async Task Submit()
     {
         if (string.IsNullOrWhiteSpace(_name)) { _error = "Name is required."; return; }
-        (_, _error) = await Api.CreateAsync(new CreateProductCategoryRequest { Name = _name, Description = _description });
+        (_, _error) = await Api.CreateAsync(new CreateProductCategoryRequest { Name = _name, Description = _description, SupplierId = _supplierId });
         if (_error != null) return;
         _showCreate = false;
         Snackbar.Add("Category created.", Severity.Success);
@@ -90,7 +96,7 @@
 
     private async Task OpenEdit(ProductCategoryDto category)
     {
-        var parameters = new DialogParameters<ProductCategoryDialog> { { d => d.Existing, category } };
+        var parameters = new DialogParameters<ProductCategoryDialog> { { d => d.Existing, category }, { d => d.Suppliers, _suppliers } };
         var dialog = await DialogService.ShowAsync<ProductCategoryDialog>("Edit Category", parameters);
         if (await dialog.Result is { Canceled: false })
         {

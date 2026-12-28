@@ -1,0 +1,61 @@
+.asl {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 58px;
+    padding: 6px 0;
+    border-top: 1px solid var(--mc-border);
+}
+
+    .asl ::deep .asl-tick {
+        flex: 1;
+        min-width: 0;
+        margin: 0 0 0 -12px;
+    }
+
+.asl-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.35;
+}
+
+.asl-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.asl-note, .asl-plain {
+    font-size: 0.85rem;
+    color: var(--mc-text-muted);
+}
+
+.asl-figures {
+    display: grid;
+    grid-template-columns: 90px 110px 100px;
+    align-items: center;
+    gap: 10px;
+}
+
+.asl-total, .asl-plain {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 700px) {
+    .asl {
+        flex-wrap: wrap;
+        gap: 4px 12px;
+        padding: 10px 0;
+    }
+
+        /* Wide enough to push the figures to a line of their own, and not what stands there while it isn't ticked. */
+        .asl ::deep .asl-tick {
+            flex-basis: 60%;
+        }
+
+    .asl-figures {
+        flex: 1 0 100%;
+        grid-template-columns: 1fr 1.2fr 1.1fr;
+    }
+}

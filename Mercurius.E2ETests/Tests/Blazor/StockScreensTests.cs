@@ -150,7 +150,7 @@ public class StockScreensTests : BlazorTestBase
         }
         await GotoAppAsync("shipments");
         await ExpectCountAsync(Rows, 2);
-        var search = Field("Search supplier, tracking # or status");
+        var search = Field("Search supplier, tracking #, order or status");
         await search.FillAsync("east");
         await ExpectCountAsync(Rows, 1);
         await ExpectTextAsync(FirstRow, "EXP-111");

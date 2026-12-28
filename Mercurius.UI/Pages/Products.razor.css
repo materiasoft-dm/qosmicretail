@@ -12,7 +12,7 @@
     gap: 8px;
 }
 
-/* iPad/desktop: search and category share one row. */
+/* iPad/desktop: search and the filters share one row. */
 .prod-toolbar {
     display: inline-flex;
     align-items: center;
@@ -36,15 +36,17 @@
     display: none;
 }
 
-.prod-category {
-    display: inline-block;
+.prod-filters {
+    display: inline-flex;
+    gap: 12px;
     vertical-align: bottom;
-    width: 260px;
     max-width: 100%;
     margin-bottom: 16px;
 }
 
-.prod-category ::deep .prod-category-select {
+.prod-filters ::deep .prod-filter {
+    width: 240px;
+    max-width: 100%;
     margin: 0;
 }
 
@@ -92,11 +94,20 @@
         flex: 0 0 140px;
     }
 
-    .prod-category {
-        display: block;
-        width: auto;
+    .prod-filters {
+        display: flex;
+        gap: 8px;
         margin: 4px 0 12px;
     }
+
+        .prod-filters ::deep .mud-select {
+            flex: 1 1 0;
+            min-width: 0;
+        }
+
+        .prod-filters ::deep .prod-filter {
+            width: 100%;
+        }
 
     .prod-wrap ::deep .prod-paper {
         padding: 0 !important;

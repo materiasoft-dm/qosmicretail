@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -44,6 +45,9 @@ namespace Mercurius.Controllers.Api
                 .Skip((page - 1) * pageSize).Take(pageSize)
                 .Select(sp => new SupplierListItemDto { Id = sp.Id, Name = sp.Name ?? string.Empty, IsActive = sp.IsActive })
                 .ToList();
+            var products = _unitOfWork.Query<Product>().Where(p => p.IsActive).Select(p => p.SupplierId ?? p.ProductCategory.SupplierId)
+                .Where(id => id != null).GroupBy(id => id).Select(g => new { g.Key, Count = g.Count() }).ToDictionary(g => g.Key!.Value, g => g.Count);
+            foreach (var item in items) item.ProductCount = products.GetValueOrDefault(item.Id);
 
             return Ok(new SupplierListResultDto { Items = items, Total = total });
         }

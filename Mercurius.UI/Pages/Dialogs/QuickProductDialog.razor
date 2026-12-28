@@ -159,7 +159,11 @@
                 return;
             }
             Dialog.Close(DialogResult.Ok(new CreatedProduct(
-                new ProductOptionDto { Id = created.Id, Name = _model.Name.Trim(), ProductCode = created.ProductCode }, _model.CurrentCostPrice)));
+                new ProductOptionDto
+                {
+                    Id = created.Id, Name = _model.Name.Trim(), ProductCode = created.ProductCode,
+                    SupplierId = _categories.FirstOrDefault(c => c.Id == _model.ProductCategoryId)?.SupplierId
+                }, _model.CurrentCostPrice)));
         }
         catch (HttpRequestException)
         {

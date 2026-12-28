@@ -1,0 +1,90 @@
+.as-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    max-width: 860px;
+}
+
+.as-empty {
+    padding: 32px 16px;
+    text-align: center;
+    color: var(--mc-text-muted);
+}
+
+.as-card {
+    background: var(--mc-card);
+    border: 1px solid var(--mc-card-border);
+    border-radius: var(--mc-radius);
+}
+
+.as-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    padding: 14px 16px;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    border-radius: var(--mc-radius);
+}
+
+    .as-head .bi {
+        color: var(--mc-text-muted);
+        transition: transform 0.15s;
+    }
+
+    .as-head[aria-expanded="true"] .bi {
+        transform: rotate(180deg);
+    }
+
+.as-title {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+}
+
+.as-supplier {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.as-day, .as-cost {
+    font-size: 0.85rem;
+    color: var(--mc-text-muted);
+}
+
+.as-sum {
+    display: flex;
+    flex-direction: column;
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.as-rows {
+    list-style: none;
+    margin: 0;
+    padding: 0 16px 8px;
+}
+
+    .as-rows li {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 0;
+        border-top: 1px solid var(--mc-border);
+    }
+
+.as-name {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.as-quantity {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}

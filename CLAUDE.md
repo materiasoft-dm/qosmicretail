@@ -537,6 +537,34 @@ changed a label — don't reintroduce either.
 - Write-offs (outbound adjustments, including a CSV count lower than the system's) also come out of the
   batches, oldest first (`AdjustmentService`), so the batches keep adding up to the stock.
 
+### Usual suppliers (`UsualSuppliers`, `Product.SupplierId`, `ProductCategory.SupplierId`)
+
+- Where an item is usually bought: its own supplier, else its category's (Settings → Product Categories), so a new item has one as soon as it has a
+  category. **It is only what lists and orders start with.** Each order and delivery has its own supplier, so an item can come from anybody.
+- Saved with the rest of the product or category (`PRODUCTS_EDIT_DETAILS` is enough for an item). In a request null leaves it as it is (older
+  apps, queued edits) and 0 clears it. The Loyverse sync never changes it (DM has no suppliers in Loyverse, so they aren't read).
+- Used by: the filter and the names in Products (`?supplier=`, 0 = no supplier), "Items" in Suppliers, the low stock list, a new order (takes the first
+  item's supplier until one is chosen), Quick order (the draft for that supplier) and Claude's tools. **Read it as `p.SupplierId ?? p.ProductCategory.SupplierId`.**
+- Offline: edits queue, and the filter works from the device's catalog. Migration `SetUsualSuppliers` filled in DM's shop
+  (`Migrations/Data/UsualSuppliers.cs`). Tests: `UsualSupplierTests` (E2E), `UsualSuppliersTests`.
+
+### Stock added in Loyverse as deliveries (`AddedStock`, `api/added-stock`, `/shipments/added-stock`)
+
+A shop that still runs on Loyverse types its deliveries in there, and the sync can only bring them here as "Loyverse stock sync" adjustments.
+On this page somebody says which of those were a delivery. It needs `SHIPMENT_CREATE` and `PURCHASE_ORDERS_APPROVE`. Online only.
+
+- One card per day and usual supplier; what was added up to 3 days before or after can be ticked too. Saving makes a purchase order with its shipment, or a
+  shipment of an order that is still open (the supplier's latest one of that day or before is suggested, `StockReceiving.UpdatePurchaseOrderAsync`).
+- The adjustments then point at the shipment (`Adjustment.ShipmentArrivalId`), which is shown in their place. **Anything that lists adjustments must
+  leave those out.** The stock isn't touched, as the adjustment moved it already, and **there is no batch**: Loyverse's sales don't take from batches.
+- "Take back" on the order removes the shipment again, and the order too unless it was approved before (`IsMadeHere`). "Not a delivery" puts a recount aside
+  (`Adjustment.NotADelivery`). The opening stock ("Migration from Loyverse") is never offered.
+- The day comes from the sync's own note ("Loyverse's count changed ..."), read back by `LoyverseSyncService.CountChangedAt`: change them together.
+- Who gets an item that two people save at once is decided by the database (`ExecuteUpdateAsync`); the other gets a 409 and a fresh list. Those updates
+  pass the audit interceptor by, so the controller writes to the audit trail itself.
+- With Loyverse connected, Receive Shipment says to type the delivery into Loyverse: stock received here would be taken off by the next sync.
+- Tests: `AddedStockTests` (unit and E2E). Migration `AddUsualSuppliersAndAddedStock`.
+
 ### Purchase order drafts and quick add
 
 - **Draft** (`PurchaseOrder.Status`) comes before `PendingApproval`: "Save draft" on the order form needs only a supplier; items may be
@@ -560,7 +588,9 @@ changed a label — don't reintroduce either.
   it (`purchase-orders/new?lowStock=true`). **The rules are `LowStock` in Mercurius.Shared, for the list, the pop-up and Claude alike.**
   *Sold out*: none left, and that since at most 1, 3 (default; the bell too), 6 or 12 months ago, chosen in the pop-up; what never had stock isn't listed (half
   of DM's items at zero). *Running low*: sold in the last 30 days, and either at the item's own warning or gone within 7 days at that pace. Order enough
-  for 1 week, 2 weeks (default) or a month, less what is on an order of the last 14 days (with Loyverse, an order here is never marked received).
+  for 1 week, 2 weeks (default) or a month, less what is on an order of the last 14 days (with Loyverse, an order here stays open until someone
+  records its delivery, "Stock added in Loyverse" below). An order goes to one supplier, so the pop-up opens on what usually comes from the order's supplier,
+  or else from the one with the most low items; the others are in its "Usual supplier" list.
   An item that sold out counts the 30 days up to its last sale; with no sale known, 1 is ordered.
 - Since when an item is sold out: its last sale, or `Product.SoldOutUtc` when later. The Loyverse sync fills that one with the time Loyverse's count last moved, as it only
   gives 31 days of sales; an item it never had stock of (the count "moved" when the item was added) has none. Migration `AddProductSoldOutUtc`.
@@ -574,7 +604,7 @@ changed a label — don't reintroduce either.
   has the fields and greys out what the person may not change (`LockUnless`). `ProductDraft` holds what was typed next to what was loaded: it
   says what changed and makes the request. Saving stays on the page; leaving with something typed asks first.
 - **Permissions** (`ProductAccess` in `Access.cs`): `PRODUCTS_EDIT` is the whole product, cost included. Parts of it for staff:
-  `PRODUCTS_EDIT_DETAILS` (name, barcode, category, description, remarks, low stock warning) and `PRODUCTS_EDIT_PRICE` (the sale price only).
+  `PRODUCTS_EDIT_DETAILS` (name, barcode, category, usual supplier, description, remarks, low stock warning) and `PRODUCTS_EDIT_PRICE` (the sale price only).
   They save through `PUT api/products/{id}/details`, which holds only what changed, so nothing they can't see or change can be cleared.
   `PRODUCTS_SAVE_BARCODE` is less than that: a barcode for an item that has none (Barcode scanners, below).
 - **A typed sale price reaches the batches** (`BatchPricingService.RepriceAsync`): the batch being sold and the others at its price get the new

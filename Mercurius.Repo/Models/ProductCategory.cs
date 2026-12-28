@@ -22,5 +22,9 @@ public DateTime? UpdatedDate { get; set; }
     public Guid? UpdatedBy { get; set; }
 
     public bool IsActive { get; set; }
+
+    // Where the items in this category are usually bought. An item that comes from somewhere else has its own (Product.SupplierId).
+    public int? SupplierId { get; set; }
+public virtual Supplier? Supplier { get; set; }
 public virtual ICollection<Product> Products { get; set; } = new List<Product>();
 }

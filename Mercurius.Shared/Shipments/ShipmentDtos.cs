@@ -7,6 +7,8 @@ namespace Mercurius.Shared.Shipments
         public DateTime Date { get; set; }
         public string SupplierName { get; set; } = string.Empty;
         public string TrackingNumber { get; set; } = string.Empty;
+        public int? PurchaseOrderId { get; set; }
+        public string PurchaseOrderNumber { get; set; } = string.Empty;
         // How many units arrived (0 for a shipment recorded as pending, delayed or damaged).
         public decimal UnitsReceived { get; set; }
     }
@@ -15,6 +17,7 @@ namespace Mercurius.Shared.Shipments
     {
         public int Id { get; set; }
         public string OrderNumber { get; set; } = string.Empty;
+        public DateTime OrderDate { get; set; }
         public int SupplierId { get; set; }
         public string SupplierName { get; set; } = string.Empty;
     }

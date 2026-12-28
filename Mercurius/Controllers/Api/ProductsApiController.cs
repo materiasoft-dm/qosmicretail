@@ -9,6 +9,7 @@ using Mercurius.Common;
 using Mercurius.Common.Constants;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
+using Mercurius.Shared.Common;
 using Mercurius.Shared.Products;
 using Mercurius.Services;
 using Microsoft.AspNetCore.Authorization;
@@ -50,12 +51,13 @@ namespace Mercurius.Controllers.Api
 
         // ------------------------------------------------------------------ list
 
-        // code: a scanned barcode or SKU, matched exactly.
+        // code: a scanned barcode or SKU, matched exactly. supplierId: usually bought from this one; 0 for the items without a supplier.
         [HttpGet]
         public ActionResult<ProductListResultDto> Get(
             string? search = null,
             string? code = null,
             int? categoryId = null,
+            int? supplierId = null,
             int page = 1,
             int pageSize = 25,
             string? sort = null,
@@ -88,6 +90,7 @@ namespace Mercurius.Controllers.Api
             {
                 query = query.Where(p => p.ProductCategoryId == categoryId.Value);
             }
+            if (supplierId.HasValue) query = query.FromSupplier(supplierId.Value);
 
             // Active items at or below their low-stock level (GCash items have no stock).
             if (lowStock)
@@ -115,25 +118,28 @@ namespace Mercurius.Controllers.Api
 
             var categoryIds = pageItems.Where(p => p.ProductCategoryId.HasValue)
                 .Select(p => p.ProductCategoryId!.Value).Distinct().ToList();
-            var categoryLookup = categoryIds.Count == 0
-                ? new Dictionary<int, string>()
-                : _unitOfWork.Query<ProductCategory>()
-                    .Where(c => categoryIds.Contains(c.Id))
-                    .ToDictionary(c => c.Id, c => c.Name);
+            var categoryLookup = _unitOfWork.Query<ProductCategory>().Where(c => categoryIds.Contains(c.Id))
+                .Select(c => new { c.Id, c.Name, c.SupplierId }).ToDictionary(c => c.Id);
+            var suppliers = UsualSuppliers.Names(_unitOfWork);
 
-            var items = pageItems.Select(p => new ProductListItemDto
+            var items = pageItems.Select(p =>
             {
-                Id = p.Id,
-                ProductCode = p.ProductCode ?? string.Empty,
-                Barcode = p.Barcode,
-                Name = p.Name ?? string.Empty,
-                Category = p.ProductCategoryId.HasValue && categoryLookup.TryGetValue(p.ProductCategoryId.Value, out var cn) ? cn : null,
-                Stock = p.CurrentStock,
-                CostPrice = seesCost ? p.CurrentCostPrice : null,
-                SalePrice = p.CurrentSalePrice,
-                LowStockCount = p.LowStockCount,
-                IsActive = p.IsActive,
-                GCashKind = p.GCashKind
+                var category = categoryLookup.GetValueOrDefault(p.ProductCategoryId ?? 0);
+                return new ProductListItemDto
+                {
+                    Id = p.Id,
+                    ProductCode = p.ProductCode ?? string.Empty,
+                    Barcode = p.Barcode,
+                    Name = p.Name ?? string.Empty,
+                    Category = category?.Name,
+                    Supplier = suppliers.GetValueOrDefault(p.SupplierId ?? category?.SupplierId ?? 0),
+                    Stock = p.CurrentStock,
+                    CostPrice = seesCost ? p.CurrentCostPrice : null,
+                    SalePrice = p.CurrentSalePrice,
+                    LowStockCount = p.LowStockCount,
+                    IsActive = p.IsActive,
+                    GCashKind = p.GCashKind
+                };
             }).ToList();
 
             return Ok(new ProductListResultDto { Items = items, Total = total });
@@ -148,6 +154,7 @@ namespace Mercurius.Controllers.Api
             if (string.IsNullOrWhiteSpace(request.Name)) return BadRequest(new { error = "The item's name is required." });
             var noSku = string.IsNullOrWhiteSpace(request.ProductCode);
             if (noSku && NewItems.AlreadyHere(_unitOfWork, request.Name) is string problem) return Conflict(new { error = problem });
+            if (!UsualSuppliers.Exists(_unitOfWork, request.SupplierId)) return BadRequest(new { error = UsualSuppliers.NotFound });
 
             var product = new Product
             {
@@ -156,6 +163,7 @@ namespace Mercurius.Controllers.Api
                 Name = request.Name.Trim(),
                 Description = request.Description ?? string.Empty,
                 ProductCategoryId = request.ProductCategoryId,
+                SupplierId = UsualSuppliers.Chosen(request.SupplierId, null),
                 CurrentCostPrice = request.CurrentCostPrice,
                 MarkUpPercentage = request.MarkUpPercentage,
                 CurrentSalePrice = request.CurrentSalePrice,
@@ -184,9 +192,8 @@ namespace Mercurius.Controllers.Api
             var product = await _unitOfWork.Repository<Product>().GetByIdAsync(id, ct);
             if (product == null) return NotFound();
 
-            var categoryName = product.ProductCategoryId.HasValue
-                ? _unitOfWork.Query<ProductCategory>().Where(c => c.Id == product.ProductCategoryId.Value).Select(c => c.Name).FirstOrDefault()
-                : null;
+            var category = _unitOfWork.Query<ProductCategory>().Where(c => c.Id == product.ProductCategoryId).Select(c => new { c.Name, c.SupplierId }).FirstOrDefault();
+            var usualSupplier = product.SupplierId ?? category?.SupplierId;
             var seesCost = User.SeesCost();
 
             return Ok(new ProductDetailDto
@@ -197,7 +204,9 @@ namespace Mercurius.Controllers.Api
                 Name = product.Name ?? string.Empty,
                 Description = product.Description,
                 ProductCategoryId = product.ProductCategoryId,
-                CategoryName = categoryName,
+                CategoryName = category?.Name,
+                SupplierId = product.SupplierId,
+                SupplierName = _unitOfWork.Query<Supplier>().Where(s => s.Id == usualSupplier).Select(s => s.Name).FirstOrDefault(),
                 CostHidden = !seesCost,
                 CurrentCostPrice = seesCost ? product.CurrentCostPrice : null,
                 MarkUpPercentage = seesCost ? product.MarkUpPercentage : 0,
@@ -236,6 +245,7 @@ namespace Mercurius.Controllers.Api
             {
                 return BadRequest(new { error = "Name and SKU are required." });
             }
+            if (!UsualSuppliers.Exists(_unitOfWork, request.SupplierId)) return BadRequest(new { error = UsualSuppliers.NotFound });
 
             if (ChangedSince(product, request.BaseDetailsVersion) is { } conflict) return conflict;
 
@@ -244,6 +254,7 @@ namespace Mercurius.Controllers.Api
             product.Name = request.Name.Trim();
             product.Description = request.Description ?? string.Empty;
             product.ProductCategoryId = request.ProductCategoryId;
+            product.SupplierId = UsualSuppliers.Chosen(request.SupplierId, product.SupplierId);
             product.CurrentCostPrice = request.CurrentCostPrice;
             product.MarkUpPercentage = request.MarkUpPercentage;
             if (request.BaseSalePrice is not decimal shown)
@@ -297,6 +308,7 @@ namespace Mercurius.Controllers.Api
                 {
                     return BadRequest(new { error = "That category doesn't exist." });
                 }
+                if (!UsualSuppliers.Exists(_unitOfWork, edit.SupplierId)) return BadRequest(new { error = UsualSuppliers.NotFound });
             }
             if (ChangedSince(product, request.BaseDetailsVersion) is { } conflict) return conflict;
 
@@ -305,6 +317,7 @@ namespace Mercurius.Controllers.Api
                 product.Name = details.Name.Trim();
                 product.Barcode = NormalizeBarcode(details.Barcode);
                 product.ProductCategoryId = details.ProductCategoryId;
+                product.SupplierId = UsualSuppliers.Chosen(details.SupplierId, product.SupplierId);
                 product.Description = details.Description ?? string.Empty;
                 product.Note = details.Note ?? string.Empty;
                 product.LowStockCount = details.LowStockCount;
@@ -391,10 +404,19 @@ namespace Mercurius.Controllers.Api
         public ActionResult<List<Mercurius.Shared.Configuration.ProductCategoryDto>> GetCategoryOptions()
         {
             var items = _unitOfWork.Query<ProductCategory>().OrderBy(c => c.Name)
-                .Select(c => new Mercurius.Shared.Configuration.ProductCategoryDto { Id = c.Id, Name = c.Name ?? string.Empty, IsActive = c.IsActive })
+                .Select(c => new Mercurius.Shared.Configuration.ProductCategoryDto
+                {
+                    Id = c.Id, Name = c.Name ?? string.Empty, IsActive = c.IsActive, SupplierId = c.SupplierId, SupplierName = c.Supplier!.Name
+                })
                 .ToList();
             return Ok(items);
         }
+
+        // Where an item can usually come from: for the list's filter and the product form.
+        [HttpGet("suppliers")]
+        public ActionResult<List<SupplierOptionDto>> GetSupplierOptions() =>
+            Ok(_unitOfWork.Query<Supplier>().Where(s => s.IsActive).OrderBy(s => s.Name)
+                .Select(s => new SupplierOptionDto { Id = s.Id, Name = s.Name ?? string.Empty }).ToList());
 
         // The custom field definitions for a category (with a product's values when productId is
         // given) — the product form reloads these when the category changes.

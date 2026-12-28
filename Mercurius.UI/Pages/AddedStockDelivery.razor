@@ -1,0 +1,179 @@
+@* An open card of "Stock added in Loyverse": the delivery it was. Its items start ticked; what else was added around that day can be ticked too. *@
+@inject AddedStockApiClient Api
+@inject ISnackbar Snackbar
+@inject NavigationManager Nav
+
+<div class="asd">
+    <div class="asd-fields">
+        <MudSelect T="int?" @bind-Value="_supplierId" @bind-Value:after="@(() => _pickedOrder = null)" Label="Supplier" Variant="Variant.Outlined" Required="true">
+            @foreach (var supplier in Suppliers)
+            {
+                <MudSelectItem T="int?" Value="@((int?)supplier.Id)">@supplier.Name</MudSelectItem>
+            }
+        </MudSelect>
+        <MudDatePicker @bind-Date="_deliveredOn" Label="Delivered on" DateFormat="yyyy-MM-dd" MaxDate="DateTime.Today" Variant="Variant.Outlined" />
+        <MudTextField @bind-Value="_receiptNumber" Label="Receipt number (optional)" Variant="Variant.Outlined" MaxLength="500" />
+        @if (OpenOrders.Any())
+        {
+            <MudSelect T="int" Value="OrderId" ValueChanged="@(id => _pickedOrder = id)" Label="Purchase order" Variant="Variant.Outlined">
+                @foreach (var order in OpenOrders)
+                {
+                    <MudSelectItem T="int" Value="@order.Id">@order.OrderNumber</MudSelectItem>
+                }
+                <MudSelectItem T="int" Value="0">New order</MudSelectItem>
+            </MudSelect>
+        }
+    </div>
+
+    <MudCheckBox T="bool?" TriState="true" Value="@AllTicked" ValueChanged="@((bool? _) => TickAll())" Color="Color.Primary" Class="asd-all">
+        <span class="asd-count">@(AllTicked == true ? $"All {Count(Lines.Count)}" : $"{Lines.Count(l => l.Ticked):N0} of {Count(Lines.Count)}")</span>
+    </MudCheckBox>
+    <ul class="asd-lines">
+        @foreach (var line in _more.Take(Lines))
+        {
+            <AddedStockLine @key="line" Line="line" Note="@line.Added.AddedAt.ToString("h:mm tt")" OnChanged="StateHasChanged" />
+        }
+    </ul>
+    @if (Lines.Count > _more.Shown)
+    {
+        <InfiniteScroll Shown="_more.Shown" Total="Lines.Count" OnLoadMore="_more.LoadMoreAsync" />
+    }
+    else if (Around.Count > 0 && !_showsAround)
+    {
+        <BusyButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => _showsAround = true)" data-testid="show-around">
+            Other items added around that day (@Around.Count.ToString("N0"))
+        </BusyButton>
+    }
+    else if (Around.Count > 0)
+    {
+        <h3 class="asd-around">Other items added around that day</h3>
+        <ul class="asd-lines" data-testid="around">
+            @foreach (var line in Around)
+            {
+                <AddedStockLine @key="line" Line="line" Note="@Describe(line.Added)" OnChanged="StateHasChanged" />
+            }
+        </ul>
+    }
+
+    @if (_error != null)
+    {
+        <MudAlert Severity="Severity.Error" Dense="true" Class="my-2">@_error</MudAlert>
+    }
+
+    @* Stays at the bottom of the screen while its card is on it, however long the delivery is. *@
+    <div class="asd-bar">
+        @if (Lines.Any(l => l.Added.UnitCost != null))
+        {
+            <div class="asd-total"><span>Total</span> <strong>@Money.Format(Ticked.Sum(l => l.Total))</strong></div>
+        }
+        <BusyButton Variant="Variant.Outlined" Disabled="@(!Ticked.Any())" OnClick="SetAsideAsync">Not a delivery</BusyButton>
+        <BusyButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!Ticked.Any())" OnClick="SaveAsync">
+            Save delivery@(Ticked.Any() ? $" ({Ticked.Count():N0})" : "")
+        </BusyButton>
+    </div>
+</div>
+
+@code {
+    [Parameter] public DateTime Day { get; set; }
+    /// <summary>Where these are usually bought.</summary>
+    [Parameter] public int? SupplierId { get; set; }
+    [Parameter, EditorRequired] public List<AddedStockLine.Model> Lines { get; set; } = new();
+    [Parameter] public List<AddedStockLine.Model> Around { get; set; } = new();
+    [Parameter, EditorRequired] public List<SupplierOptionDto> Suppliers { get; set; } = new();
+    /// <summary>The ones that something can still be received for, the latest first.</summary>
+    [Parameter, EditorRequired] public List<PurchaseOrderOptionDto> Orders { get; set; } = new();
+    /// <summary>What has been dealt with (AddedStockDto.Id), or null when the list has to be loaded again.</summary>
+    [Parameter] public EventCallback<IReadOnlyCollection<int>?> OnDone { get; set; }
+
+    private readonly ClientInfinite _more = new();
+    private readonly Guid _syncId = Guid.NewGuid();
+    private int? _supplierId;
+    private int? _pickedOrder;
+    private DateTime? _deliveredOn;
+    private string? _receiptNumber;
+    private bool _showsAround;
+    private string? _error;
+
+    protected override void OnInitialized() => (_supplierId, _deliveredOn) = (SupplierId, Day);
+
+    private IEnumerable<PurchaseOrderOptionDto> OpenOrders => Orders.Where(o => o.SupplierId == _supplierId);
+    // What was ordered last by the day it was delivered, unless somebody picks another. 0: it makes its own order.
+    private int OrderId => _pickedOrder ?? OpenOrders.FirstOrDefault(o => LocalTime.FromUtc(o.OrderDate).Date <= _deliveredOn)?.Id ?? 0;
+
+    private IEnumerable<AddedStockLine.Model> Ticked => Lines.Concat(Around).Where(l => l.Ticked);
+    private bool? AllTicked => Lines.All(l => l.Ticked) ? true : Lines.Any(l => l.Ticked) ? null : false;
+
+    private void TickAll()
+    {
+        var tick = AllTicked != true;
+        foreach (var line in Lines) line.Ticked = tick;
+    }
+
+    private async Task SaveAsync()
+    {
+        _error = _supplierId == null ? "Choose the supplier." : _deliveredOn == null ? "Choose the day it was delivered." : null;
+        if (_error != null) return;
+
+        var ticked = Ticked.ToList();
+        var ordered = OrderId > 0;
+        var (order, error, outOfDate) = await Api.RecordAsync(new RecordDeliveryRequest
+        {
+            SyncId = _syncId,
+            SupplierId = _supplierId!.Value,
+            PurchaseOrderId = ordered ? OrderId : null,
+            DeliveredOn = DateOnly.FromDateTime(_deliveredOn!.Value),
+            ReceiptNumber = _receiptNumber,
+            Items = ticked.Select(l => new DeliveredItemRequest { AddedStockId = l.Added.Id, Quantity = l.Quantity, UnitCost = l.UnitCost }).ToList()
+        });
+        if (order != null)
+        {
+            Snackbar.Add(ordered ? $"Saved as a shipment of {order.OrderNumber}." : $"Saved as {order.OrderNumber}, with its shipment.", Severity.Success, options =>
+            {
+                options.Action = "Open";
+                options.OnClick = _ =>
+                {
+                    Nav.NavigateTo($"purchase-orders/{order.Id}");
+                    return Task.CompletedTask;
+                };
+            });
+            await OnDone.InvokeAsync(ordered ? null : Ids(ticked)); // with nothing left to receive, its order is no longer open
+        }
+        else if (outOfDate)
+        {
+            Snackbar.Add(error!, Severity.Warning);
+            await OnDone.InvokeAsync(null);
+        }
+        else
+        {
+            _error = error;
+        }
+    }
+
+    private async Task SetAsideAsync()
+    {
+        var ids = Ids(Ticked);
+        if (await Api.SetAsideAsync(ids, true) is { } error)
+        {
+            _error = error;
+            return;
+        }
+        var done = OnDone;
+        Snackbar.Add($"{Count(ids.Count)} marked as not a delivery.", Severity.Success, options =>
+        {
+            options.Action = "Undo";
+            options.OnClick = async _ =>
+            {
+                if (await Api.SetAsideAsync(ids, false) is { } failed) Snackbar.Add(failed, Severity.Error);
+                else await done.InvokeAsync(null);
+            };
+        });
+        await OnDone.InvokeAsync(ids);
+    }
+
+    private static List<int> Ids(IEnumerable<AddedStockLine.Model> lines) => lines.Select(l => l.Added.Id).ToList();
+
+    private string Describe(AddedStockDto added) =>
+        added.AddedAt.ToString("MMM d, h:mm tt") + (Suppliers.FirstOrDefault(s => s.Id == added.SupplierId) is { } supplier ? $" · {supplier.Name}" : "");
+
+    private static string Count(int items) => $"{items:N0} {(items == 1 ? "item" : "items")}";
+}

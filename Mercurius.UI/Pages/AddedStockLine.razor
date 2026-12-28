@@ -1,0 +1,54 @@
+@* One item of a delivery that is being checked. A component of its own, so that a change draws this line again and not the whole list. *@
+<li class="asl" data-product="@Line.Added.ProductCode">
+    <MudCheckBox T="bool" Value="Line.Ticked" ValueChanged="@(ticked => ChangeAsync(() => Line.Ticked = ticked))" Color="Color.Primary" Class="asl-tick">
+        <span class="asl-text">
+            <span class="asl-name">@Line.Added.ProductName</span>
+            <span class="asl-note">@Line.Added.ProductCode · @Note</span>
+        </span>
+    </MudCheckBox>
+    @if (!Line.Ticked)
+    {
+        <span class="asl-plain">@StockFigures.Format(Line.Quantity)</span>
+    }
+    else
+    {
+        <div class="asl-figures">
+            <MudNumericField T="decimal" Value="Line.Quantity" ValueChanged="@(quantity => ChangeAsync(() => Line.Quantity = quantity))" Label="Quantity" Min="0" Format="0.##"
+                             Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" />
+            @if (Line.Added.UnitCost != null)
+            {
+                <MudNumericField T="decimal?" Value="Line.UnitCost" ValueChanged="@(cost => ChangeAsync(() => Line.UnitCost = cost))" Label="Unit cost" Min="0" Format="#,0.00##"
+                                 Variant="Variant.Outlined" Margin="Margin.Dense" HideSpinButtons="true" InputMode="@(InputMode.@decimal)" />
+                <strong class="asl-total">@Money.Format(Line.Total)</strong>
+            }
+        </div>
+    }
+</li>
+
+@code {
+    public sealed class Model(AddedStockDto added)
+    {
+        public AddedStockDto Added { get; } = added;
+        public bool Ticked { get; set; }
+        public decimal Quantity { get; set; } = added.Quantity;
+        public decimal? UnitCost { get; set; } = added.UnitCost;
+        public decimal Total => Quantity * (UnitCost ?? 0);
+    }
+
+    [Parameter, EditorRequired] public Model Line { get; set; } = default!;
+    /// <summary>When it was added, and so on.</summary>
+    [Parameter] public string? Note { get; set; }
+    // The delivery's total and buttons change with it.
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private (bool Ticked, decimal Quantity, decimal? Cost) _drawn;
+
+    protected override bool ShouldRender() => _drawn != (Line.Ticked, Line.Quantity, Line.UnitCost);
+    protected override void OnAfterRender(bool firstRender) => _drawn = (Line.Ticked, Line.Quantity, Line.UnitCost);
+
+    private Task ChangeAsync(Action change)
+    {
+        change();
+        return OnChanged.InvokeAsync();
+    }
+}

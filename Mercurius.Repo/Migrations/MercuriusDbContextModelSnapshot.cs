@@ -214,6 +214,9 @@ namespace Mercurius.Repo.Migrations
                     b.Property<int>("LocationId")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("NotADelivery")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Note")
                         .HasColumnType("TEXT");
 
@@ -225,6 +228,9 @@ namespace Mercurius.Repo.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("ReasonId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("ShipmentArrivalId")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("TenantId")
@@ -243,6 +249,8 @@ namespace Mercurius.Repo.Migrations
                     b.HasIndex("ProductId");
 
                     b.HasIndex("ReasonId");
+
+                    b.HasIndex("ShipmentArrivalId");
 
                     b.ToTable("Adjustments");
                 });
@@ -1423,6 +1431,9 @@ namespace Mercurius.Repo.Migrations
                     b.Property<DateTime?>("SoldOutUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("SupplierId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<Guid>("SyncId")
                         .HasColumnType("TEXT");
 
@@ -1457,6 +1468,8 @@ namespace Mercurius.Repo.Migrations
 
                     b.HasIndex("ProductCode");
 
+                    b.HasIndex("SupplierId");
+
                     b.HasIndex("TenantId", "SyncId")
                         .IsUnique();
 
@@ -1485,6 +1498,9 @@ namespace Mercurius.Repo.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("SupplierId")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("TenantId")
                         .HasColumnType("INTEGER");
 
@@ -1495,6 +1511,8 @@ namespace Mercurius.Repo.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SupplierId");
 
                     b.ToTable("ProductCategories");
                 });
@@ -2330,11 +2348,18 @@ namespace Mercurius.Repo.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.HasOne("Mercurius.Repo.Models.ShipmentArrival", "ShipmentArrival")
+                        .WithMany()
+                        .HasForeignKey("ShipmentArrivalId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("InvoiceItemRefund");
 
                     b.Navigation("Product");
 
                     b.Navigation("Reason");
+
+                    b.Navigation("ShipmentArrival");
                 });
 
             modelBuilder.Entity("Mercurius.Repo.Models.Customer", b =>
@@ -2482,7 +2507,24 @@ namespace Mercurius.Repo.Migrations
                         .HasForeignKey("ProductCategoryId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Mercurius.Repo.Models.Supplier", "Supplier")
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("ProductCategory");
+
+                    b.Navigation("Supplier");
+                });
+
+            modelBuilder.Entity("Mercurius.Repo.Models.ProductCategory", b =>
+                {
+                    b.HasOne("Mercurius.Repo.Models.Supplier", "Supplier")
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Supplier");
                 });
 
             modelBuilder.Entity("Mercurius.Repo.Models.PurchaseOrder", b =>

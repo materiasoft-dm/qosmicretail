@@ -23,11 +23,22 @@
     <MudTable T="SupplierListItemDto" @ref="_table" ServerData="@((s, t) => _rows.LoadAsync(s, t, LoadPageAsync))" Hover="true" Dense="true">
         <HeaderContent>
             <MudTh>Name</MudTh>
+            <MudTh>Items</MudTh>
             <MudTh>Status</MudTh>
             <MudTh></MudTh>
         </HeaderContent>
         <RowTemplate>
             <MudTd DataLabel="Name">@context.Name</MudTd>
+            <MudTd DataLabel="Items">
+                @if (_seesProducts && context.ProductCount > 0)
+                {
+                    <MudLink Href="@($"products?supplier={context.Id}")">@context.ProductCount.ToString("N0")</MudLink>
+                }
+                else
+                {
+                    @context.ProductCount.ToString("N0")
+                }
+            </MudTd>
             <MudTd DataLabel="Status">
                 <MudChip T="string" Size="Size.Small" Color="@(context.IsActive ? Color.Success : Color.Default)">
                     @(context.IsActive ? "Active" : "Inactive")
@@ -45,11 +56,16 @@
 </MudPaper>
 
 @code {
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private bool _seesProducts;
     private MudTable<SupplierListItemDto>? _table;
     // No pager: rows load as the list is scrolled (InfiniteScroll under the table).
     private readonly InfiniteServerData<SupplierListItemDto> _rows = new();
     private string _search = string.Empty;
     private CancellationTokenSource? _debounce;
+
+    protected override async Task OnInitializedAsync() => _seesProducts = (await AuthState).User.Can(ModuleRegistry.Pages.PRODUCTS_INDEX);
 
     private async Task<TableData<SupplierListItemDto>> LoadPageAsync(TableState state, CancellationToken token)
     {

@@ -3,6 +3,10 @@
     color: var(--mc-text-muted);
 }
 
+.lsd ::deep .lsd-supplier {
+    margin: 4px 0 12px;
+}
+
 .lsd-days {
     display: flex;
     flex-wrap: wrap;

@@ -1,4 +1,5 @@
-@* "Add low stock items" on a purchase order: what sold out in the last months, then what is running out, and how many to order (LowStock). All are ticked. *@
+@* "Add low stock items" on a purchase order: what sold out in the last months, then what is running out, and how many to order (LowStock). All are ticked.
+   An order goes to one supplier, so it opens on the items that are usually bought from this order's, or else from the one with the most of them. *@
 @inject PurchaseOrdersApiClient Api
 
 <MudDialog>
@@ -18,6 +19,16 @@
             }
             else
             {
+                if (_suppliers.Count > 1)
+                {
+                    <MudSelect T="int" Value="_supplierId" ValueChanged="ChooseSupplier" Label="Usual supplier" Variant="Variant.Outlined" Margin="Margin.Dense" Class="lsd-supplier">
+                        <MudSelectItem T="int" Value="AnySupplier">All (@_all!.Count(InChosenMonths).ToString("N0"))</MudSelectItem>
+                        @foreach (var supplier in _suppliers)
+                        {
+                            <MudSelectItem T="int" Value="supplier.Id">@supplier.Name (@_all!.Count(i => i.SupplierId.GetValueOrDefault() == supplier.Id && InChosenMonths(i)).ToString("N0"))</MudSelectItem>
+                        }
+                    </MudSelect>
+                }
                 <div class="lsd-help">Running low means it sells and will run out within a week, or is at its low stock warning. What is already on order is taken off.</div>
                 <div class="lsd-group">
                     @GroupCheckBox(true, "Sold out", "lowStockSoldOut")
@@ -55,7 +66,7 @@
                                 <li class="lsd-heading" @key="@IsSoldOut(item)">@(IsSoldOut(item) ? "Sold out" : "Running low")</li>
                             }
                             <li @key="item.ProductId" data-product="@item.ProductCode">
-                                <MudCheckBox T="bool" Value="@_chosen.Contains(item.ProductId)" ValueChanged="@(on => Choose(item.ProductId, on))" Color="Color.Primary" Class="lsd-item">
+                                <MudCheckBox T="bool" Value="@(!_unticked.Contains(item.ProductId))" ValueChanged="@(on => Choose(item.ProductId, on))" Color="Color.Primary" Class="lsd-item">
                                     <span class="lsd-text">
                                         <span class="lsd-name">@item.ProductName</span>
                                         <span class="lsd-why">@Why(item)</span>
@@ -74,13 +85,13 @@
         </div>
     </DialogContent>
     <DialogActions>
-        @if (_chosen.Count > 0 && Total is decimal total)
+        @if (Total is decimal total)
         {
             <div class="lsd-total">About <strong>@Money.Format(total)</strong></div>
         }
         <BusyButton OnClick="@(() => Dialog.Cancel())">Cancel</BusyButton>
-        <BusyButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(_chosen.Count == 0)" OnClick="Add" id="addLowStockItems">
-            @(_chosen.Count == 0 ? "Add items" : $"Add {_chosen.Count:N0} {(_chosen.Count == 1 ? "item" : "items")}")
+        <BusyButton Color="Color.Primary" Variant="Variant.Filled" Disabled="@(!Chosen.Any())" OnClick="Add" id="addLowStockItems">
+            @(Chosen.Count() is var chosen and > 0 ? $"Add {chosen:N0} {(chosen == 1 ? "item" : "items")}" : "Add items")
         </BusyButton>
     </DialogActions>
 </MudDialog>
@@ -90,20 +101,26 @@
 
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
     [Parameter] public HashSet<int> OnThisOrder { get; set; } = new();
+    /// <summary>The order's supplier, when it has one already.</summary>
+    [Parameter] public int? OrderSupplierId { get; set; }
+
+    private const int AnySupplier = -1;
 
     private List<LowStockItemDto>? _all; // sold out up to a year ago
-    private List<LowStockItemDto> _items = new(); // those of the chosen months
+    private List<LowStockItemDto> _items = new(); // those of the chosen supplier and months
     private LowStockItemDto? _firstRunningLow;
-    private readonly HashSet<int> _chosen = new();
+    private List<SupplierOptionDto> _suppliers = new(); // 0: the items without a usual one
+    private int _supplierId = AnySupplier;
+    private readonly HashSet<int> _unticked = new(); // stay so when another supplier or more months are chosen
     private readonly ClientInfinite _more = new();
     private int _days = LowStock.DefaultEnoughForDays;
     private int _months = LowStock.DefaultSoldOutMonths;
     private bool _failed;
 
     // Null when cancelled.
-    public static async Task<List<Line>?> ShowAsync(IDialogService dialogs, IEnumerable<int> onThisOrder)
+    public static async Task<List<Line>?> ShowAsync(IDialogService dialogs, IEnumerable<int> onThisOrder, int? orderSupplierId)
     {
-        var parameters = new DialogParameters<LowStockDialog> { { d => d.OnThisOrder, onThisOrder.ToHashSet() } };
+        var parameters = new DialogParameters<LowStockDialog> { { d => d.OnThisOrder, onThisOrder.ToHashSet() }, { d => d.OrderSupplierId, orderSupplierId } };
         var dialog = await dialogs.ShowAsync<LowStockDialog>("Low stock items", parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
         return await dialog.Result is { Canceled: false, Data: List<Line> lines } ? lines : null;
     }
@@ -113,8 +130,11 @@
         try
         {
             _all = (await Api.GetLowStockAsync(LowStock.MaxSoldOutMonths)).Where(i => !OnThisOrder.Contains(i.ProductId)).ToList();
-            _firstRunningLow = _all.FirstOrDefault(i => !IsSoldOut(i));
-            ChooseMonths(_months);
+            _suppliers = _all.GroupBy(i => i.SupplierId ?? 0).Select(g => new SupplierOptionDto { Id = g.Key, Name = g.First().SupplierName ?? "No usual supplier" })
+                .OrderBy(s => s.Id == 0).ThenBy(s => s.Name).ToList();
+            var withSupplier = _all.Where(i => i.SupplierId != null && InChosenMonths(i)).GroupBy(i => i.SupplierId!.Value).ToList();
+            _supplierId = (withSupplier.FirstOrDefault(g => g.Key == OrderSupplierId) ?? (OrderSupplierId == null ? withSupplier.MaxBy(g => g.Count()) : null))?.Key ?? AnySupplier;
+            Filter();
         }
         catch (HttpRequestException)
         {
@@ -122,14 +142,15 @@
         }
     }
 
-    private string Nothing => $"Nothing {(OnThisOrder.Count > 0 ? "else " : "")}is running low.";
-    private IEnumerable<LowStockItemDto> Chosen => _items.Where(i => _chosen.Contains(i.ProductId));
+    private string Nothing => $"Nothing {(OnThisOrder.Count > 0 ? "else " : "")}is running low{(_supplierId > 0 ? " from this supplier" : "")}.";
+    private IEnumerable<LowStockItemDto> Chosen => _items.Where(i => !_unticked.Contains(i.ProductId));
     // The costs are only sent to someone who may see them.
     private decimal? Total => Chosen.Any(i => i.UnitCost != null) ? Chosen.Sum(i => (i.UnitCost ?? 0) * LowStock.ToOrder(i, _days)) : null;
 
     private static string Describe(int days) => days switch { 7 => "1 week", 14 => "2 weeks", 30 => "1 month", _ => $"{days} days" };
 
     private static bool IsSoldOut(LowStockItemDto item) => item.Stock <= 0;
+    private bool InChosenMonths(LowStockItemDto item) => !IsSoldOut(item) || LowStock.SoldOutWithin(item, _months, DateTime.UtcNow);
 
     private static string Why(LowStockItemDto item)
     {
@@ -141,23 +162,32 @@
 
     private void Choose(int productId, bool on)
     {
-        if (on) _chosen.Add(productId); else _chosen.Remove(productId);
+        if (on) _unticked.Remove(productId); else _unticked.Add(productId);
     }
 
-    // What comes onto the list with more months is ticked, like everything else was; what was unticked stays so.
+    private void ChooseSupplier(int supplierId)
+    {
+        _supplierId = supplierId;
+        Filter();
+    }
+
     private void ChooseMonths(int months)
     {
         _months = months;
-        var before = _items.Select(i => i.ProductId).ToHashSet();
-        _items = _all!.Where(i => !IsSoldOut(i) || LowStock.SoldOutWithin(i, months, DateTime.UtcNow)).ToList();
-        _chosen.IntersectWith(_items.Select(i => i.ProductId));
-        _chosen.UnionWith(_items.Select(i => i.ProductId).Where(id => !before.Contains(id)));
+        Filter();
+    }
+
+    private void Filter()
+    {
+        _items = _all!.Where(i => (_supplierId == AnySupplier || (i.SupplierId ?? 0) == _supplierId) && InChosenMonths(i)).ToList();
+        _firstRunningLow = _items.FirstOrDefault(i => !IsSoldOut(i));
+        _more.Reset();
     }
 
     private RenderFragment GroupCheckBox(bool soldOut, string name, string id)
     {
         var group = _items.Where(i => IsSoldOut(i) == soldOut).Select(i => i.ProductId).ToList();
-        var chosen = group.Count(_chosen.Contains);
+        var chosen = group.Count(id => !_unticked.Contains(id));
         return @<MudCheckBox T="bool?" TriState="true" Value="@(chosen == 0 ? false : chosen == group.Count ? true : null)" ValueChanged="@((bool? _) => ChooseGroup(group, chosen < group.Count))"
                              Disabled="@(group.Count == 0)" Color="Color.Primary" Class="lsd-all" id="@id">
             <span class="lsd-count">@name</span> <span class="lsd-chosen">@(chosen == group.Count ? $"{chosen:N0}" : $"{chosen:N0} of {group.Count:N0}")</span>
@@ -166,7 +196,7 @@
 
     private void ChooseGroup(List<int> group, bool on)
     {
-        if (on) _chosen.UnionWith(group); else _chosen.ExceptWith(group);
+        if (on) _unticked.ExceptWith(group); else _unticked.UnionWith(group);
     }
 
     private void Add() => Dialog.Close(DialogResult.Ok(Chosen.Select(i => new Line(i, LowStock.ToOrder(i, _days))).ToList()));

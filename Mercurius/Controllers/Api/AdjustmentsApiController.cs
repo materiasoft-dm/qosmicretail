@@ -31,6 +31,7 @@ namespace Mercurius.Controllers.Api
         }
 
         // Search matches the note, product name or product code. sortBy: date (default) | quantity.
+        // Without the ones that were recorded as a delivery (AddedStock): those are a shipment now.
         [HttpGet]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.ADJUSTMENTS_INDEX)]
         public ActionResult<ListResultDto<AdjustmentListItemDto>> Get(string? search = null, int page = 1, int pageSize = 25,
@@ -41,7 +42,7 @@ namespace Mercurius.Controllers.Api
             if (pageSize < 1) pageSize = 25;
             if (pageSize > 200) pageSize = 200;
 
-            var query = _unitOfWork.Query<Adjustment>();
+            var query = _unitOfWork.Query<Adjustment>().Where(a => a.ShipmentArrivalId == null);
             if (!string.IsNullOrWhiteSpace(search))
             {
                 var s = search.Trim().ToLowerInvariant();

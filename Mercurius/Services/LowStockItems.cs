@@ -40,7 +40,12 @@ namespace Mercurius.Services
                 .GroupBy(l => l.ProductId).ToDictionary(g => g.Key, g => g.Sum(l => Math.Max(0, l.Quantity - (l.ReceivedQuantity ?? 0))));
 
             var products = await unitOfWork.Query<Product>().Where(p => p.IsActive && p.GCashKind == null)
-                .Select(p => new { p.Id, p.Name, p.ProductCode, p.CurrentStock, p.LowStockCount, p.CurrentCostPrice, p.SoldOutUtc }).ToListAsync(ct);
+                .Select(p => new
+                {
+                    p.Id, p.Name, p.ProductCode, p.CurrentStock, p.LowStockCount, p.CurrentCostPrice, p.SoldOutUtc,
+                    SupplierId = p.SupplierId ?? p.ProductCategory.SupplierId
+                }).ToListAsync(ct);
+            var suppliers = UsualSuppliers.Names(unitOfWork);
             return products.Where(p => p.CurrentStock <= 0 || sold.ContainsKey(p.Id)).Select(p => new LowStockItemDto
             {
                 ProductId = p.Id,
@@ -51,7 +56,9 @@ namespace Mercurius.Services
                 SoldOutUtc = p.CurrentStock > 0 ? null : Latest(soldOut.GetValueOrDefault(p.Id).LastSale, p.SoldOutUtc),
                 Sold = p.CurrentStock > 0 ? sold[p.Id] - refunded.GetValueOrDefault(p.Id) : soldOut.GetValueOrDefault(p.Id).Sold,
                 OnOrder = onOrder.GetValueOrDefault(p.Id),
-                UnitCost = seesCost ? p.CurrentCostPrice : null
+                UnitCost = seesCost ? p.CurrentCostPrice : null,
+                SupplierId = p.SupplierId,
+                SupplierName = suppliers.GetValueOrDefault(p.SupplierId ?? 0)
             }).Where(i => i.Stock > 0 || LowStock.SoldOutWithin(i, soldOutMonths, now)).Where(LowStock.IsLow)
                 .OrderBy(i => i.Stock > 0).ThenBy(LowStock.DaysLeft).ThenByDescending(i => i.Sold).ThenByDescending(i => i.SoldOutUtc).ToList();
         }

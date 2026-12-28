@@ -1,0 +1,170 @@
+@page "/shipments/added-stock"
+@attribute [Authorize(Policy = ModuleRegistry.Pages.SHIPMENT_CREATE)]
+@attribute [Authorize(Policy = ModuleRegistry.Pages.PURCHASE_ORDERS_APPROVE)]
+@inject AddedStockApiClient Api
+@inject ShipmentsApiClient Shipments
+@inject ISnackbar Snackbar
+@* Deliveries that staff typed into Loyverse, which come here as stock that went up. A card is what was added on one day and is usually bought from one
+   supplier. Opened, it is a delivery to check and save (AddedStockDelivery). *@
+
+<PageTitle>Stock added in Loyverse</PageTitle>
+
+<BackButton Fallback="shipments" />
+<MudText Typo="Typo.h4">Stock added in Loyverse</MudText>
+<MudText Typo="Typo.body2" Class="mud-text-secondary mb-3">
+    @(_setAside
+        ? "Stock that went up without a delivery, such as after a recount."
+        : "Check what was delivered and save it. It becomes a shipment with its purchase order, and your stock stays as it is.")
+</MudText>
+
+<MudChipSet T="bool" SelectedValue="_setAside" SelectedValueChanged="ShowAsync" SelectionMode="SelectionMode.SingleSelection" CheckMark="false" Class="mb-2">
+    <MudChip T="bool" Value="false" Variant="Variant.Outlined" Color="Color.Primary">To check</MudChip>
+    <MudChip T="bool" Value="true" Variant="Variant.Outlined" Color="Color.Primary">Not a delivery</MudChip>
+</MudChipSet>
+
+@if (_loadError)
+{
+    <MudAlert Severity="Severity.Info" Dense="true">This list needs a connection. Try again when you're back online.</MudAlert>
+}
+else if (_lines == null)
+{
+    <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+}
+else if (_lines.Count == 0)
+{
+    <div class="as-empty">@(_setAside ? "Nothing here." : "Nothing to check. Stock that is added in Loyverse shows up here after the next sync.")</div>
+}
+else
+{
+    <div class="as-list">
+        @foreach (var card in _more.Take(_cards))
+        {
+            <section class="as-card" data-testid="added-stock" @key="card">
+                <button type="button" class="as-head" aria-expanded="@(card == _open ? "true" : "false")" @onclick="@(() => Toggle(card))">
+                    <span class="as-title">
+                        <span class="as-supplier">@(card.Supplier?.Name ?? "No usual supplier")</span>
+                        <span class="as-day">@Day(card.Day)</span>
+                    </span>
+                    <span class="as-sum">
+                        <span>@card.Lines.Count.ToString("N0") @(card.Lines.Count == 1 ? "item" : "items")</span>
+                        @if (card.Lines.Sum(l => l.Total) is > 0 and var total)
+                        {
+                            <span class="as-cost">@Money.Format(total)</span>
+                        }
+                    </span>
+                    <i class="bi bi-chevron-down" aria-hidden="true"></i>
+                </button>
+                @if (card == _open && _setAside)
+                {
+                    <ul class="as-rows">
+                        @foreach (var line in card.Lines)
+                        {
+                            <li @key="line" data-product="@line.Added.ProductCode">
+                                <a class="as-name" href="@($"products/{line.Added.ProductId}")">@line.Added.ProductName</a>
+                                <span class="as-quantity">@StockFigures.Signed(line.Added.Quantity)</span>
+                                <BusyButton Variant="Variant.Text" Size="Size.Small" OnClick="@(() => PutBackAsync(line))">Put back</BusyButton>
+                            </li>
+                        }
+                    </ul>
+                }
+                else if (card == _open)
+                {
+                    <AddedStockDelivery Day="card.Day" SupplierId="card.Supplier?.Id" Lines="card.Lines" Around="_around" Suppliers="_suppliers" Orders="_orders" OnDone="DoneAsync" />
+                }
+            </section>
+        }
+    </div>
+    @if (_cards.Count > _more.Shown)
+    {
+        <InfiniteScroll Shown="_more.Shown" Total="_cards.Count" OnLoadMore="_more.LoadMoreAsync" />
+    }
+}
+
+@code {
+    // Deliveries aren't always typed in on one day, so the days around it are offered too.
+    private const int DaysAround = 3;
+
+    private sealed record Card(DateTime Day, SupplierOptionDto? Supplier, List<AddedStockLine.Model> Lines);
+
+    private readonly ClientInfinite _more = new();
+    private bool _setAside;
+    private bool _loadError;
+    private List<AddedStockLine.Model>? _lines;
+    private List<SupplierOptionDto> _suppliers = new();
+    private List<PurchaseOrderOptionDto> _orders = new(); // the open ones
+    private List<Card> _cards = new();
+    private Card? _open;
+    private List<AddedStockLine.Model> _around = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (RendererInfo.IsInteractive) await LoadAsync();
+    }
+
+    private Task ShowAsync(bool setAside)
+    {
+        _setAside = setAside;
+        _lines = null;
+        _more.Reset();
+        return LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var (suppliers, orders) = (Shipments.GetSuppliersAsync(), Shipments.GetPurchaseOrdersAsync());
+            var lines = (await Api.GetAsync(_setAside)).Select(a => new AddedStockLine.Model(a)).ToList();
+            (_suppliers, _orders) = (await suppliers, await orders);
+            _loadError = false;
+            Arrange(lines);
+        }
+        catch (HttpRequestException)
+        {
+            _loadError = true;
+        }
+    }
+
+    private void Arrange(List<AddedStockLine.Model> lines)
+    {
+        _lines = lines;
+        var suppliers = _suppliers.ToDictionary(s => s.Id);
+        _cards = lines.GroupBy(l => (l.Added.AddedAt.Date, Supplier: suppliers.GetValueOrDefault(l.Added.SupplierId ?? 0)))
+            .Select(g => new Card(g.Key.Date, g.Key.Supplier, g.OrderBy(l => l.Added.ProductName).ToList()))
+            .OrderByDescending(c => c.Day).ThenBy(c => c.Supplier == null).ThenBy(c => c.Supplier?.Name).ToList();
+        _open = null;
+    }
+
+    private void Toggle(Card card)
+    {
+        _open = card == _open ? null : card;
+        if (_open == null) return;
+        foreach (var line in _lines!) line.Ticked = false;
+        foreach (var line in card.Lines) line.Ticked = true;
+        _around = _lines.Where(l => !l.Ticked && DaysFrom(l, card) <= DaysAround)
+            .OrderBy(l => DaysFrom(l, card)).ThenBy(l => l.Added.AddedAt.Date).ThenBy(l => l.Added.ProductName).ToList();
+    }
+
+    private static double DaysFrom(AddedStockLine.Model line, Card card) => Math.Abs((line.Added.AddedAt.Date - card.Day).TotalDays);
+
+    // Null: the list has to be loaded again.
+    private Task DoneAsync(IReadOnlyCollection<int>? dealtWith)
+    {
+        if (dealtWith == null) return LoadAsync();
+        Arrange(_lines!.Where(l => !dealtWith.Contains(l.Added.Id)).ToList());
+        return Task.CompletedTask;
+    }
+
+    private async Task PutBackAsync(AddedStockLine.Model line)
+    {
+        if (await Api.SetAsideAsync(new[] { line.Added.Id }, false) is { } error)
+        {
+            Snackbar.Add(error, Severity.Error);
+            return;
+        }
+        Snackbar.Add($"{line.Added.ProductName} is back under To check.", Severity.Success);
+        await DoneAsync(new[] { line.Added.Id });
+    }
+
+    private static string Day(DateTime day) => day.ToString(day.Year == DateTime.Today.Year ? "ddd, MMM d" : "ddd, MMM d, yyyy");
+}

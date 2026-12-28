@@ -821,9 +821,18 @@ namespace Mercurius.Services.Loyverse
             return string.Join(" ", parts);
         }
 
+        private const string StampFormat = "d MMM yyyy h:mm tt";
+
         private static string Stamp(DateTime utc, int utcOffsetMinutes) =>
             DateTime.SpecifyKind(utc, DateTimeKind.Utc).AddMinutes(utcOffsetMinutes)
-                .ToString("d MMM yyyy h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
+                .ToString(StampFormat, System.Globalization.CultureInfo.InvariantCulture);
+
+        private static readonly System.Text.RegularExpressions.Regex CountChanged = new(@"Loyverse's count changed (\d{1,2} \w{3} \d{4} \d{1,2}:\d{2} [AP]M)");
+
+        // When Loyverse's count changed, in the shop's time: read back from StockNote. Null when the note doesn't say.
+        internal static DateTime? CountChangedAt(string? note) =>
+            CountChanged.Match(note ?? "") is { Success: true } found
+            && DateTime.TryParseExact(found.Groups[1].Value, StampFormat, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var at) ? at : null;
 
         private static async Task<string?> SyncedByAsync(IUnitOfWork uow, Guid userId, CancellationToken ct)
         {

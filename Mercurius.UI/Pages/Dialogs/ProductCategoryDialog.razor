@@ -4,6 +4,7 @@
     <DialogContent>
         <MudTextField @bind-Value="_name" Label="Name" Variant="Variant.Outlined" Class="mb-3" AutoFocus="true" />
         <MudTextField @bind-Value="_description" Label="Description" Variant="Variant.Outlined" Class="mb-3" />
+        <UsualSupplierSelect Suppliers="Suppliers" @bind-SupplierId="_supplierId" Current="@Existing.SupplierName" HelperText="For its items that don't have their own" />
         <MudSwitch @bind-Value="_isActive" Color="Color.Primary" Label="Active" />
         @if (_error != null)
         {
@@ -19,9 +20,11 @@
 @code {
     [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = default!;
     [Parameter] public ProductCategoryDto Existing { get; set; } = default!;
+    [Parameter] public List<SupplierOptionDto> Suppliers { get; set; } = new();
 
     private string _name = string.Empty;
     private string _description = string.Empty;
+    private int _supplierId;
     private bool _isActive;
     private string? _error;
 
@@ -29,13 +32,14 @@
     {
         _name = Existing.Name;
         _description = Existing.Description ?? string.Empty;
+        _supplierId = Existing.SupplierId ?? 0;
         _isActive = Existing.IsActive;
     }
 
     private async Task Save()
     {
         if (string.IsNullOrWhiteSpace(_name)) { _error = "Name is required."; return; }
-        _error = await Api.UpdateAsync(Existing.Id, new UpdateProductCategoryRequest { Name = _name, Description = _description, IsActive = _isActive });
+        _error = await Api.UpdateAsync(Existing.Id, new UpdateProductCategoryRequest { Name = _name, Description = _description, SupplierId = _supplierId, IsActive = _isActive });
         if (_error != null) return;
         MudDialog.Close(DialogResult.Ok(true));
     }

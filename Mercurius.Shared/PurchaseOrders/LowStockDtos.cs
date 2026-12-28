@@ -17,6 +17,9 @@ namespace Mercurius.Shared.PurchaseOrders
         public decimal OnOrder { get; set; }
         /// <summary>Null for someone who may not see costs.</summary>
         public decimal? UnitCost { get; set; }
+        /// <summary>Where it is usually bought (null: nobody has said).</summary>
+        public int? SupplierId { get; set; }
+        public string? SupplierName { get; set; }
     }
 
     /// <summary>Which items are running low, and how many to order.</summary>
@@ -25,7 +28,7 @@ namespace Mercurius.Shared.PurchaseOrders
         public const int SalesDays = 30;
         /// <summary>Lasting less than this at the pace it sells is low, whatever the item's own warning says (most items have none).</summary>
         public const int LowDays = 7;
-        /// <summary>An order is on its way for this long. With Loyverse the delivery is entered there, so the order here is never marked received.</summary>
+        /// <summary>An order is on its way for this long. With Loyverse the delivery is typed in there, so an order here can stay open after it arrived.</summary>
         public const int OrderDays = 14;
 
         public static readonly int[] EnoughForDays = { 7, 14, 30 };
