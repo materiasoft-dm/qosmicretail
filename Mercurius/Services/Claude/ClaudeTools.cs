@@ -144,8 +144,9 @@ namespace Mercurius.Services.Claude
             new("update_supplier", "Edit supplier", Change, "PUT", "api/suppliers/{id}", "Renames or deactivates a supplier.",
                 Id("id", "Supplier id."), Text("name", "Name.", true), YesNo("isActive", "Active.", true)),
             new("list_low_stock", "Items running low", View, "GET", "api/purchase-orders/low-stock",
-                "Items that sell and are at their low stock warning or will run out within a week, most urgent first: stock, that warning, units sold in the last 30 days, units already on order, and cost. "
-                + "To order enough for a number of days: sold / 30 x days + warning - stock (0 if below 0) - onOrder, rounded up."),
+                "What to order: items that sold out in the last months (soldOutUtc says when), then those that sell and are at their low stock warning or will run out within a week. With stock, that warning, units sold in the last 30 days (sold out: the 30 days up to its last sale), units already on order, and cost. "
+                + "To order enough for a number of days: sold / 30 x days + warning - stock (0 if below 0) - onOrder, rounded up, at least 1.",
+                Whole("soldOutMonths", "How many months back an item may have sold out, 1 to 12, default 3.")),
             new("list_purchase_orders", "Purchase orders", View, "GET", "api/purchase-orders", "Purchase orders and their status.") { LongList = "items" },
             new("get_purchase_order", "One purchase order", View, "GET", "api/purchase-orders/{id}", "One purchase order with its items.", Id("id", "Order id.")),
             new("create_purchase_order", "New purchase order", Change, "POST", "api/purchase-orders", "Creates a purchase order. A draft unless draft is false, which sends it for approval.",

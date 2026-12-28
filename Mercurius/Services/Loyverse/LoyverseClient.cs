@@ -182,6 +182,7 @@ namespace Mercurius.Services.Loyverse
         public string? Option1Value { get; set; }
         public string? Option2Value { get; set; }
         public string? Option3Value { get; set; }
+        public DateTime? CreatedAt { get; set; }
         public DateTime? DeletedAt { get; set; }
         public List<LvVariantStore> Stores { get; set; } = new();
     }

@@ -11,11 +11,14 @@ public class LowStockOrderTests : BlazorTestBase
     public LowStockOrderTests(MercuriusCollectionFixture fixture) : base(fixture) { }
 
     private ILocator Item(string name) => Dialog.Locator(".lsd-list li").Filter(new() { HasTextString = name });
+    private ILocator Items => Dialog.Locator(".lsd-list li:not(.lsd-heading)");
+    private ILocator Headings => Dialog.Locator(".lsd-heading");
+    private ILocator SoldOutIn(int months) => Dialog.Locator("[aria-labelledby='lowStockMonthsLabel']").GetByText($"{months}", new() { Exact = true });
     private ILocator Lines => Page.Locator(".po-line");
 
-    private async Task SellAsync(int product, int quantity) => await ApiPostAsync("/api/sales/offline-sync", new
+    private async Task SellAsync(int product, int quantity, int daysAgo = 1) => await ApiPostAsync("/api/sales/offline-sync", new
     {
-        syncId = Guid.NewGuid(), createdAtUtc = DateTime.UtcNow.AddDays(-1), paymentMethod = "Cash", amountReceived = quantity * 10m, items = new[] { new { productId = product, quantity, unitPrice = 10m } }
+        syncId = Guid.NewGuid(), createdAtUtc = DateTime.UtcNow.AddDays(-daysAgo), paymentMethod = "Cash", amountReceived = quantity * 10m, items = new[] { new { productId = product, quantity, unitPrice = 10m } }
     });
 
     [Fact]
@@ -29,17 +32,33 @@ public class LowStockOrderTests : BlazorTestBase
         await ApiCreateProductAsync("Never sold", stock: 1);
         await SellAsync(biogesic, 37); // 3 left, enough for two days
         await SellAsync(neozep, 30); // none left
+        await SellAsync(await ApiCreateProductAsync("Tuseran", price: 10, stock: 6, cost: 1), 6, daysAgo: 130);
 
         await Page.SetViewportSizeAsync(390, 844);
         await GotoAppAsync("");
         await Page.Locator("#orderLowStock").ClickAsync();
-        await ExpectCountAsync(Dialog.Locator(".lsd-list li"), 2);
-        await ExpectTextAsync(Item("Neozep"), "None left, 30 sold in 30 days");
+        await ExpectCountAsync(Items, 2);
+        await ExpectTextAsync(Headings.First, "Sold out");
+        await ExpectTextAsync(Headings.Last, "Running low");
+        await ExpectTextAsync(Items.First, "Neozep");
+        await ExpectTextAsync(Item("Neozep"), "30 sold in the 30 days before");
         await ExpectTextAsync(Item("Neozep"), "14 to order");
         await ExpectTextAsync(Item("Biogesic"), "15 to order"); // 37 a month for two weeks is 17.3, less the 3 left
         await ExpectTextAsync(Dialog.Locator(".lsd-total"), "₱144.00"); // 14 x 6 + 15 x 4
-        await Item("Neozep").GetByRole(AriaRole.Checkbox).ClickAsync();
-        await Dialog.Locator(".mud-chip").GetByText("1 month").ClickAsync();
+
+        // Further back, more has sold out. It is ticked like the rest was, and gone again with fewer months.
+        await SoldOutIn(6).ClickAsync();
+        await ExpectCountAsync(Items, 3);
+        await ExpectTextAsync(Item("Tuseran"), "3 to order");
+        await ExpectTextAsync(Dialog.Locator(".lsd-total"), "₱147.00");
+        await SoldOutIn(1).ClickAsync();
+        await ExpectCountAsync(Items, 2);
+        await ExpectTextAsync(Dialog.Locator(".lsd-total"), "₱144.00");
+
+        // What sold out can be left out as a whole.
+        await Dialog.Locator("#lowStockSoldOut").ClickAsync();
+        await ExpectTextAsync(Page.Locator("#addLowStockItems"), "Add 1 item");
+        await Dialog.Locator("[aria-labelledby='lowStockDaysLabel']").GetByText("1 month").ClickAsync();
         await ExpectTextAsync(Item("Biogesic"), "34 to order");
         await ExpectTextAsync(Dialog.Locator(".lsd-total"), "₱136.00");
         await Page.Locator("#addLowStockItems").ClickAsync();
@@ -59,7 +78,7 @@ public class LowStockOrderTests : BlazorTestBase
         await Page.Locator("#bell").ClickAsync();
         await ExpectTextAsync(Page.Locator("#bellPanel"), "1 item is running low");
         await Page.Locator("#bellPanel").GetByText("1 item is running low").ClickAsync();
-        await ExpectCountAsync(Dialog.Locator(".lsd-list li"), 1);
+        await ExpectCountAsync(Items, 1);
         await ExpectTextAsync(Item("Neozep"), "14 to order");
         await Page.Locator("#addLowStockItems").ClickAsync();
         await ExpectCountAsync(Lines, 2);
@@ -84,7 +103,7 @@ public class LowStockOrderTests : BlazorTestBase
         await LoginAsync(staff, StaffPassword);
         await GotoAppAsync("purchase-orders/new");
         await Page.Locator("#addLowStock").ClickAsync();
-        await ExpectTextAsync(Item("Biogesic"), "None left, 40 sold in 30 days");
+        await ExpectTextAsync(Item("Biogesic"), "40 sold in the 30 days before");
         await ExpectCountAsync(Dialog.Locator(".lsd-total"), 0);
         await Assertions.Expect(Dialog).Not.ToContainTextAsync("₱");
         var low = Assert.Single((await ApiGetAsync("/api/purchase-orders/low-stock")).EnumerateArray());

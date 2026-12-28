@@ -178,7 +178,7 @@ public class LoyverseSyncTests : BlazorTestBase
         await Page.GetByText("Loyverse stock sync").First.ClickAsync();
         var details = Page.GetByTestId("adjustment-details");
         await Assertions.Expect(details).ToContainTextAsync("+10", new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
-        await Assertions.Expect(details).ToContainTextAsync("Loyverse's count changed 5 Dec 2026");
+        await Assertions.Expect(details).ToContainTextAsync($"Loyverse's count changed {DateTime.Now.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture)}");
         await Assertions.Expect(details).ToContainTextAsync("not by a sale or refund");
         await Assertions.Expect(details).ToContainTextAsync("inventory change in Loyverse");
         await Assertions.Expect(details).ToContainTextAsync("Synced by");
@@ -308,6 +308,14 @@ public class LoyverseSyncTests : BlazorTestBase
         await Page.Locator("#bell").ClickAsync(); // it looks when the bell is opened, else every two minutes
         await ExpectTextAsync(Page.Locator("#dayNetSales"), "₱28.00");
         Assert.Equal(35m, AspirinStock(await LoyProductsAsync()));
+
+        // Emptied in Loyverse without a sale: the low stock list says since when.
+        var emptied = DateTime.UtcNow.AddSeconds(-1);
+        loyverse.ReceiveAspirin(-35);
+        await SyncByItselfAsync("1 stock count corrected");
+        var soldOut = (await ApiGetAsync("/api/purchase-orders/low-stock")).EnumerateArray().Single(i => i.GetProperty("productName").GetString() == "Loy Aspirin 500mg");
+        Assert.Equal(0m, soldOut.GetProperty("stock").GetDecimal());
+        Assert.InRange(soldOut.GetProperty("soldOutUtc").GetDateTime(), emptied, DateTime.UtcNow);
 
         // Asked again for the last ten minutes, to be sure, it gets the same again and saves none of it.
         async Task<int> ChangesAsync() => (await ApiGetAsync("/api/audit-trail?entityType=Product")).GetProperty("total").GetInt32();

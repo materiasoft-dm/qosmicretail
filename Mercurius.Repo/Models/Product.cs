@@ -69,6 +69,11 @@ public decimal? CurrentSalePrice { get; set; }
     // can carry fractional inventory (10.5 ml vials, partial tablets). Existing integer values
     // round-trip without loss; LiteDB stores both numeric types in the same Bson field shape.
     public decimal CurrentStock { get; set; }
+
+    // From the Loyverse sync, for an item it has none of: when its stock there last moved. Null = it never had any
+    // there, or it isn't from Loyverse. Loyverse only gives the last 31 days of sales, but this for any time.
+    public DateTime? SoldOutUtc { get; set; }
+
 public string ImageFilename { get; set; }
 public decimal MarkUpPercentage { get; set; }
 

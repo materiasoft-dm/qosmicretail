@@ -1,6 +1,6 @@
 namespace Mercurius.Shared.PurchaseOrders
 {
-    /// <summary>An item that sells and is running out.</summary>
+    /// <summary>An item that sold out or is running out.</summary>
     public class LowStockItemDto
     {
         public int ProductId { get; set; }
@@ -9,7 +9,9 @@ namespace Mercurius.Shared.PurchaseOrders
         public decimal Stock { get; set; }
         /// <summary>The item's own low stock warning (0: none).</summary>
         public decimal Warning { get; set; }
-        /// <summary>Units sold in the last <see cref="LowStock.SalesDays"/> days.</summary>
+        /// <summary>Since when there is none left (the last sale, or later when Loyverse says so). Null when there is some.</summary>
+        public DateTime? SoldOutUtc { get; set; }
+        /// <summary>Units sold in the last <see cref="LowStock.SalesDays"/> days. For an item that sold out: in that many days up to its last sale.</summary>
         public decimal Sold { get; set; }
         /// <summary>Units on their way: on recent orders and drafts, not received yet.</summary>
         public decimal OnOrder { get; set; }
@@ -29,11 +31,19 @@ namespace Mercurius.Shared.PurchaseOrders
         public static readonly int[] EnoughForDays = { 7, 14, 30 };
         public const int DefaultEnoughForDays = 14;
 
-        public static bool IsLow(LowStockItemDto item) =>
-            item.Sold > 0 && (Coming(item) <= item.Warning || DaysLeft(item) < LowDays);
+        /// <summary>How far back an item may have sold out to be listed: whoever orders chooses. An item that never had any stock never is.</summary>
+        public static readonly int[] SoldOutMonths = { 1, 3, 6, 12 };
+        public const int DefaultSoldOutMonths = 3;
+        public const int MaxSoldOutMonths = 12;
+
+        public static bool IsLow(LowStockItemDto item) => item.Sold > 0
+            ? Coming(item) <= item.Warning || DaysLeft(item) < LowDays
+            : item.SoldOutUtc != null && item.OnOrder <= 0; // sold out, by sales that aren't in Mercurius
+
+        public static bool SoldOutWithin(LowStockItemDto item, int months, DateTime nowUtc) => item.SoldOutUtc >= nowUtc.AddMonths(-months);
 
         /// <summary>How long what is here and on its way lasts at the pace it sells.</summary>
-        public static decimal DaysLeft(LowStockItemDto item) => Coming(item) / (item.Sold / SalesDays);
+        public static decimal DaysLeft(LowStockItemDto item) => Coming(item) == 0 ? 0 : Coming(item) / (item.Sold / SalesDays);
 
         /// <summary>Enough for that many days without going below the item's own warning.</summary>
         public static int ToOrder(LowStockItemDto item, int days) =>

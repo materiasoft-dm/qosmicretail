@@ -555,12 +555,16 @@ changed a label — don't reintroduce either.
   sync adds new products are named as a warning in its activity list.
 - **Dashboard "Quick order"** (`QuickOrderWidget`, `QuickOrderDialog`, needs `PURCHASE_ORDERS_CREATE`): one item onto a draft
   (`POST api/purchase-orders/{id}/items`) or onto a new draft.
-- **"Add low stock items"** (`LowStockDialog`, `GET api/purchase-orders/low-stock`, `LowStockItems`): what sells and is running out, most urgent
-  first, all ticked, with how many to order; one button puts them on the order. The bell and the dashboard's Stock watch open a new order with
-  it (`purchase-orders/new?lowStock=true`). **The rules are `LowStock` in Mercurius.Shared, for the list, the pop-up and Claude alike**: sold in the
-  last 30 days, and either at the item's own warning or gone within 7 days at that pace; order enough for 1 week, 2 weeks (default) or a month,
-  less what is on an order of the last 14 days (with Loyverse, an order here is never marked received).
-- A line of the form is `PurchaseOrderLine`, which draws itself again only when it changed: a low stock order can have 100 of them.
+- **"Add low stock items"** (`LowStockDialog`, `GET api/purchase-orders/low-stock`, `LowStockItems`): what sold out, then what sells and is running
+  out, all ticked, with how many to order; one button puts them on the order. The bell and the dashboard's Stock watch open a new order with
+  it (`purchase-orders/new?lowStock=true`). **The rules are `LowStock` in Mercurius.Shared, for the list, the pop-up and Claude alike.**
+  *Sold out*: none left, and that since at most 1, 3 (default; the bell too), 6 or 12 months ago, chosen in the pop-up; what never had stock isn't listed (half
+  of DM's items at zero). *Running low*: sold in the last 30 days, and either at the item's own warning or gone within 7 days at that pace. Order enough
+  for 1 week, 2 weeks (default) or a month, less what is on an order of the last 14 days (with Loyverse, an order here is never marked received).
+  An item that sold out counts the 30 days up to its last sale; with no sale known, 1 is ordered.
+- Since when an item is sold out: its last sale, or `Product.SoldOutUtc` when later. The Loyverse sync fills that one with the time Loyverse's count last moved, as it only
+  gives 31 days of sales; an item it never had stock of (the count "moved" when the item was added) has none. Migration `AddProductSoldOutUtc`.
+- The order form's line is `PurchaseOrderLine`, which draws itself again only when it changed: a low stock order can have 200 of them.
 - All online only, like creating an order.
   Tests: `BlazorPurchaseOrderTests`, `LowStockOrderTests` (E2E), `LowStockTests`.
 

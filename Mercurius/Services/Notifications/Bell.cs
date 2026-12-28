@@ -5,6 +5,7 @@ using Mercurius.Repo.Repositories;
 using Mercurius.Services.Loyverse;
 using Mercurius.Shared.Adjustments;
 using Mercurius.Shared.Notifications;
+using Mercurius.Shared.PurchaseOrders;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using P = Mercurius.Common.ModuleRegistry.Pages;
@@ -137,7 +138,7 @@ namespace Mercurius.Services.Notifications
         {
             var key = $"bell-low-stock:{business}";
             if (fresh || !_cache.TryGetValue(key, out List<string>? low))
-                low = _cache.Set(key, (await LowStockItems.GetAsync(_unitOfWork, seesCost: false, ct)).ConvertAll(i => i.ProductName), LowStockAge);
+                low = _cache.Set(key, (await LowStockItems.GetAsync(_unitOfWork, seesCost: false, LowStock.DefaultSoldOutMonths, ct)).ConvertAll(i => i.ProductName), LowStockAge);
             return low is not { Count: > 0 } ? null : new NotificationDto
             {
                 Icon = "bi-box-seam",

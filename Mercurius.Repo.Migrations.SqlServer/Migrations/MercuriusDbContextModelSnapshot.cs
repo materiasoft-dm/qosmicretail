@@ -1481,6 +1481,9 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<DateTime?>("SoldOutUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<Guid>("SyncId")
                         .HasColumnType("uniqueidentifier");
 

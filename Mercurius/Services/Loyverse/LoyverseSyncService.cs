@@ -413,6 +413,7 @@ namespace Mercurius.Services.Loyverse
                     await ReconcileStockAsync(job, batch, firstStockSync, stockHistory, ct);
                     _tracker.Update(t, s => { s.Processed += batch.Length; s.Detail = $"{s.Processed:N0} of {s.Total:N0} tracked products · {s.StockAdjusted:N0} adjusted"; });
                 }
+                foreach (var batch in SoldOut(items, counts, stockHistory).Chunk(250)) await SaveSoldOutAsync(t, batch, ct);
                 _tracker.Log(t, _tracker.Get(t).StockAdjusted == 0
                     ? "Stock matches Loyverse; no adjustments needed."
                     : $"{N(_tracker.Get(t).StockAdjusted, "product")} adjusted to Loyverse's count ({(firstStockSync ? StockInReason : SyncInReason)}).");
@@ -772,6 +773,35 @@ namespace Mercurius.Services.Loyverse
 
         // Loyverse saves the item and its count within a moment of each other when "In stock" is edited on the item.
         private static readonly TimeSpan SameEdit = TimeSpan.FromMinutes(2);
+
+        /// <summary>Since when there is none of the items Loyverse has none of. An item that never had any isn't among them: its stock only "changed" when it was added.</summary>
+        internal static Dictionary<Guid, DateTime> SoldOut(List<LvItem> items, Dictionary<Guid, decimal> counts, Dictionary<Guid, StockChange> history)
+        {
+            var added = items.SelectMany(i => i.Variants).Where(v => v.CreatedAt != null).ToDictionary(v => v.VariantId, v => v.CreatedAt!.Value);
+            var result = new Dictionary<Guid, DateTime>();
+            foreach (var (variant, count) in counts)
+                if (count <= 0 && history.GetValueOrDefault(variant)?.StockChangedUtc is DateTime at && !(added.TryGetValue(variant, out var created) && (at - created).Duration() <= SameEdit))
+                    result[variant] = at;
+            return result;
+        }
+
+        // Not in the audit trail: the sale or adjustment that emptied the shelf is there already.
+        private async Task SaveSoldOutAsync(int tenantId, KeyValuePair<Guid, DateTime>[] batch, CancellationToken ct)
+        {
+            var (scope, uow) = Open(tenantId);
+            using (scope)
+            using (AuditSuppression.Begin())
+            {
+                var since = batch.ToDictionary(b => b.Key, b => b.Value);
+                var ids = since.Keys.ToList();
+                foreach (var product in uow.Query<Product>().Where(p => ids.Contains(p.SyncId)).ToList().Where(p => p.SoldOutUtc != since[p.SyncId]))
+                {
+                    product.SoldOutUtc = since[product.SyncId];
+                    await uow.Repository<Product>().UpdateAsync(product, ct);
+                }
+                await uow.SaveChangesAsync(ct);
+            }
+        }
 
         // The adjustment's note: the counts, when and how Loyverse's count changed (as far as its API tells),
         // and who ran the sync here. Loyverse's API has no stock history and doesn't say who changed a count.

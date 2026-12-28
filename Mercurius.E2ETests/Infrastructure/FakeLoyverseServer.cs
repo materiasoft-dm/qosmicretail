@@ -211,7 +211,7 @@ public sealed class FakeLoyverseServer : IDisposable
                 "categories" => "{\"categories\":[{\"id\":\"c1\",\"name\":\"Loy Pain Relief\"},{\"id\":\"c2\",\"name\":\"Loy Cough\"}],\"cursor\":null}",
                 "items" => !_gcash ? Items : Items.Insert(Items.LastIndexOf("],\"cursor\":null}", StringComparison.Ordinal),
                     GCashItem(CashInVariant, "GCash Cash-in") + GCashItem(CashOutVariant, "GCash Cash-out") + GCashItem(FeeVariant, "GCash Fee")),
-                "inventory" => $"{{\"inventory_levels\":[{{\"variant_id\":\"{AspirinVariant}\",\"store_id\":\"s1\",\"in_stock\":{AspirinStock},\"updated_at\":\"2026-12-05T03:15:00.000Z\"}},{{\"variant_id\":\"{OldVariant}\",\"store_id\":\"s1\",\"in_stock\":0}}],\"cursor\":null}}",
+                "inventory" => $"{{\"inventory_levels\":[{{\"variant_id\":\"{AspirinVariant}\",\"store_id\":\"s1\",\"in_stock\":{AspirinStock},\"updated_at\":\"{AspirinCountedAt}\"}},{{\"variant_id\":\"{OldVariant}\",\"store_id\":\"s1\",\"in_stock\":0}}],\"cursor\":null}}",
                 "pos_devices" => "{\"pos_devices\":[{\"id\":\"d1\",\"name\":\"Front counter\"}],\"cursor\":null}",
                 "receipts" => Receipts,
                 _ => "{\"errors\":[{\"code\":\"NOT_FOUND\"}]}"
@@ -247,6 +247,9 @@ public sealed class FakeLoyverseServer : IDisposable
             return (string?)row["id"] == "i1" ? _aspirinEdited : default;
         }
     }
+
+    // Until something moves it here, it was counted in December.
+    private string AspirinCountedAt { get { lock (_gate) return _aspirinCounted == default ? "2026-12-05T03:15:00.000Z" : Iso(_aspirinCounted); } }
 
     private decimal AspirinStock { get { lock (_gate) return _aspirinStock; } }
 

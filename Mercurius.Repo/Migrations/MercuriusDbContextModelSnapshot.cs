@@ -1420,6 +1420,9 @@ namespace Mercurius.Repo.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("SoldOutUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("SyncId")
                         .HasColumnType("TEXT");
 

@@ -31,8 +31,8 @@ namespace Mercurius.Client.Services
         public Task<List<ProductOptionDto>> FindProductsAsync(string code) =>
             _http.GetFreshAsync<List<ProductOptionDto>>("api/purchase-orders/products?code=" + Uri.EscapeDataString(code));
 
-        public async Task<List<LowStockItemDto>> GetLowStockAsync() =>
-            await _http.GetFromJsonAsync<List<LowStockItemDto>>("api/purchase-orders/low-stock") ?? new();
+        public async Task<List<LowStockItemDto>> GetLowStockAsync(int soldOutMonths) =>
+            await _http.GetFromJsonAsync<List<LowStockItemDto>>($"api/purchase-orders/low-stock?soldOutMonths={soldOutMonths}") ?? new();
 
         public async Task<(int? Id, string? Error)> CreateAsync(CreatePurchaseOrderRequest request)
         {

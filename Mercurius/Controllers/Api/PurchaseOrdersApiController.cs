@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel.DataAnnotations;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading;
@@ -179,11 +180,11 @@ namespace Mercurius.Controllers.Api
             return Ok(items);
         }
 
-        // What sells and is running out, most urgent first: "Add low stock items" on the order form (LowStock has the rule and the quantities).
+        // What sold out in the last months or is running out, most urgent first: "Add low stock items" on the order form (LowStock has the rule and the quantities).
         [HttpGet("low-stock")]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE)]
-        public async Task<ActionResult<List<LowStockItemDto>>> GetLowStock(CancellationToken ct = default) =>
-            Ok(await LowStockItems.GetAsync(_unitOfWork, User.SeesCost(), ct));
+        public async Task<ActionResult<List<LowStockItemDto>>> GetLowStock([Range(1, LowStock.MaxSoldOutMonths)] int soldOutMonths = LowStock.DefaultSoldOutMonths, CancellationToken ct = default) =>
+            Ok(await LowStockItems.GetAsync(_unitOfWork, User.SeesCost(), soldOutMonths, ct));
 
         [HttpPost]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE)]
