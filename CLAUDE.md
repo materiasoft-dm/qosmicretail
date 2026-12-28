@@ -554,7 +554,7 @@ A shop that still runs on Loyverse types its deliveries in there, and the sync c
 On this page somebody says which of those were a delivery. It needs `SHIPMENT_CREATE` and `PURCHASE_ORDERS_APPROVE`. Online only.
 
 - One card per day and usual supplier; what was added up to 3 days before or after can be ticked too. Saving makes a purchase order with its shipment, or a
-  shipment of an order that is still open (the supplier's latest one of that day or before is suggested, `StockReceiving.UpdatePurchaseOrderAsync`).
+  shipment of an order that is still open (the supplier's latest one of the two weeks before is suggested, `StockReceiving.UpdatePurchaseOrderAsync`).
 - The adjustments then point at the shipment (`Adjustment.ShipmentArrivalId`), which is shown in their place. **Anything that lists adjustments must
   leave those out.** The stock isn't touched, as the adjustment moved it already, and **there is no batch**: Loyverse's sales don't take from batches.
 - "Take back" on the order removes the shipment again, and the order too unless it was approved before (`IsMadeHere`). "Not a delivery" puts a recount aside

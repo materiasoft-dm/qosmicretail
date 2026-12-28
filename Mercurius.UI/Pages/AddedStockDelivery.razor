@@ -97,8 +97,8 @@
     protected override void OnInitialized() => (_supplierId, _deliveredOn) = (SupplierId, Day);
 
     private IEnumerable<PurchaseOrderOptionDto> OpenOrders => Orders.Where(o => o.SupplierId == _supplierId);
-    // What was ordered last by the day it was delivered, unless somebody picks another. 0: it makes its own order.
-    private int OrderId => _pickedOrder ?? OpenOrders.FirstOrDefault(o => LocalTime.FromUtc(o.OrderDate).Date <= _deliveredOn)?.Id ?? 0;
+    // What was ordered last and can have come on that day, unless somebody picks another. 0: it makes its own order.
+    private int OrderId => _pickedOrder ?? OpenOrders.FirstOrDefault(o => _deliveredOn is { } day && LowStock.CanArriveOn(day, LocalTime.FromUtc(o.OrderDate)))?.Id ?? 0;
 
     private IEnumerable<AddedStockLine.Model> Ticked => Lines.Concat(Around).Where(l => l.Ticked);
     private bool? AllTicked => Lines.All(l => l.Ticked) ? true : Lines.Any(l => l.Ticked) ? null : false;

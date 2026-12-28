@@ -31,6 +31,9 @@ namespace Mercurius.Shared.PurchaseOrders
         /// <summary>An order is on its way for this long. With Loyverse the delivery is typed in there, so an order here can stay open after it arrived.</summary>
         public const int OrderDays = 14;
 
+        /// <summary>Whether what was ordered then can be what was delivered on that day.</summary>
+        public static bool CanArriveOn(DateTime day, DateTime ordered) => ordered.Date <= day.Date && ordered.Date >= day.Date.AddDays(-OrderDays);
+
         public static readonly int[] EnoughForDays = { 7, 14, 30 };
         public const int DefaultEnoughForDays = 14;
 

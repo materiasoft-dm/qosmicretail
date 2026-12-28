@@ -187,5 +187,16 @@ namespace Mercurius.Tests.Products
         [InlineData(0, 0, 45, 4, 30, 41)]
         public void ToOrder_IsEnoughForThoseDays(int stock, int warning, int sold, int onOrder, int days, int expected) =>
             Assert.Equal(expected, LowStock.ToOrder(new LowStockItemDto { Stock = stock, Warning = warning, Sold = sold, OnOrder = onOrder }, days));
+
+        [Theory]
+        [InlineData(0, true)]
+        [InlineData(14, true)]
+        [InlineData(15, false)] // what was still missing of it isn't what came now
+        [InlineData(-1, false)] // ordered after it came
+        public void ADelivery_CanBeOfAnOrderOfTheTwoWeeksBefore(int daysBefore, bool expected)
+        {
+            var day = new DateTime(2026, 12, 27);
+            Assert.Equal(expected, LowStock.CanArriveOn(day, day.AddDays(-daysBefore).AddHours(17)));
+        }
     }
 }
