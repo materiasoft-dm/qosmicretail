@@ -81,8 +81,10 @@
     padding-bottom: 4px;
 }
 
+/* One below the other, however short they are. */
 .lsd-list ::deep .lsd-brand {
     display: flex;
+    flex: 0 0 100%;
     margin-left: -9px;
 }
 
