@@ -91,6 +91,59 @@ public class LowStockOrderTests : BlazorTestBase
     }
 
     [Fact]
+    public async Task BrandsOfOneGeneric_AreOneEntry_AndTheGenericNameCanBeChangedOnTheItem()
+    {
+        await LoginAsAdminAsync();
+        await SignInToNewBusinessAsync();
+        await ApiCreateSupplierAsync("RK Pharma");
+        var category = (await ApiPostAsync("/api/product-categories", new { name = "Generic Cap/Tab" })).GetProperty("id").GetInt32();
+        async Task<int> GenericAsync(string name, int stock, int sold, decimal cost = 2)
+        {
+            var id = await ApiCreateProductAsync(name, price: 10, stock: stock, cost: cost);
+            await ApiPutAsync($"/api/products/{id}/details", new { details = new { name, productCategoryId = category } });
+            if (sold > 0) await SellAsync(id, sold);
+            return id;
+        }
+        await GenericAsync("Losartan 50mg (Angel)", stock: 20, sold: 20, cost: 3.5m);
+        var natrasol = await GenericAsync("Losartan 50mg. (Natrasol)", stock: 45, sold: 40); // 5 left of both, 60 sold
+        await GenericAsync("Losartan 100mg (Natrazol)", stock: 200, sold: 30);
+        await GenericAsync("Amlodipine 5mg (Hemlob)", stock: 10, sold: 10); // sold out, but there is plenty of the other
+        var norvatrol = await GenericAsync("Amlodipine 5mg Tab (Norvatrol)", stock: 90, sold: 0);
+
+        await GotoAppAsync("purchase-orders/new?lowStock=true");
+        await ExpectCountAsync(Items, 1);
+        await ExpectTextAsync(Items.Locator(".lsd-name"), "Losartan 50mg");
+        await ExpectTextAsync(Items, "5 left, 60 sold in 30 days");
+        var brands = Items.GetByRole(AriaRole.Radio);
+        await ExpectCountAsync(brands, 2);
+        await Assertions.Expect(Items.Locator(".lsd-brand-text")).ToHaveTextAsync(new[] { "Natrasol₱2.00", "Angel₱3.50" }); // with what each cost last
+        await Assertions.Expect(brands.First).ToBeCheckedAsync(); // sells best
+        await ExpectTextAsync(Dialog, "About ₱46.00");
+        await Items.GetByText("Angel").ClickAsync();
+        await ExpectTextAsync(Dialog, "About ₱80.50");
+        await ExpectTextAsync(Items, "23 to order");
+        await Page.Locator("#addLowStockItems").ClickAsync();
+        await ExpectCountAsync(Lines, 1);
+        await ExpectTextAsync(Lines, "Losartan 50mg (Angel)");
+        await Page.Locator("#addLowStock").ClickAsync();
+        await ExpectTextAsync(Dialog, "Nothing else is running low.");
+
+        // Under another generic name it is an item of its own again.
+        await GotoAppAsync($"products/{norvatrol}");
+        await Assertions.Expect(Page.GetByLabel("Generic name")).ToHaveValueAsync("Amlodipine 5mg Tab");
+        await Assertions.Expect(Page.GetByLabel("Brand", new() { Exact = true })).ToHaveValueAsync("Norvatrol");
+        await FillFieldAsync("Generic name", "Amlodipine besylate 5mg");
+        await Button("Save changes").ClickAsync();
+        await ExpectTextAsync(Page.Locator("body"), "Product saved.");
+        var saved = await ApiGetAsync($"/api/products/{norvatrol}");
+        Assert.Equal(("Amlodipine besylate 5mg", "Norvatrol"), (saved.GetProperty("genericName").GetString(), saved.GetProperty("brandName").GetString()));
+        var low = (await ApiGetAsync("/api/purchase-orders/low-stock")).EnumerateArray().ToDictionary(i => i.GetProperty("productName").GetString()!, i => i.GetProperty("productId").GetInt32());
+        Assert.Equal(new[] { "Amlodipine 5mg (Hemlob)", "Losartan 50mg. (Natrasol)" }, low.Keys.Order());
+        Assert.Equal(natrasol, low["Losartan 50mg. (Natrasol)"]);
+        await AssertNoBlazorErrorAsync();
+    }
+
+    [Fact]
     public async Task StaffWhoOrder_SeeWhatRunsLow_ButNotWhatItCosts()
     {
         await LoginAsAdminAsync();

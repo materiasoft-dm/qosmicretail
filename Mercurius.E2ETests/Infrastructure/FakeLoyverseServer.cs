@@ -208,7 +208,7 @@ public sealed class FakeLoyverseServer : IDisposable
             body = path switch
             {
                 "merchant" => "{\"id\":\"m1\",\"business_name\":\"E2E Pharmacy\",\"currency\":{\"code\":\"PHP\"}}",
-                "categories" => "{\"categories\":[{\"id\":\"c1\",\"name\":\"Loy Pain Relief\"},{\"id\":\"c2\",\"name\":\"Loy Cough\"}],\"cursor\":null}",
+                "categories" => "{\"categories\":[{\"id\":\"c1\",\"name\":\"Loy Pain Relief\"},{\"id\":\"c2\",\"name\":\"Loy Generic Syrup\"}],\"cursor\":null}",
                 "items" => !_gcash ? Items : Items.Insert(Items.LastIndexOf("],\"cursor\":null}", StringComparison.Ordinal),
                     GCashItem(CashInVariant, "GCash Cash-in") + GCashItem(CashOutVariant, "GCash Cash-out") + GCashItem(FeeVariant, "GCash Fee")),
                 "inventory" => $"{{\"inventory_levels\":[{{\"variant_id\":\"{AspirinVariant}\",\"store_id\":\"s1\",\"in_stock\":{AspirinStock},\"updated_at\":\"{AspirinCountedAt}\"}},{{\"variant_id\":\"{OldVariant}\",\"store_id\":\"s1\",\"in_stock\":0}}],\"cursor\":null}}",
@@ -258,7 +258,7 @@ public sealed class FakeLoyverseServer : IDisposable
           {"id":"i1","item_name":"Loy Aspirin 500mg","description":"Pain","track_stock":true,"category_id":"c1","deleted_at":null,
            "variants":[{"variant_id":"{{AspirinVariant}}","sku":"LOY-ASP","barcode":"4800001","cost":2.5,"default_price":{{_aspirinPrice}},
              "stores":[{"store_id":"s1","price":{{_aspirinPrice}},"low_stock":10}],"deleted_at":null}]},
-          {"id":"i2","item_name":"Loy Cough Syrup","description":null,"track_stock":false,"category_id":"c2","deleted_at":null,
+          {"id":"i2","item_name":"Loy Cough Syrup 60ml (TUSSOL)","description":null,"track_stock":false,"category_id":"c2","deleted_at":null,
            "variants":[{"variant_id":"{{CoughVariant}}","sku":"LOY-COUGH","barcode":null,"cost":40,"default_price":65,
              "stores":[{"store_id":"s1","price":65,"low_stock":0}],"deleted_at":null}]},
           {"id":"i3","item_name":"Loy Old Item","description":null,"track_stock":true,"category_id":"c1","deleted_at":"2026-01-01T00:00:00.000Z",
@@ -299,7 +299,7 @@ public sealed class FakeLoyverseServer : IDisposable
            "payments":[{"name":"Cash","type":"CASH","money_amount":10}]},
           {"receipt_number":"9-1002","receipt_type":"SALE","receipt_date":"2026-12-02T10:00:00.000Z","cancelled_at":null,"total_money":58.5,
            "note":"discounted","pos_device_id":"d1",
-           "line_items":[{"id":"aaaaaaaa-0000-0000-0000-000000000002","variant_id":"{{CoughVariant}}","item_name":"Loy Cough Syrup","quantity":1,"price":65,"cost":40,"total_money":58.5}],
+           "line_items":[{"id":"aaaaaaaa-0000-0000-0000-000000000002","variant_id":"{{CoughVariant}}","item_name":"Loy Cough Syrup 60ml (TUSSOL)","quantity":1,"price":65,"cost":40,"total_money":58.5}],
            "payments":[{"name":"GCASH","type":"OTHER","money_amount":58.5}]}
         ],"cursor":null}
         """;

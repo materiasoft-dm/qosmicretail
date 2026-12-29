@@ -45,9 +45,10 @@
 
     .lsd-list li {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
+        gap: 0 12px;
         border-top: 1px solid var(--mc-border);
         padding: 6px 0;
     }
@@ -66,8 +67,36 @@
 }
 
 .lsd-list ::deep .lsd-item {
-    flex: 1 1 auto;
+    flex: 1 1 0;
     min-width: 0;
+}
+
+/* The brands of a generic with what each cost last, under its name. */
+.lsd-list ::deep .lsd-brands {
+    flex: 0 0 100%;
+    padding-left: 33px;
+}
+
+.lsd-list ::deep .lsd-only {
+    padding-bottom: 4px;
+}
+
+.lsd-list ::deep .lsd-brand {
+    display: flex;
+    margin-left: -9px;
+}
+
+.lsd-list ::deep .lsd-brand-text {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 10px;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+
+.lsd-list ::deep .lsd-cost {
+    color: var(--mc-text-muted);
+    font-variant-numeric: tabular-nums;
 }
 
 .lsd-text {

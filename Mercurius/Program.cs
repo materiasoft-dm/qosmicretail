@@ -966,6 +966,8 @@ async Task SeedDataAsync(WebApplication app)
             await StarterCatalog.AddRefundReasonsAsync(dbContext, tenant.Id, tenant.BusinessType, logger);
         }
 
+        await GenericNameFields.FillInAsync(dbContext, logger);
+
         // Seed InvoiceStatuses — a required FK on both Invoice and InvoiceItem (StatusId).
         // This was missing entirely, so any invoice creation (NewSale, sync push) would fail
         // with a FOREIGN KEY constraint violation on a freshly created database.

@@ -43,6 +43,20 @@ namespace Mercurius.Tests.Products
         }
 
         [Fact]
+        public void TheGenericNameAndBrand_AreOnlySentWhenTyped_SoTheyFollowTheNameUntilThen()
+        {
+            var draft = Draft();
+            Assert.Null(draft.ToUpdate().GenericName);
+            draft.Product.GenericName = "Paracetamol 500mg";
+            Assert.True(draft.Changed);
+            Assert.Equal(("Paracetamol 500mg", (string?)null), (draft.ToUpdate().GenericName, draft.ToUpdate().BrandName));
+
+            var emptied = new ProductDraft(new ProductDetailDto { Id = 7, Name = "Losartan 50mg (Angel)", GenericName = "Losartan 50mg", BrandName = "Angel" });
+            emptied.Product.BrandName = null;
+            Assert.Equal(((string?)null, ""), (emptied.ToPartialUpdate().Details!.GenericName, emptied.ToPartialUpdate().Details!.BrandName));
+        }
+
+        [Fact]
         public void AFullUpdate_SaysWhichPriceWasOnTheScreen()
         {
             var draft = Draft();

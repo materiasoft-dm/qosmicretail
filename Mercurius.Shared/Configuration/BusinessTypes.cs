@@ -19,6 +19,8 @@ namespace Mercurius.Shared.Configuration
         public required bool TracksExpiry { get; init; }
         /// <summary>Blood type, allergies and medical history on customers.</summary>
         public bool CustomerHealthDetails { get; init; }
+        /// <summary>Generic name and brand on items (GenericNames).</summary>
+        public bool GenericNames { get; init; }
         /// <summary>Background of "Choose your own password" until the business picks one (WelcomeBackgrounds).</summary>
         public required string WelcomeBackground { get; init; }
         /// <summary>"like dosage form or strength", in Settings.</summary>
@@ -48,6 +50,7 @@ namespace Mercurius.Shared.Configuration
                 ProductIcon = "bi-capsule",
                 TracksExpiry = true,
                 CustomerHealthDetails = true,
+                GenericNames = true,
                 WelcomeBackground = WelcomeBackgrounds.Default,
                 FieldExamples = "dosage form or strength",
                 ChoiceExamples = "Tablet, Capsule, Syrup",

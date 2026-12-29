@@ -43,6 +43,8 @@ namespace Mercurius.Services
         private static readonly Dictionary<string, string> FieldLabels = new(StringComparer.OrdinalIgnoreCase)
         {
             ["Name"] = "Name",
+            ["GenericName"] = "Generic name",
+            ["BrandName"] = "Brand",
             ["ProductCode"] = "SKU",
             ["Barcode"] = "Barcode",
             ["ProductCategoryId"] = "Category",

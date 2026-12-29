@@ -1,11 +1,18 @@
 namespace Mercurius.Shared.PurchaseOrders
 {
-    /// <summary>An item that sold out or is running out.</summary>
+    /// <summary>
+    /// An item that sold out or is running out. The brands of one generic are one entry: the brand that sells best, with the stock, sales and
+    /// orders of all of them.
+    /// </summary>
     public class LowStockItemDto
     {
         public int ProductId { get; set; }
         public string ProductName { get; set; } = string.Empty;
         public string ProductCode { get; set; } = string.Empty;
+        /// <summary>"Losartan 50mg" when this is a generic, else null.</summary>
+        public string? GenericName { get; set; }
+        /// <summary>The brands of that generic that are counted in here, the one that sells best first. Empty when this isn't a generic.</summary>
+        public List<LowStockBrandDto> Brands { get; set; } = new();
         public decimal Stock { get; set; }
         /// <summary>The item's own low stock warning (0: none).</summary>
         public decimal Warning { get; set; }
@@ -15,11 +22,22 @@ namespace Mercurius.Shared.PurchaseOrders
         public decimal Sold { get; set; }
         /// <summary>Units on their way: on recent orders and drafts, not received yet.</summary>
         public decimal OnOrder { get; set; }
-        /// <summary>Null for someone who may not see costs.</summary>
+        /// <summary>What it cost last. Null for someone who may not see costs.</summary>
         public decimal? UnitCost { get; set; }
         /// <summary>Where it is usually bought (null: nobody has said).</summary>
         public int? SupplierId { get; set; }
         public string? SupplierName { get; set; }
+    }
+
+    public class LowStockBrandDto
+    {
+        public int ProductId { get; set; }
+        public string ProductName { get; set; } = string.Empty;
+        public string ProductCode { get; set; } = string.Empty;
+        public string? BrandName { get; set; }
+        /// <summary>What it cost last. Null for someone who may not see costs.</summary>
+        public decimal? UnitCost { get; set; }
+        public int? SupplierId { get; set; }
     }
 
     /// <summary>Which items are running low, and how many to order.</summary>

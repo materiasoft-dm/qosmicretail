@@ -652,6 +652,7 @@ namespace Mercurius.Services.Loyverse
                     if (existing.TryGetValue(row.ExternalId, out var product))
                     {
                         var before = FromLoyverse(product);
+                        var oldName = product.Name;
                         product.ProductCode = row.Sku.Trim();
                         product.Name = row.Name.Trim();
                         // One saved here by scanning it stays while Loyverse has none for the item.
@@ -663,6 +664,7 @@ namespace Mercurius.Services.Loyverse
                         product.LowStockCount = row.LowStock;
                         product.IsActive = row.IsActive;
                         product.GCashKind ??= GCashItems.FromName(row.Name);
+                        GenericNameFields.FollowName(product, oldName, row.Category);
                         // Most items are the same every time. Saving them anyway wrote a row for each to the audit trail, with every sync.
                         if (!isLinkedNow && FromLoyverse(product) == before) continue;
                         product.DetailsVersion++;
@@ -692,6 +694,7 @@ namespace Mercurius.Services.Loyverse
                             CreateDate = now,
                             CreatedBy = job.UserId
                         };
+                        GenericNameFields.FollowName(product, null, row.Category);
                         await uow.Repository<Product>().AddAsync(product, ct);
                         created++;
                     }
@@ -705,8 +708,8 @@ namespace Mercurius.Services.Loyverse
             }
         }
 
-        private static (string?, string?, string?, int?, decimal?, decimal?, decimal, decimal, bool, int?) FromLoyverse(Product p) =>
-            (p.ProductCode, p.Name, p.Barcode, p.ProductCategoryId, p.CurrentCostPrice, p.CurrentSalePrice, p.MarkUpPercentage, p.LowStockCount, p.IsActive, p.GCashKind);
+        private static (string?, string?, string?, string?, string?, int?, decimal?, decimal?, decimal, decimal, bool, int?) FromLoyverse(Product p) =>
+            (p.ProductCode, p.Name, p.GenericName, p.BrandName, p.Barcode, p.ProductCategoryId, p.CurrentCostPrice, p.CurrentSalePrice, p.MarkUpPercentage, p.LowStockCount, p.IsActive, p.GCashKind);
 
         // Brings each product to Loyverse's count, after this run's sales have already taken their share,
         // with an adjustment that says why. What is left is what Loyverse changed outside of sales.

@@ -310,11 +310,11 @@ else
         if (picked == null) return;
         _lines.InsertRange(0, picked.Select(p => new PurchaseOrderLine.Model
         {
-            Product = new ProductOptionDto { Id = p.Item.ProductId, Name = p.Item.ProductName, ProductCode = p.Item.ProductCode },
+            Product = p.Product,
             Quantity = p.Quantity,
-            EstimatedUnitCost = p.Item.UnitCost
+            EstimatedUnitCost = p.UnitCost
         }));
-        if (picked.Select(p => p.Item.SupplierId).Distinct().ToList() is [var supplier]) SuggestSupplier(supplier);
+        if (picked.Select(p => p.SupplierId).Distinct().ToList() is [var supplier]) SuggestSupplier(supplier);
     }
 
     private static string DescribeProduct(ProductOptionDto? product) =>

@@ -1425,6 +1425,10 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("nvarchar(64)");
 
+                    b.Property<string>("BrandName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("datetime2");
 
@@ -1454,6 +1458,10 @@ namespace Mercurius.Repo.Migrations.SqlServer.Migrations
 
                     b.Property<int?>("GCashKind")
                         .HasColumnType("int");
+
+                    b.Property<string>("GenericName")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<string>("ImageFilename")
                         .HasColumnType("nvarchar(max)");

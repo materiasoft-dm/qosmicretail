@@ -57,7 +57,7 @@ public class LoyverseSyncTests : BlazorTestBase
             new LocatorAssertionsToContainTextOptions { Timeout = UiTimeoutMs });
 
         // Added here without an SKU before Loyverse had it: the sync links it to the Loyverse item instead of adding a second one.
-        var added = await Context.APIRequest.PostAsync("/api/purchase-orders/new-item", new APIRequestContextOptions { DataObject = new { name = "loy cough  syrup" } });
+        var added = await Context.APIRequest.PostAsync("/api/purchase-orders/new-item", new APIRequestContextOptions { DataObject = new { name = "loy cough  syrup 60ml (tussol)" } });
         Assert.True(added.Ok, await added.TextAsync());
         var addedId = (await added.JsonAsync())!.Value.GetProperty("id").GetInt32();
         var leftover = await Context.APIRequest.PostAsync("/api/purchase-orders/new-item", new APIRequestContextOptions { DataObject = new { name = "Unheard-of Balm" } });
@@ -65,7 +65,7 @@ public class LoyverseSyncTests : BlazorTestBase
 
         await RunSyncAsync();
         await Assertions.Expect(Counter("Products added")).ToContainTextAsync("2");
-        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("now linked instead of added twice: Loy Cough Syrup");
+        await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("now linked instead of added twice: Loy Cough Syrup 60ml (TUSSOL)");
         await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("no match in Loyverse: ");
         await Assertions.Expect(Page.Locator("article.content")).ToContainTextAsync("Unheard-of Balm");
         await Assertions.Expect(Counter("Sales imported")).ToContainTextAsync("2");
@@ -79,10 +79,17 @@ public class LoyverseSyncTests : BlazorTestBase
         // Loyverse says 40 in stock; the two imported sales are history and must not take any off.
         Assert.Equal(40m, aspirin.GetProperty("stock").GetDecimal());
         // Stock isn't tracked in Loyverse for the cough syrup, so it isn't invented here either.
-        var cough = products.Single(p => p.GetProperty("name").GetString() == "Loy Cough Syrup");
+        var cough = products.Single(p => p.GetProperty("name").GetString() == "Loy Cough Syrup 60ml (TUSSOL)");
         Assert.Equal(0m, cough.GetProperty("stock").GetDecimal());
         Assert.Equal(addedId, cough.GetProperty("id").GetInt32());
         Assert.Equal("LOY-COUGH", cough.GetProperty("productCode").GetString());
+        async Task<(string?, string?)> CoughNamesAsync()
+        {
+            var item = await ApiGetAsync($"/api/products/{addedId}");
+            return (item.GetProperty("genericName").GetString(), item.GetProperty("brandName").GetString());
+        }
+        // In a category of generics, the name's two parts are saved apart as well.
+        Assert.Equal(("Loy Cough Syrup 60ml", "TUSSOL"), await CoughNamesAsync());
         // The item deleted in Loyverse comes over as an inactive product.
         var old = products.Single(p => p.GetProperty("name").GetString() == "Loy Old Item");
         Assert.False(old.GetProperty("isActive").GetBoolean());
@@ -111,7 +118,7 @@ public class LoyverseSyncTests : BlazorTestBase
         var list = (await (await Context.APIRequest.GetAsync("/api/invoice-list?search=LV-9-1002")).JsonAsync())!.Value;
         var invoiceId = list.GetProperty("items").EnumerateArray().First().GetProperty("id").GetInt32();
         var detail = (await (await Context.APIRequest.GetAsync($"/api/invoice-list/{invoiceId}")).JsonAsync())!.Value;
-        Assert.Contains("Loy Cough Syrup", detail.GetRawText());
+        Assert.Contains("Loy Cough Syrup 60ml (TUSSOL)", detail.GetRawText());
 
         // The invoice page shows the discounted total against the list price, and where it came from.
         await GotoAppAsync($"invoices/{invoiceId}");
@@ -125,11 +132,13 @@ public class LoyverseSyncTests : BlazorTestBase
 
         // Running it again changes nothing twice, and keeps a barcode that was scanned here for an item without one in Loyverse.
         await ApiPutAsync($"/api/products/{addedId}/barcode", new { barcode = "4800002" });
+        await ApiPutAsync($"/api/products/{addedId}/details", new { details = new { name = "Loy Cough Syrup 60ml (TUSSOL)", genericName = "Cough mixture 60ml", barcode = "4800002", productCategoryId = (await ApiGetAsync($"/api/products/{addedId}")).GetProperty("productCategoryId").GetInt32() } });
         await GotoAppAsync("loyverse-sync");
         await RunSyncAsync();
         await Assertions.Expect(Counter("Products added")).ToContainTextAsync("0");
         await Assertions.Expect(Counter("Products updated")).ToContainTextAsync("0");
         Assert.Equal("4800002", (await ApiGetAsync($"/api/products/{addedId}")).GetProperty("barcode").GetString());
+        Assert.Equal(("Cough mixture 60ml", "TUSSOL"), await CoughNamesAsync()); // typed here, so the sync leaves it
         await Assertions.Expect(Counter("Sales imported")).ToContainTextAsync("0");
         await Assertions.Expect(Counter("Sales already there")).ToContainTextAsync("2");
         Assert.Equal(40m, AspirinStock(await LoyProductsAsync()));

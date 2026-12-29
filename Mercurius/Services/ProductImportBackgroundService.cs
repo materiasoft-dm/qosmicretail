@@ -176,11 +176,14 @@ namespace Mercurius.Services
                     {
                         if (job.UpdateExisting)
                         {
+                            var oldName = existingProduct.Name;
                             existingProduct.Name = record.Name ?? existingProduct.Name;
                             existingProduct.Description = record.Description ?? existingProduct.Description;
                             existingProduct.CurrentCostPrice = record.CostPrice;
                             existingProduct.CurrentSalePrice = record.SalePrice;
                             existingProduct.ProductCategoryId = category?.Id ?? existingProduct.ProductCategoryId;
+                            GenericNameFields.FollowName(existingProduct, oldName, category?.Name
+                                ?? unitOfWork.Query<ProductCategory>().Where(c => c.Id == existingProduct.ProductCategoryId).Select(c => c.Name).FirstOrDefault());
                             existingProduct.Barcode = barcode ?? existingProduct.Barcode;
                             existingProduct.LowStockCount = record.LowStock ?? existingProduct.LowStockCount;
                             existingProduct.DetailsVersion++;
@@ -215,6 +218,7 @@ namespace Mercurius.Services
                             IsActive = true,
                             CreateDate = DateTime.UtcNow
                         };
+                        GenericNameFields.FollowName(product, null, category?.Name);
 
                         await unitOfWork.Repository<Product>().AddAsync(product, ct);
                         stockChange = record.StockQuantity ?? 0;

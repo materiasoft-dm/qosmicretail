@@ -1,5 +1,5 @@
 @* "Add low stock items" on a purchase order: what sold out in the last months, then what is running out, and how many to order (LowStock). All are ticked.
-   An order goes to one supplier, so it opens on the items that are usually bought from this order's, or else from the one with the most of them. *@
+   A generic is one entry with its brands under it; the one that sells best is chosen, another can be. An order goes to one supplier, so it opens on the items that are usually bought from this order's, or else from the one with the most of them. *@
 @inject PurchaseOrdersApiClient Api
 
 <MudDialog>
@@ -68,11 +68,28 @@
                             <li @key="item.ProductId" data-product="@item.ProductCode">
                                 <MudCheckBox T="bool" Value="@(!_unticked.Contains(item.ProductId))" ValueChanged="@(on => Choose(item.ProductId, on))" Color="Color.Primary" Class="lsd-item">
                                     <span class="lsd-text">
-                                        <span class="lsd-name">@item.ProductName</span>
+                                        <span class="lsd-name">@(item.GenericName ?? item.ProductName)</span>
                                         <span class="lsd-why">@Why(item)</span>
                                     </span>
                                 </MudCheckBox>
                                 <span class="lsd-quantity"><strong>@LowStock.ToOrder(item, _days).ToString("N0")</strong> to order</span>
+                                @if (item.Brands.Count > 1)
+                                {
+                                    <MudRadioGroup T="int" Value="BrandOf(item).ProductId" ValueChanged="@(id => _brands[item.ProductId] = id)" Class="lsd-brands" aria-label="@($"Brand of {item.GenericName}")">
+                                        @foreach (var brand in item.Brands)
+                                        {
+                                            <MudRadio T="int" Value="brand.ProductId" Color="Color.Primary" Size="Size.Small" Class="lsd-brand">@BrandAndCost(BrandLabel(item, brand), brand.UnitCost)</MudRadio>
+                                        }
+                                    </MudRadioGroup>
+                                }
+                                else if (item.Brands is [var only])
+                                {
+                                    <div class="lsd-brands lsd-only">@BrandAndCost(BrandLabel(item, only), only.UnitCost)</div>
+                                }
+                                else if (item.UnitCost != null)
+                                {
+                                    <div class="lsd-brands lsd-only">@BrandAndCost("Cost", item.UnitCost)</div>
+                                }
                             </li>
                         }
                     </ul>
@@ -97,7 +114,7 @@
 </MudDialog>
 
 @code {
-    public record Line(LowStockItemDto Item, int Quantity);
+    public record Line(ProductOptionDto Product, int Quantity, decimal? UnitCost, int? SupplierId);
 
     [CascadingParameter] private IMudDialogInstance Dialog { get; set; } = default!;
     [Parameter] public HashSet<int> OnThisOrder { get; set; } = new();
@@ -112,6 +129,7 @@
     private List<SupplierOptionDto> _suppliers = new(); // 0: the items without a usual one
     private int _supplierId = AnySupplier;
     private readonly HashSet<int> _unticked = new(); // stay so when another supplier or more months are chosen
+    private readonly Dictionary<int, int> _brands = new(); // the brand chosen instead of the one that sells best, by that one
     private readonly ClientInfinite _more = new();
     private int _days = LowStock.DefaultEnoughForDays;
     private int _months = LowStock.DefaultSoldOutMonths;
@@ -129,7 +147,7 @@
     {
         try
         {
-            _all = (await Api.GetLowStockAsync(LowStock.MaxSoldOutMonths)).Where(i => !OnThisOrder.Contains(i.ProductId)).ToList();
+            _all = (await Api.GetLowStockAsync(LowStock.MaxSoldOutMonths)).Where(i => !OnThisOrder.Contains(i.ProductId) && !i.Brands.Any(b => OnThisOrder.Contains(b.ProductId))).ToList();
             _suppliers = _all.GroupBy(i => i.SupplierId ?? 0).Select(g => new SupplierOptionDto { Id = g.Key, Name = g.First().SupplierName ?? "No usual supplier" })
                 .OrderBy(s => s.Id == 0).ThenBy(s => s.Name).ToList();
             var withSupplier = _all.Where(i => i.SupplierId != null && InChosenMonths(i)).GroupBy(i => i.SupplierId!.Value).ToList();
@@ -145,7 +163,20 @@
     private string Nothing => $"Nothing {(OnThisOrder.Count > 0 ? "else " : "")}is running low{(_supplierId > 0 ? " from this supplier" : "")}.";
     private IEnumerable<LowStockItemDto> Chosen => _items.Where(i => !_unticked.Contains(i.ProductId));
     // The costs are only sent to someone who may see them.
-    private decimal? Total => Chosen.Any(i => i.UnitCost != null) ? Chosen.Sum(i => (i.UnitCost ?? 0) * LowStock.ToOrder(i, _days)) : null;
+    private decimal? Total => Chosen.Any(i => BrandOf(i).UnitCost != null) ? Chosen.Sum(i => (BrandOf(i).UnitCost ?? 0) * LowStock.ToOrder(i, _days)) : null;
+
+    private LowStockBrandDto BrandOf(LowStockItemDto item) =>
+        item.Brands.Find(b => b.ProductId == _brands.GetValueOrDefault(item.ProductId)) ?? item.Brands.FirstOrDefault()
+        ?? new() { ProductId = item.ProductId, ProductName = item.ProductName, ProductCode = item.ProductCode, UnitCost = item.UnitCost, SupplierId = item.SupplierId };
+
+    // The item's whole name when it has no brand to tell it by, or when two have the same one.
+    private static string BrandLabel(LowStockItemDto item, LowStockBrandDto brand) =>
+        string.IsNullOrEmpty(brand.BrandName) ? (item.Brands.Count > 1 ? brand.ProductName : "No brand")
+        : item.Brands.Count(b => string.Equals(b.BrandName, brand.BrandName, StringComparison.OrdinalIgnoreCase)) > 1 ? brand.ProductName : brand.BrandName;
+
+    // Several brands in one name ("A/B/C") may wrap after a slash.
+    private static RenderFragment BrandAndCost(string name, decimal? cost) =>
+        @<span class="lsd-brand-text"><span>@name.Replace("/", "/\u200B")</span>@if (cost != null) { <span class="lsd-cost">@Money.Format(cost.Value)</span> }</span>;
 
     private static string Describe(int days) => days switch { 7 => "1 week", 14 => "2 weeks", 30 => "1 month", _ => $"{days} days" };
 
@@ -199,5 +230,11 @@
         if (on) _unticked.ExceptWith(group); else _unticked.UnionWith(group);
     }
 
-    private void Add() => Dialog.Close(DialogResult.Ok(Chosen.Select(i => new Line(i, LowStock.ToOrder(i, _days))).ToList()));
+    private Line ToLine(LowStockItemDto item)
+    {
+        var brand = BrandOf(item);
+        return new(new() { Id = brand.ProductId, Name = brand.ProductName, ProductCode = brand.ProductCode }, LowStock.ToOrder(item, _days), brand.UnitCost, brand.SupplierId);
+    }
+
+    private void Add() => Dialog.Close(DialogResult.Ok(Chosen.Select(ToLine).ToList()));
 }

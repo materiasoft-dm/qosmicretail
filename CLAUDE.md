@@ -592,11 +592,24 @@ On this page somebody says which of those were a delivery. It needs `SHIPMENT_CR
   records its delivery, "Stock added in Loyverse" below). An order goes to one supplier, so the pop-up opens on what usually comes from the order's supplier,
   or else from the one with the most low items; the others are in its "Usual supplier" list.
   An item that sold out counts the 30 days up to its last sale; with no sale known, 1 is ordered.
+- **A generic is one entry** (its generic name on top, its brands below with what each cost last), as customers take whichever brand is there. Stock, sales and
+  what is on order are those of all brands together, the warning is the highest one. The brand that sells best is chosen, another can be. See "Generic name and brand".
 - Since when an item is sold out: its last sale, or `Product.SoldOutUtc` when later. The Loyverse sync fills that one with the time Loyverse's count last moved, as it only
   gives 31 days of sales; an item it never had stock of (the count "moved" when the item was added) has none. Migration `AddProductSoldOutUtc`.
 - The order form's line is `PurchaseOrderLine`, which draws itself again only when it changed: a low stock order can have 200 of them.
 - All online only, like creating an order.
   Tests: `BlazorPurchaseOrderTests`, `LowStockOrderTests` (E2E), `LowStockTests`.
+
+### Generic name and brand (`GenericNames` in Mercurius.Shared, `GenericNameFields`)
+
+- `Product.GenericName` ("Losartan 50mg", with strength and form) and `BrandName` ("Natrasol"), next to the item's name, which stays Loyverse's. Null: nobody has
+  said; "": somebody emptied it. Only shown for businesses with `BusinessTypeInfo.GenericNames` (pharmacies).
+- **They are taken out of the name** ("Losartan 50mg (Natrasol)") only in a category with "generic" in its name, and follow it when it changes, until somebody
+  types something else: `GenericNameFields.FollowName` in the Loyverse sync, the CSV import and the product API. Items from before are filled in at start (`FillInAsync`).
+- `GenericNames.Key` says whether two generic names are the same drug, strength and form, however they are written. Another spelling of the drug isn't recognised:
+  correct the generic name on the item. Branded items are never counted together, even with a generic name typed.
+- Not searched yet in Products and on the Sell page (the item's name holds both). Migration `AddGenericAndBrandName`. Offline: edits queue like the rest of the item.
+  Tests: `GenericNamesTests`, `LowStockTests`, `LowStockOrderTests` and `LoyverseSyncTests` (E2E).
 
 ### The product page, partial edits and who sees a cost (`ProductPage`, `ProductForm`, `ProductDraft`)
 

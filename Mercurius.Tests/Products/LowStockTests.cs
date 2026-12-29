@@ -46,9 +46,10 @@ namespace Mercurius.Tests.Products
             return row;
         }
 
-        private Product Item(string name, decimal stock, decimal warning = 0, bool active = true, byte? gcash = null, int? soldOutDaysAgo = null) => Add(new Product
+        private Product Item(string name, decimal stock, decimal warning = 0, bool active = true, byte? gcash = null, int? soldOutDaysAgo = null, string? generic = null, int? category = null) => Add(new Product
         {
             TenantId = Business, Name = name, ProductCode = name, CurrentStock = stock, LowStockCount = warning, CurrentCostPrice = 4, IsActive = active, GCashKind = gcash,
+            GenericName = generic, ProductCategoryId = category,
             SoldOutUtc = soldOutDaysAgo is int days ? DateTime.UtcNow.AddDays(-days) : null
         });
 
@@ -169,11 +170,62 @@ namespace Mercurius.Tests.Products
         }
 
         [Fact]
+        public async Task TheBrandsOfOneGeneric_AreCountedTogether()
+        {
+            var generics = Add(new ProductCategory { TenantId = Business, Name = "Generic Cap/Tab RK", IsActive = true }).Id;
+            var others = Add(new ProductCategory { TenantId = Business, Name = "Branded Cap/Tab", IsActive = true }).Id;
+            Product Generic(string name, string generic, decimal stock, decimal warning = 0, int? soldOutDaysAgo = null) => Item(name, stock, warning, soldOutDaysAgo: soldOutDaysAgo, generic: generic, category: generics);
+
+            // Sold out, but there is enough of another brand.
+            Sell(Generic("Losartan Lifetan", "Losartan 50mg", 0), 30);
+            Generic("Losartan Angel", "Losartan 50mg.", 100);
+            Sell(Generic("Losartan 100", "Losartan 100mg", 0), 15); // another strength
+            // Only together do they run low.
+            var hemlob = Generic("Amlodipine Hemlob", "Amlodipine 5mg", 6, warning: 5);
+            var norvatrol = Generic("Amlodipine Norvatrol", "Amlodipine 5mg Tablet", 4);
+            var oversold = Generic("Amlodipine Philvasc", "amlodipine 5mg", -3);
+            Sell(hemlob, 20);
+            Sell(norvatrol, 40);
+            Order(oversold, 2, "Draft");
+            // All of them sold out: since the last one did.
+            var orabac = Generic("Azithromycin Orabac", "Azithromycin 500mg", 0, soldOutDaysAgo: 300);
+            var zyhex = Generic("Azithromycin Zyhex", "Azithromycin 500mg", 0);
+            Sell(orabac, 90, daysAgo: 85);
+            Sell(orabac, 3, daysAgo: 60);
+            Sell(zyhex, 9, daysAgo: 50);
+            // Branded items are asked for by name.
+            Sell(Item("Biogesic", stock: 0, generic: "Paracetamol 500mg", category: others), 5);
+            Item("Tempra", stock: 90, generic: "Paracetamol 500mg", category: others);
+
+            var low = await LowStockItems.GetAsync(_uow, seesCost: true, 3, CancellationToken.None);
+            Assert.Equal(new[] { "Losartan 100", "Azithromycin Zyhex", "Biogesic", "Amlodipine Norvatrol" }, low.Select(i => i.ProductName));
+            Assert.Equal(new[] { zyhex.Id, orabac.Id }, low[1].Brands.Select(b => b.ProductId));
+            Assert.Equal((12m, 50), (low[1].Sold, (int)Math.Round((DateTime.UtcNow - low[1].SoldOutUtc!.Value).TotalDays)));
+            Assert.Equal(new[] { norvatrol.Id, hemlob.Id, oversold.Id }, low[3].Brands.Select(b => b.ProductId)); // best seller first
+            Assert.Equal("Amlodipine 5mg Tablet", low[3].GenericName);
+            Assert.Equal((10m, 60m, 5m, 2m), (low[3].Stock, low[3].Sold, low[3].Warning, low[3].OnOrder));
+            Assert.Equal(21, LowStock.ToOrder(low[3], 14)); // 28 for two weeks and 5 to keep, less the 12 that are here or coming
+            Assert.Equal("Losartan 100mg", low[0].GenericName);
+            Assert.Single(low[0].Brands);
+            Assert.Null(low[2].GenericName);
+            Assert.Empty(low[2].Brands);
+        }
+
+        [Fact]
         public async Task Costs_AreOnlyForWhoeverMaySeeThem()
         {
             Sell(Item("Biogesic", stock: 0), 10);
             Assert.Equal(4, (await LowStockItems.GetAsync(_uow, seesCost: true, 3, CancellationToken.None)).Single().UnitCost);
             Assert.Null((await LowStockItems.GetAsync(_uow, seesCost: false, 3, CancellationToken.None)).Single().UnitCost);
+
+            // The newest delivery's, not that of the older batch that is being sold first.
+            var losartan = Item("Losartan 50mg (Angel)", stock: 0, generic: "Losartan 50mg", category: Add(new ProductCategory { TenantId = Business, Name = "Generic", IsActive = true }).Id);
+            Sell(losartan, 10);
+            foreach (var (daysAgo, cost) in new[] { (3, 6m), (40, 5m) })
+                Add(new MedicineBatch { TenantId = Business, ProductId = losartan.Id, BatchNumber = "B", ReceivedDate = DateTime.UtcNow.AddDays(-daysAgo), ExpiryDate = MedicineBatch.NoExpiry, UnitCost = cost, IsActive = true });
+            var low = (await LowStockItems.GetAsync(_uow, seesCost: true, 3, CancellationToken.None)).Single(i => i.GenericName != null);
+            Assert.Equal((6m, 6m), (low.UnitCost!.Value, low.Brands.Single().UnitCost!.Value));
+            Assert.Null((await LowStockItems.GetAsync(_uow, seesCost: false, 3, CancellationToken.None)).Single(i => i.GenericName != null).Brands.Single().UnitCost);
         }
 
         [Theory]

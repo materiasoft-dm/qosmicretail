@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using Mercurius.Shared.Products;
 
 namespace Mercurius.Repo.Models;
 
@@ -54,6 +55,14 @@ public string CustomWarning { get; set; }
 
     [Required]
 public string Name { get; set; }
+
+    // The two parts of a generic's name, "Losartan 50mg" and "Natrasol" (GenericNames). The low stock list counts the brands of one generic
+    // together. Null = nobody has said, so it is filled in from the name; "" = somebody emptied it.
+    [StringLength(GenericNames.MaxLength)]
+    public string? GenericName { get; set; }
+
+    [StringLength(GenericNames.MaxLength)]
+    public string? BrandName { get; set; }
 public string Model { get; set; }
 public decimal? CurrentCostPrice { get; set; }
 public decimal? CurrentSalePrice { get; set; }

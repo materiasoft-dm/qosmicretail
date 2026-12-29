@@ -179,6 +179,7 @@ namespace Mercurius.Controllers.Api
                 CreateDate = DateTime.UtcNow,
                 CreatedBy = CurrentUserId
             };
+            SetGenericName(product, "", request.GenericName, request.BrandName);
             await _unitOfWork.Repository<Product>().AddAsync(product, ct);
             await _unitOfWork.SaveChangesAsync(ct);
 
@@ -202,6 +203,8 @@ namespace Mercurius.Controllers.Api
                 ProductCode = product.ProductCode ?? string.Empty,
                 Barcode = product.Barcode,
                 Name = product.Name ?? string.Empty,
+                GenericName = product.GenericName,
+                BrandName = product.BrandName,
                 Description = product.Description,
                 ProductCategoryId = product.ProductCategoryId,
                 CategoryName = category?.Name,
@@ -249,12 +252,14 @@ namespace Mercurius.Controllers.Api
 
             if (ChangedSince(product, request.BaseDetailsVersion) is { } conflict) return conflict;
 
+            var oldName = product.Name;
             product.ProductCode = request.ProductCode.Trim();
             product.Barcode = NormalizeBarcode(request.Barcode);
             product.Name = request.Name.Trim();
             product.Description = request.Description ?? string.Empty;
             product.ProductCategoryId = request.ProductCategoryId;
             product.SupplierId = UsualSuppliers.Chosen(request.SupplierId, product.SupplierId);
+            SetGenericName(product, oldName, request.GenericName, request.BrandName);
             product.CurrentCostPrice = request.CurrentCostPrice;
             product.MarkUpPercentage = request.MarkUpPercentage;
             if (request.BaseSalePrice is not decimal shown)
@@ -314,10 +319,12 @@ namespace Mercurius.Controllers.Api
 
             if (request.Details is { } details)
             {
+                var oldName = product.Name;
                 product.Name = details.Name.Trim();
                 product.Barcode = NormalizeBarcode(details.Barcode);
                 product.ProductCategoryId = details.ProductCategoryId;
                 product.SupplierId = UsualSuppliers.Chosen(details.SupplierId, product.SupplierId);
+                SetGenericName(product, oldName, details.GenericName, details.BrandName);
                 product.Description = details.Description ?? string.Empty;
                 product.Note = details.Note ?? string.Empty;
                 product.LowStockCount = details.LowStockCount;
@@ -373,6 +380,15 @@ namespace Mercurius.Controllers.Api
             await _unitOfWork.Repository<Product>().UpdateAsync(product, ct);
             await _unitOfWork.SaveChangesAsync(ct);
             return Ok();
+        }
+
+        // Both follow the item's name until somebody types something else.
+        private void SetGenericName(Product product, string oldName, string? genericName, string? brandName)
+        {
+            GenericNameFields.FollowName(product, oldName,
+                _unitOfWork.Query<ProductCategory>().Where(c => c.Id == product.ProductCategoryId).Select(c => c.Name).FirstOrDefault());
+            if (genericName != null) product.GenericName = GenericNameFields.Typed(genericName);
+            if (brandName != null) product.BrandName = GenericNameFields.Typed(brandName);
         }
 
         // A price someone typed. The till charges the batch's own price, so it has to reach the batches too: on the product alone,

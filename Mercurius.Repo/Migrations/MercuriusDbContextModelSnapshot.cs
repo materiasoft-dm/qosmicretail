@@ -1364,6 +1364,10 @@ namespace Mercurius.Repo.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("BrandName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreateDate")
                         .HasColumnType("TEXT");
 
@@ -1393,6 +1397,10 @@ namespace Mercurius.Repo.Migrations
 
                     b.Property<int?>("GCashKind")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("GenericName")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("ImageFilename")
                         .HasColumnType("TEXT");

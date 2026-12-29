@@ -6,6 +6,9 @@ namespace Mercurius.Shared.Products
         public string ProductCode { get; set; } = string.Empty;
         public string? Barcode { get; set; }
         public string Name { get; set; } = string.Empty;
+        // The two parts of a generic's name (GenericNames).
+        public string? GenericName { get; set; }
+        public string? BrandName { get; set; }
         public string? Description { get; set; }
         public int? ProductCategoryId { get; set; }
         public string? CategoryName { get; set; }
@@ -59,6 +62,9 @@ namespace Mercurius.Shared.Products
         public string ProductCode { get; set; } = string.Empty;
         public string? Barcode { get; set; }
         public string Name { get; set; } = string.Empty;
+        // Null leaves them as they are (older callers); an item that has none yet gets them from its name (GenericNames).
+        public string? GenericName { get; set; }
+        public string? BrandName { get; set; }
         public string? Description { get; set; }
         public int? ProductCategoryId { get; set; }
         // Where it is usually bought. 0: from its category's supplier. Null leaves it as it is (older callers).
@@ -81,6 +87,9 @@ namespace Mercurius.Shared.Products
         public string ProductCode { get; set; } = string.Empty;
         public string? Barcode { get; set; }
         public string Name { get; set; } = string.Empty;
+        // Null leaves them as they are (older callers); an item that has none yet gets them from its name (GenericNames).
+        public string? GenericName { get; set; }
+        public string? BrandName { get; set; }
         public string? Description { get; set; }
         public int? ProductCategoryId { get; set; }
         // Where it is usually bought. 0: from its category's supplier. Null leaves it as it is (older callers).
@@ -116,6 +125,9 @@ namespace Mercurius.Shared.Products
     public class ProductDetailsEdit
     {
         public string Name { get; set; } = string.Empty;
+        // Null leaves them as they are (older callers).
+        public string? GenericName { get; set; }
+        public string? BrandName { get; set; }
         public string? Barcode { get; set; }
         public int? ProductCategoryId { get; set; }
         // Where it is usually bought. 0: from its category's supplier. Null leaves it as it is (older callers).

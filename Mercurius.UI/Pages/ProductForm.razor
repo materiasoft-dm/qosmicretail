@@ -4,6 +4,7 @@
 @inject ISnackbar Snackbar
 @inject IJSRuntime JS
 @inject IAppHost Host
+@inject CurrentUserState CurrentUser
 
 <div class="pf">
     <div class="pf-main">
@@ -13,6 +14,16 @@
                 <MudItem xs="12">
                     <MudTextField @bind-Value="P.Name" @bind-Value:after="OnChanged.InvokeAsync" Label="Item name" Required="@Can.Details" Variant="Variant.Outlined" @attributes="LockUnless(Can.Details)" />
                 </MudItem>
+                @if (ShowsGenericName)
+                {
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="P.GenericName" @bind-Value:after="OnChanged.InvokeAsync" Label="Generic name" MaxLength="GenericNames.MaxLength" Variant="Variant.Outlined"
+                                      HelperText="@(Can.Details ? "With strength and form, like Losartan 50mg. Low stock counts generics with the same one together." : null)" @attributes="LockUnless(Can.Details)" />
+                    </MudItem>
+                    <MudItem xs="12" sm="6">
+                        <MudTextField @bind-Value="P.BrandName" @bind-Value:after="OnChanged.InvokeAsync" Label="Brand" MaxLength="GenericNames.MaxLength" Variant="Variant.Outlined" @attributes="LockUnless(Can.Details)" />
+                    </MudItem>
+                }
                 <MudItem xs="12" sm="6">
                     <MudSelect T="int?" Value="P.ProductCategoryId" ValueChanged="OnCategoryChanged" Label="Category" Variant="Variant.Outlined" Clearable="@Can.Details" @attributes="LockUnless(Can.Details)">
                         @foreach (var c in _categories)
@@ -238,6 +249,8 @@
 
     private ProductDetailDto P => Draft.Product;
     private bool IsNew => P.Id <= 0;
+    // Some of a pharmacy's starter categories have a field of their own for it.
+    private bool ShowsGenericName => CurrentUser.User.Business.GenericNames && P.CustomFields.All(f => f.FieldName != "GenericName");
     private string? CategorySupplier => _categories.FirstOrDefault(c => c.Id == P.ProductCategoryId)?.SupplierName;
     private string? PhotoSrc => Draft.Photo?.DataUrl ?? _savedPhotoSrc;
     private string QrUrl => $"/api/products/{P.Id}/qrcode";

@@ -26,7 +26,8 @@ namespace Mercurius.Services.Claude
 
         private static readonly ToolArg[] ProductFields =
         [
-            Text("name", "Item name."), Text("productCode", "SKU."), Text("barcode", "Barcode; empty text removes it."), Text("description", "Description."),
+            Text("name", "Item name."), Text("genericName", "Generic name with strength and form, such as Losartan 50mg. In a category of generics, the low stock list counts the items with the same one together."), Text("brandName", "Brand."),
+            Text("productCode", "SKU."), Text("barcode", "Barcode; empty text removes it."), Text("description", "Description."),
             Id("productCategoryId", "Category id, from list_categories.", false),
             Id("supplierId", "Its usual supplier, from list_suppliers. 0: its category's supplier.", false),
             Number("currentCostPrice", "Cost per unit."), Number("markUpPercentage", "Markup percentage. Doesn't change the sale price by itself."),
@@ -148,6 +149,7 @@ namespace Mercurius.Services.Claude
                 Id("id", "Supplier id."), Text("name", "Name.", true), YesNo("isActive", "Active.", true)),
             new("list_low_stock", "Items running low", View, "GET", "api/purchase-orders/low-stock",
                 "What to order: items that sold out in the last months (soldOutUtc says when), then those that sell and are at their low stock warning or will run out within a week. With stock, that warning, units sold in the last 30 days (sold out: the 30 days up to its last sale), units already on order, cost, and the usual supplier. "
+                + "The brands of one generic are one entry with their stock and sales together: productId is the brand that sells best, brands lists all of them with what each cost last. "
                 + "To order enough for a number of days: sold / 30 x days + warning - stock (0 if below 0) - onOrder, rounded up, at least 1.",
                 Whole("soldOutMonths", "How many months back an item may have sold out, 1 to 12, default 3.")),
             new("list_purchase_orders", "Purchase orders", View, "GET", "api/purchase-orders", "Purchase orders and their status.") { LongList = "items" },
