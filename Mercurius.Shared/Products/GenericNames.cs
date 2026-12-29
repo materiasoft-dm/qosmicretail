@@ -12,16 +12,20 @@ namespace Mercurius.Shared.Products
 
         public static bool IsGenericsCategory(string? category) => category?.Contains("generic", StringComparison.OrdinalIgnoreCase) == true;
 
-        /// <summary>Both null when the name doesn't say, as for "Symdex-D Syrup 60ml".</summary>
+        /// <summary>Both null when the name doesn't say, and isn't one of the <see cref="KnownBrands"/> either.</summary>
         public static (string? Generic, string? Brand) Split(string? name, string? category)
         {
             if (string.IsNullOrWhiteSpace(name) || !IsGenericsCategory(category)) return (null, null);
+            if (KnownBrands.Find(name.Trim()) is { } known) return known;
             var brand = Tidy(string.Join("/", Brackets().Matches(name).Select(m => m.Value.Trim(' ', '(', ')'))));
             var generic = Tidy(Brackets().Replace(SupplierNote().Replace(name, ""), " "));
             // Without a brand, a name with a strength is a generic's: "Furosemide 40mg".
-            if (generic.Length == 0 || (brand.Length == 0 && !Strength().IsMatch(generic))) return (null, null);
+            if (generic.Length == 0 || (brand.Length == 0 && !Strength().IsMatch(generic) && !KnownBrands.IsDrug(generic))) return (null, null);
             return (Cut(generic), brand.Length == 0 ? null : Cut(brand));
         }
+
+        /// <summary>Whether what was taken for the generic name is a brand, as in "Clirnaze Nasal Spray (Sodium Chloride)".</summary>
+        public static bool IsKnownBrand(string? genericName) => genericName != null && KnownBrands.Find(genericName) is { Brand: not null };
 
         /// <summary>
         /// The same for every brand of one drug in one strength and form, however it is written: "Cefalexin 250mg/5ml Syrup 60mL" and
@@ -35,10 +39,18 @@ namespace Mercurius.Shared.Products
             name = SpaceInStrength().Replace(name, "$1$2");
             name = Per5Ml().Replace(name, " "); // how a syrup's strength is always given
             name = LooseDot().Replace(name, " ");
-            var words = Between().Split(name).Where(w => w.Length > 0 && !Solid.Contains(w)).ToHashSet();
+            var words = Between().Split(name).Select(w => SameWord.GetValueOrDefault(w, w)).SelectMany(w => w.Split(' ')).Where(w => w.Length > 0 && !Solid.Contains(w)).ToHashSet();
             if (words.Any(w => Volume().IsMatch(w))) words.ExceptWith(Liquid);
             return words.Count == 0 ? null : string.Join(' ', words.Order(StringComparer.Ordinal));
         }
+
+        // Short for the same, or misspelled in the shop's own items.
+        private static readonly Dictionary<string, string> SameWord = new()
+        {
+            ["clausi"] = "clausii", ["co-amox"] = "co-amoxiclav", ["cpm"] = "chlorphenamine", ["guai"] = "guaifenesin", ["hctz"] = "hydrochlorothiazide",
+            ["isdn"] = "isosorbide dinitrate", ["ketoanalogues"] = "ketoanalogue", ["mononitrare"] = "mononitrate", ["multivatimins"] = "multivitamins",
+            ["opthalmic"] = "ophthalmic", ["ppa"] = "phenylpropanolamine", ["sylimarin"] = "silymarin", ["vit"] = "vitamin"
+        };
 
         // Some names say it and some don't, for the same thing.
         private static readonly HashSet<string> Solid = new() { "tab", "tabs", "tablet", "tablets", "cap", "caps", "capsule", "capsules", "1s" };

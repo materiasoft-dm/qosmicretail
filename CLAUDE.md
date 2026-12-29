@@ -606,8 +606,10 @@ On this page somebody says which of those were a delivery. It needs `SHIPMENT_CR
   said; "": somebody emptied it. Only shown for businesses with `BusinessTypeInfo.GenericNames` (pharmacies).
 - **They are taken out of the name** ("Losartan 50mg (Natrasol)") only in a category with "generic" in its name, and follow it when it changes, until somebody
   types something else: `GenericNameFields.FollowName` in the Loyverse sync, the CSV import and the product API. Items from before are filled in at start (`FillInAsync`).
-- `GenericNames.Key` says whether two generic names are the same drug, strength and form, however they are written. Another spelling of the drug isn't recognised:
-  correct the generic name on the item. Branded items are never counted together, even with a generic name typed.
+- **Brands whose name doesn't say what is in them** ("Symdex-D") are listed in `KnownBrands` with their ingredients, looked up at the Philippine FDA and pharmacies. An
+  addition there is filled in at the next start. Look a brand up, never guess: Com-B Forte has paracetamol in it.
+- `GenericNames.Key` says whether two generic names are the same drug, strength and form, however they are written. Abbreviations and misspellings that the
+  shop uses are in `SameWord`; for any other, correct the generic name on the item. Branded items are never counted together, even with a generic name typed.
 - Not searched yet in Products and on the Sell page (the item's name holds both). Migration `AddGenericAndBrandName`. Offline: edits queue like the rest of the item.
   Tests: `GenericNamesTests`, `LowStockTests`, `LowStockOrderTests` and `LoyverseSyncTests` (E2E).
 

@@ -22,7 +22,14 @@ namespace Mercurius.Tests.Products
         [InlineData("Doxycycline 100mg DOTHIX)", "Doxycycline 100mg", "DOTHIX")]
         [InlineData("Vitamin B Complex ( Nervesaph/Neuro-V)", "Vitamin B Complex", "Nervesaph/Neuro-V")]
         [InlineData("Furosemide 40mg", "Furosemide 40mg", null)]
-        [InlineData("Symdex-D Syrup 60ml", null, null)] // a brand, or not: the name doesn't say
+        [InlineData("Gutbioflor", null, null)] // a brand, or not: the name doesn't say
+        [InlineData("Symdex-D", "Paracetamol+Phenylpropanolamine+Chlorphenamine 325mg/25mg/2mg", "Symdex-D")] // looked up (KnownBrands)
+        [InlineData("Symdex-D Forte", "Paracetamol+Phenylpropanolamine+Chlorphenamine 500mg/25mg/2mg", "Symdex-D Forte")]
+        [InlineData("Symdex-D Syrup 60ml", "Paracetamol+Phenylpropanolamine+Chlorphenamine Syrup 125mg/6.25mg/0.5mg/5ml 60ml", "Symdex-D")]
+        [InlineData("Symdex-Dry", null, null)]
+        [InlineData("Clirnaze Nasal Spray (Sodium Chloride)", "Sodium Chloride Nasal Spray", "Clirnaze")] // the other way round
+        [InlineData("Ferrous Sulfate 60ml", "Ferrous Sulfate 60ml", null)]
+        [InlineData("Hot Water Bag 1000ml", null, null)]
         [InlineData("(Natrasol)", null, null)]
         [InlineData("", null, null)]
         public void Split_TakesTheBrandOutOfTheName(string name, string? generic, string? brand) => Assert.Equal((generic, brand), GenericNames.Split(name, Generics));
@@ -40,6 +47,9 @@ namespace Mercurius.Tests.Products
         [InlineData("Clarithromycin 250mg Suspension 70ml", "Clarithromycin 250mg 70ml")]
         [InlineData("Montelukast + Levocetirizine 10/5mg", "Montelukast+Levocetirizine 10/5mg.")]
         [InlineData("Levothyroxine100mcg", "Levothyroxine 100mcg")]
+        [InlineData("Isosorbide Mononitrare 30mg", "Isosorbide Mononitrate 30mg")]
+        [InlineData("Co-Amox 312.5mg/5 mL 60mL", "Co-amoxiclav 312.5mg 60ml")]
+        [InlineData("ISDN 10mg", "Isosorbide Dinitrate 10mg")]
         [InlineData("Hydrocortisone Cream 15 grams", "Hydrocortisone Cream 15g")]
         public void Key_IsTheSame_HoweverItIsWritten(string one, string other) => Assert.Equal(GenericNames.Key(one), GenericNames.Key(other));
 
@@ -83,8 +93,8 @@ namespace Mercurius.Tests.Products
             context.AddRange(new ProductCategory { Id = 1, TenantId = one, Name = Generics }, new ProductCategory { Id = 2, TenantId = one, Name = "Branded" });
             context.SaveChanges();
             context.Database.ExecuteSql($"INSERT INTO ProductCategories (Id, TenantId, Name, IsActive, CreatedDate, CreatedBy) VALUES (3, {two}, 'Generic Syrup', 1, '2026-01-01', '')");
-            foreach (var (id, category, name) in new[] { (1, 1, "Losartan 50mg (Angel)"), (2, 1, "Losartan 50mg (Goztan)"), (3, 2, "Tempra 500mg (Adult)"), (4, 1, "Symdex-D") })
-                context.Add(new Product { Id = id, TenantId = one, ProductCategoryId = category, Name = name, ProductCode = name, GenericName = id == 2 ? "" : null });
+            foreach (var (id, category, name) in new[] { (1, 1, "Losartan 50mg (Angel)"), (2, 1, "Losartan 50mg (Goztan)"), (3, 2, "Tempra 500mg (Adult)"), (4, 1, "Gutbioflor"), (5, 1, "Clirnaze Nasal Spray (Sodium Chloride)") })
+                context.Add(new Product { Id = id, TenantId = one, ProductCategoryId = category, Name = name, ProductCode = name, GenericName = id == 2 ? "" : id == 5 ? "Clirnaze Nasal Spray" : null, BrandName = id == 5 ? "Sodium Chloride" : null });
             context.SaveChanges();
             context.Database.ExecuteSql($"UPDATE Products SET Version = 7");
             context.ChangeTracker.Clear();
@@ -92,7 +102,7 @@ namespace Mercurius.Tests.Products
             for (var start = 0; start < 2; start++) await GenericNameFields.FillInAsync(context, NullLogger.Instance);
 
             var items = context.Products.OrderBy(p => p.Id).Select(p => new { p.GenericName, p.BrandName, p.Version }).ToList();
-            Assert.Equal(new (string?, string?)[] { ("Losartan 50mg", "Angel"), ("", null), (null, null), (null, null) }, items.Select(i => (i.GenericName, i.BrandName)));
+            Assert.Equal(new (string?, string?)[] { ("Losartan 50mg", "Angel"), ("", null), (null, null), (null, null), ("Sodium Chloride Nasal Spray", "Clirnaze") }, items.Select(i => (i.GenericName, i.BrandName)));
             Assert.All(items, i => Assert.Equal(7, i.Version));
         }
     }
