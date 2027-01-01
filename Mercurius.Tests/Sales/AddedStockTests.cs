@@ -150,8 +150,8 @@ namespace Mercurius.Tests.Sales
             var delivery = Assert.Single(events, e => e.StockChange != null);
             Assert.Equal(("Received from Norvic Drugs", 30m), (delivery.Title, delivery.StockChange)); // the stock went up by what was typed in
             Assert.Contains("40 delivered", delivery.Detail);
-            Assert.Equal($"shipments/{_context.ShipmentArrivals.Single().Id}", delivery.Link);
-            Assert.Equal($"purchase-orders/{order.Id}", (await HistoryAsync(opensShipments: false))!.Events.Single(e => e.StockChange != null).Link);
+            Assert.Equal((_context.ShipmentArrivals.Single().Id, $"purchase-orders/{order.Id}"), (delivery.ShipmentId, delivery.Link));
+            Assert.Null((await HistoryAsync(opensShipments: false))!.Events.Single(e => e.StockChange != null).ShipmentId);
             Assert.Contains(events, e => e.Link == $"purchase-orders/{order.Id}" && e.Quantity == 40);
         }
 

@@ -49,6 +49,8 @@ namespace Mercurius.Shared.Products
         public string? AmountLabel { get; set; }
         // In-app link to the record ("invoices/12", "purchase-orders/3", ...), relative.
         public string? Link { get; set; }
+        // A delivery, for someone who may open it. Not in Link: apps from before it had a page of its own would find nothing there.
+        public int? ShipmentId { get; set; }
         public string? Reference { get; set; }
         public string? By { get; set; }
         // Who approved a stock change that staff asked for.
