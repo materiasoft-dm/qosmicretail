@@ -146,7 +146,7 @@ else
         new(DashboardWidgets.Shortcuts, "Quick actions", "Jump straight to common tasks", "bi-lightning-charge", "primary", false),
         new(DashboardWidgets.MonthlyNewCustomers, "New customers", "Signed up this month", "bi-person-plus", "info", false),
         new(DashboardWidgets.ItemsSoldToday, "Items sold today", "Best sellers first", "bi-bag-check", "success", false),
-        new(DashboardWidgets.StockWarning, "Stock watch", "Products running lowest", "bi-box-seam", "warning", false),
+        new(DashboardWidgets.StockWarning, "Stock watch", "What sold out or is running low", "bi-box-seam", "warning", false),
         new(DashboardWidgets.ExpiryAlerts, "Expiry alerts", "Batches expiring soon", "bi-hourglass-split", "danger", true),
         new(DashboardWidgets.LoyverseSync, "Loyverse sync", "Copy the latest from Loyverse to the server", "bi-arrow-repeat", "info", false),
         new(DashboardWidgets.QuickOrder, "Quick order", "Add an item to a draft purchase order", "bi-clipboard-plus", "primary", false),
@@ -249,23 +249,25 @@ else
                                 break;
 
                             case DashboardWidgets.StockWarning:
-                                <div class="mud-text-secondary mb-2">Lowest stock of @_d.TotalStockItems active products</div>
-                                <ul class="widget-list">
-                                    @foreach (var item in _d.LowestStockItems)
-                                    {
-                                        var low = item.CurrentStock <= item.LowStockCount;
-                                        <li>
-                                            <span class="widget-list-main">@item.Name<span class="widget-list-sub">@item.ProductCode</span></span>
-                                            @if (low)
-                                            {
-                                                <MudChip T="string" Size="Size.Small" Color="@(item.CurrentStock <= 0 ? Color.Error : Color.Warning)" Variant="Variant.Text">
-                                                    @(item.CurrentStock <= 0 ? "Out" : "Low")
-                                                </MudChip>
-                                            }
-                                            <span class="widget-list-value @(low ? "text-danger" : "")">@item.CurrentStock.ToString("0.##")</span>
-                                        </li>
-                                    }
-                                </ul>
+                                @if (_d.LowestStockItems.Count == 0)
+                                {
+                                    <div class="widget-empty"><i class="bi bi-check2-circle"></i> Nothing is running low.</div>
+                                }
+                                else
+                                {
+                                    <div class="mud-text-secondary mb-2"><strong class="text-body">@_d.SoldOutItems.ToString("N0")</strong> sold out in the last @LowStock.DefaultSoldOutMonths months, <strong class="text-body">@_d.RunningLowItems.ToString("N0")</strong> running low</div>
+                                    <ul class="widget-list">
+                                        @foreach (var item in _d.LowestStockItems)
+                                        {
+                                            var soldOut = item.CurrentStock <= 0;
+                                            <li>
+                                                <span class="widget-list-main">@item.Name<span class="widget-list-sub" title="@WhyLow(item)">@WhyLow(item)</span></span>
+                                                <MudChip T="string" Size="Size.Small" Color="@(soldOut ? Color.Error : Color.Warning)" Variant="Variant.Text">@(soldOut ? "Out" : "Low")</MudChip>
+                                                <span class="widget-list-value text-danger">@item.CurrentStock.ToString("0.##")</span>
+                                            </li>
+                                        }
+                                    </ul>
+                                }
                                 @if (_user.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_CREATE))
                                 {
                                     <MudButton Href="purchase-orders/new?lowStock=true" Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Class="mt-2 me-3"
@@ -331,6 +333,13 @@ else
                                 break;
                         }
         </text>
+    }
+
+    // The brands of a generic come last, as what doesn't fit on a phone is cut off.
+    private static string WhyLow(StockItemDto item)
+    {
+        var why = item.SoldOutUtc is DateTime soldOut ? $"Sold out {LocalTime.FormatDay(soldOut)}" : $"{item.Sold:0.##} sold in {LowStock.SalesDays} days";
+        return item.Brands switch { [] => why, [var brand] => $"{why} · {brand}", var brands => $"{why} · {brands.Count} brands: {string.Join(", ", brands)}" };
     }
 
     private RenderFragment WidgetPreview(string widgetId) => builder => RenderWidgetBody(builder, widgetId);

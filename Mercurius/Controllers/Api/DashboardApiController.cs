@@ -10,6 +10,7 @@ using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
 using Mercurius.Shared.Dashboard;
+using Mercurius.Shared.PurchaseOrders;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -181,11 +182,22 @@ namespace Mercurius.Controllers.Api
 
             if (visible.Contains(DashboardWidgets.StockWarning))
             {
-                var activeProducts = (await _unitOfWork.Repository<Product>().FindAsync(p => p.IsActive && (p.GCashKind == null || p.GCashKind == 0), ct)).ToList();
-                dto.TotalStockItems = activeProducts.Count;
-                dto.LowestStockItems = activeProducts.OrderBy(p => p.CurrentStock).Take(10)
-                    .Select(p => new StockItemDto { ProductCode = p.ProductCode ?? string.Empty, Name = p.Name ?? string.Empty, CurrentStock = p.CurrentStock, LowStockCount = p.LowStockCount })
-                    .ToList();
+                // What "Order low stock" below it opens. The lowest numbers alone would be items that never had any stock, and brands that sold
+                // out while there is enough of another one.
+                var low = await LowStockItems.GetAsync(_unitOfWork, seesCost: false, LowStock.DefaultSoldOutMonths, ct);
+                dto.SoldOutItems = low.Count(LowStock.IsSoldOut);
+                dto.RunningLowItems = low.Count - dto.SoldOutItems;
+                dto.LowestStockItems = LowStock.MostUrgent(low, 10).ConvertAll(i => new StockItemDto
+                {
+                    ProductCode = i.ProductCode,
+                    Name = i.GenericName ?? i.ProductName,
+                    Brands = i.Brands.Select(b => string.IsNullOrEmpty(b.BrandName) ? "no brand" : b.BrandName).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+                    CurrentStock = i.Stock,
+                    LowStockCount = i.Warning,
+                    Sold = i.Sold,
+                    SoldOutUtc = i.SoldOutUtc
+                });
+                dto.TotalStockItems = await _unitOfWork.Repository<Product>().CountAsync(p => p.IsActive && (p.GCashKind == null || p.GCashKind == 0), ct);
             }
 
             if (visible.Contains(DashboardWidgets.ExpiryAlerts))

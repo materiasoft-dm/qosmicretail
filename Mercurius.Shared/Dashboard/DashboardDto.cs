@@ -54,8 +54,12 @@ namespace Mercurius.Shared.Dashboard
         public int ItemsSoldTodayTotal { get; set; }
         public List<SoldItemDto> ItemsSoldToday { get; set; } = new();
 
-        public int TotalStockItems { get; set; }
+        // Stock watch: how many items sold out and how many are running low (LowStock, as in "Add low stock items"), and the most urgent of them.
+        public int SoldOutItems { get; set; }
+        public int RunningLowItems { get; set; }
         public List<StockItemDto> LowestStockItems { get; set; } = new();
+        // All active items. Only for app builds from before the two counts above, which still show it.
+        public int TotalStockItems { get; set; }
 
         public int ExpiredCount { get; set; }
         public int ExpiringWithin30Days { get; set; }
@@ -77,12 +81,19 @@ namespace Mercurius.Shared.Dashboard
         public decimal Quantity { get; set; }
     }
 
+    // An item, or a generic with the stock and sales of all its brands.
     public class StockItemDto
     {
+        // For a generic, of the brand that sells best.
         public string ProductCode { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
+        public List<string> Brands { get; set; } = new();
         public decimal CurrentStock { get; set; }
         public decimal LowStockCount { get; set; }
+        // Units sold in the last 30 days (sold out: in the 30 days up to its last sale).
+        public decimal Sold { get; set; }
+        // Null when there is some left.
+        public DateTime? SoldOutUtc { get; set; }
     }
 
     public class ExpiryItemDto

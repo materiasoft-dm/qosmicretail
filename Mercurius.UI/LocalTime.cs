@@ -13,6 +13,13 @@ namespace Mercurius.Client
         public static string FormatDateTime(DateTime utc) => FromUtc(utc).ToString("yyyy-MM-dd HH:mm");
         public static string FormatDateTime(DateTime? utc) => utc.HasValue ? FormatDateTime(utc.Value) : "—";
 
+        /// <summary>"9 Dec", or "9 Dec 2025" in another year.</summary>
+        public static string FormatDay(DateTime utc)
+        {
+            var day = FromUtc(utc);
+            return day.ToString(day.Year == DateTime.Now.Year ? "d MMM" : "d MMM yyyy");
+        }
+
         /// <summary>"just now", "5 min ago", "3 hours ago", "yesterday", "4 days ago".</summary>
         public static string Ago(DateTime utc)
         {

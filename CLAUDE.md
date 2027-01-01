@@ -590,10 +590,11 @@ On this page somebody says which of those were a delivery. It needs `SHIPMENT_CR
 - **Dashboard "Quick order"** (`QuickOrderWidget`, `QuickOrderDialog`, needs `PURCHASE_ORDERS_CREATE`): one item onto a draft
   (`POST api/purchase-orders/{id}/items`) or onto a new draft.
 - **"Add low stock items"** (`LowStockDialog`, `GET api/purchase-orders/low-stock`, `LowStockItems`): what sold out, then what sells and is running
-  out, all ticked, with how many to order; one button puts them on the order. The bell and the dashboard's Stock watch open a new order with
-  it (`purchase-orders/new?lowStock=true`). **The rules are `LowStock` in Mercurius.Shared, for the list, the pop-up and Claude alike.**
-  *Sold out*: none left, and that since at most 1, 3 (default; the bell too), 6 or 12 months ago, chosen in the pop-up; what never had stock isn't listed (half
-  of DM's items at zero). *Running low*: sold in the last 30 days, and either at the item's own warning or gone within 7 days at that pace. Order enough
+  out, all ticked, with how many to order; one button puts them on the order. The bell counts the same items, and the dashboard's Stock watch shows
+  the ten most urgent (`LowStock.MostUrgent`: half sold out, half running low); both open a new order with the list (`purchase-orders/new?lowStock=true`).
+  **The rules are `LowStock` in Mercurius.Shared, for all of these and Claude alike.**
+  *Sold out*: none left, and that since at most 1, 3 (default; the bell and Stock watch too), 6 or 12 months ago, chosen in the pop-up; what never had stock isn't
+  listed (half of DM's items at zero). *Running low*: sold in the last 30 days, and either at the item's own warning or gone within 7 days at that pace. Order enough
   for 1 week, 2 weeks (default) or a month, less what is on an order of the last 14 days (with Loyverse, an order here stays open until someone
   records its delivery, "Stock added in Loyverse" below). An order goes to one supplier, so the pop-up opens on what usually comes from the order's supplier,
   or else from the one with the most low items; the others are in its "Usual supplier" list.
@@ -603,7 +604,7 @@ On this page somebody says which of those were a delivery. It needs `SHIPMENT_CR
 - Since when an item is sold out: its last sale, or `Product.SoldOutUtc` when later. The Loyverse sync fills that one with the time Loyverse's count last moved, as it only
   gives 31 days of sales; an item it never had stock of (the count "moved" when the item was added) has none. Migration `AddProductSoldOutUtc`.
 - The order form's line is `PurchaseOrderLine`, which draws itself again only when it changed: a low stock order can have 200 of them.
-- All online only, like creating an order.
+- All online only, like creating an order (Stock watch offline: the dashboard's last saved copy).
   Tests: `BlazorPurchaseOrderTests`, `LowStockOrderTests` (E2E), `LowStockTests`.
 
 ### Generic name and brand (`GenericNames` in Mercurius.Shared, `GenericNameFields`)

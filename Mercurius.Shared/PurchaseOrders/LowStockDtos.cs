@@ -64,7 +64,18 @@ namespace Mercurius.Shared.PurchaseOrders
             ? Coming(item) <= item.Warning || DaysLeft(item) < LowDays
             : item.SoldOutUtc != null && item.OnOrder <= 0; // sold out, by sales that aren't in Mercurius
 
+        public static bool IsSoldOut(LowStockItemDto item) => item.Stock <= 0;
+
         public static bool SoldOutWithin(LowStockItemDto item, int months, DateTime nowUtc) => item.SoldOutUtc >= nowUtc.AddMonths(-months);
+
+        /// <summary>For a short list: the first of what sold out, then the first of what is running low. Half each, as the one is often so long that
+        /// the other would never be seen; more of one when there is less of the other.</summary>
+        public static List<LowStockItemDto> MostUrgent(List<LowStockItemDto> listed, int count)
+        {
+            var soldOut = listed.Where(IsSoldOut).ToList();
+            var runningLow = listed.Where(i => !IsSoldOut(i)).ToList();
+            return soldOut.Take(Math.Max(count / 2, count - runningLow.Count)).Concat(runningLow.Take(Math.Max(count / 2, count - soldOut.Count))).ToList();
+        }
 
         /// <summary>How long what is here and on its way lasts at the pace it sells.</summary>
         public static decimal DaysLeft(LowStockItemDto item) => Coming(item) == 0 ? 0 : Coming(item) / (item.Sold / SalesDays);

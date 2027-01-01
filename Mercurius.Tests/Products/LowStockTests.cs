@@ -229,6 +229,18 @@ namespace Mercurius.Tests.Products
         }
 
         [Theory]
+        [InlineData(159, 37, 5, 5)]
+        [InlineData(3, 37, 3, 7)]
+        [InlineData(20, 2, 8, 2)]
+        [InlineData(0, 12, 0, 10)]
+        [InlineData(2, 1, 2, 1)]
+        public void AShortList_HasBothWhatSoldOutAndWhatRunsLow(int soldOut, int runningLow, int soldOutShown, int runningLowShown)
+        {
+            var listed = Enumerable.Range(1, soldOut + runningLow).Select(n => new LowStockItemDto { ProductId = n, Stock = n <= soldOut ? 0 : 3 }).ToList();
+            Assert.Equal(Enumerable.Range(1, soldOutShown).Concat(Enumerable.Range(soldOut + 1, runningLowShown)), LowStock.MostUrgent(listed, 10).Select(i => i.ProductId));
+        }
+
+        [Theory]
         [InlineData(0, 0, 30, 0, 7, 7)]
         [InlineData(0, 0, 30, 0, 14, 14)]
         [InlineData(3, 10, 30, 0, 14, 21)] // never below its own warning

@@ -8,8 +8,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Mercurius.Services
 {
     /// <summary>
-    /// The items that sold out or are running out (<see cref="LowStock"/>), most urgent first: for "Add low stock items" on a purchase order and the
-    /// line in the bell. Every branch's sales count, as stock is counted for the business as a whole. The brands of one generic
+    /// The items that sold out or are running out (<see cref="LowStock"/>), most urgent first: for "Add low stock items" on a purchase order, the
+    /// dashboard's Stock watch and the line in the bell. Every branch's sales count, as stock is counted for the business as a whole. The brands of one generic
     /// (<see cref="GenericNames.Key"/>, in a category of generics) count as one item: customers take whichever is there.
     /// </summary>
     internal static class LowStockItems

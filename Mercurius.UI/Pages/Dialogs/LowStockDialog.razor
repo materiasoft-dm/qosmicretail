@@ -63,7 +63,7 @@
                         {
                             if (item == _items[0] || item == _firstRunningLow)
                             {
-                                <li class="lsd-heading" @key="@IsSoldOut(item)">@(IsSoldOut(item) ? "Sold out" : "Running low")</li>
+                                <li class="lsd-heading" @key="@LowStock.IsSoldOut(item)">@(LowStock.IsSoldOut(item) ? "Sold out" : "Running low")</li>
                             }
                             <li @key="item.ProductId" data-product="@item.ProductCode">
                                 <MudCheckBox T="bool" Value="@(!_unticked.Contains(item.ProductId))" ValueChanged="@(on => Choose(item.ProductId, on))" Color="Color.Primary" Class="lsd-item">
@@ -180,15 +180,13 @@
 
     private static string Describe(int days) => days switch { 7 => "1 week", 14 => "2 weeks", 30 => "1 month", _ => $"{days} days" };
 
-    private static bool IsSoldOut(LowStockItemDto item) => item.Stock <= 0;
-    private bool InChosenMonths(LowStockItemDto item) => !IsSoldOut(item) || LowStock.SoldOutWithin(item, _months, DateTime.UtcNow);
+    private bool InChosenMonths(LowStockItemDto item) => !LowStock.IsSoldOut(item) || LowStock.SoldOutWithin(item, _months, DateTime.UtcNow);
 
     private static string Why(LowStockItemDto item)
     {
         var onOrder = item.OnOrder > 0 ? $", {item.OnOrder:0.##} on order" : "";
         if (item.SoldOutUtc is not DateTime soldOut) return $"{item.Stock:0.##} left, {item.Sold:0.##} sold in {LowStock.SalesDays} days{onOrder}";
-        var day = soldOut.ToLocalTime();
-        return $"Sold out {day.ToString(day.Year == DateTime.Now.Year ? "d MMM" : "d MMM yyyy")}{(item.Sold > 0 ? $", {item.Sold:0.##} sold in the {LowStock.SalesDays} days before" : "")}{onOrder}";
+        return $"Sold out {LocalTime.FormatDay(soldOut)}{(item.Sold > 0 ? $", {item.Sold:0.##} sold in the {LowStock.SalesDays} days before" : "")}{onOrder}";
     }
 
     private void Choose(int productId, bool on)
@@ -211,13 +209,13 @@
     private void Filter()
     {
         _items = _all!.Where(i => (_supplierId == AnySupplier || (i.SupplierId ?? 0) == _supplierId) && InChosenMonths(i)).ToList();
-        _firstRunningLow = _items.FirstOrDefault(i => !IsSoldOut(i));
+        _firstRunningLow = _items.FirstOrDefault(i => !LowStock.IsSoldOut(i));
         _more.Reset();
     }
 
     private RenderFragment GroupCheckBox(bool soldOut, string name, string id)
     {
-        var group = _items.Where(i => IsSoldOut(i) == soldOut).Select(i => i.ProductId).ToList();
+        var group = _items.Where(i => LowStock.IsSoldOut(i) == soldOut).Select(i => i.ProductId).ToList();
         var chosen = group.Count(id => !_unticked.Contains(id));
         return @<MudCheckBox T="bool?" TriState="true" Value="@(chosen == 0 ? false : chosen == group.Count ? true : null)" ValueChanged="@((bool? _) => ChooseGroup(group, chosen < group.Count))"
                              Disabled="@(group.Count == 0)" Color="Color.Primary" Class="lsd-all" id="@id">

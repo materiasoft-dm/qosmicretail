@@ -15,6 +15,8 @@ public class LowStockOrderTests : BlazorTestBase
     private ILocator Headings => Dialog.Locator(".lsd-heading");
     private ILocator SoldOutIn(int months) => Dialog.Locator("[aria-labelledby='lowStockMonthsLabel']").GetByText($"{months}", new() { Exact = true });
     private ILocator Lines => Page.Locator(".po-line");
+    private ILocator StockWatch => Page.Locator("[data-widget='StockWarningWidget']");
+    private ILocator Watched => StockWatch.Locator(".widget-list li");
 
     private async Task SellAsync(int product, int quantity, int daysAgo = 1) => await ApiPostAsync("/api/sales/offline-sync", new
     {
@@ -25,7 +27,8 @@ public class LowStockOrderTests : BlazorTestBase
     public async Task WhatRunsLow_GoesOnADraft_AndIsThenNoLongerListed()
     {
         await LoginAsAdminAsync();
-        await SignInToNewBusinessAsync();
+        await SignInToNewBusinessAsync(); // to its dashboard
+        await ExpectTextAsync(StockWatch, "Nothing is running low.");
         await ApiCreateSupplierAsync("Zuellig");
         var biogesic = await ApiCreateProductAsync("Biogesic", price: 10, stock: 40, cost: 4);
         var neozep = await ApiCreateProductAsync("Neozep", price: 10, stock: 30, cost: 6);
@@ -34,8 +37,13 @@ public class LowStockOrderTests : BlazorTestBase
         await SellAsync(neozep, 30); // none left
         await SellAsync(await ApiCreateProductAsync("Tuseran", price: 10, stock: 6, cost: 1), 6, daysAgo: 130);
 
+        // The dashboard has the same items: not what never sold, nor what sold out over three months ago.
         await Page.SetViewportSizeAsync(390, 844);
         await GotoAppAsync("");
+        await ExpectTextAsync(StockWatch, "1 sold out in the last 3 months, 1 running low");
+        await ExpectCountAsync(Watched, 2);
+        await Assertions.Expect(Watched.First).ToHaveTextAsync(new Regex(@"^\s*NeozepSold out \d+ \w+( \d+)?\s*Out\s*0\s*$"));
+        await Assertions.Expect(Watched.Last).ToHaveTextAsync(new Regex(@"^\s*Biogesic37 sold in 30 days\s*Low\s*3\s*$"));
         await Page.Locator("#orderLowStock").ClickAsync();
         await ExpectCountAsync(Items, 2);
         await ExpectTextAsync(Headings.First, "Sold out");
@@ -110,7 +118,11 @@ public class LowStockOrderTests : BlazorTestBase
         await GenericAsync("Amlodipine 5mg (Hemlob)", stock: 10, sold: 10); // sold out, but there is plenty of the other
         var norvatrol = await GenericAsync("Amlodipine 5mg Tab (Norvatrol)", stock: 90, sold: 0);
 
-        await GotoAppAsync("purchase-orders/new?lowStock=true");
+        await GotoAppAsync("");
+        await ExpectTextAsync(StockWatch, "0 sold out in the last 3 months, 1 running low");
+        await ExpectCountAsync(Watched, 1);
+        await Assertions.Expect(Watched).ToHaveTextAsync(new Regex(@"^\s*Losartan 50mg60 sold in 30 days · 2 brands: Natrasol, Angel\s*Low\s*5\s*$"));
+        await Page.Locator("#orderLowStock").ClickAsync();
         await ExpectCountAsync(Items, 1);
         await ExpectTextAsync(Items.Locator(".lsd-name"), "Losartan 50mg");
         await ExpectTextAsync(Items, "5 left, 60 sold in 30 days");

@@ -77,7 +77,7 @@ namespace Mercurius.Services.Claude
             // ---- the business
             new("get_business", "Business and branch", View, "GET", "api/account/me", "The business, its branches, the branch the figures are for, and the VAT rate.") { Withhold = ["pages", "photoUrl", "welcomeBackground", "welcomePhotoUrl", "isPlatformAdmin", "databaseBackupsEnabled"] },
             new("get_dashboard", "Dashboard", View, "GET", "api/dashboard",
-                "Overview: sales today, this month and last month, targets, the last 30 days' sales per day, lowest stock, and expired or soon expiring batches.") { UsesTimeZone = true },
+                "Overview: sales today, this month and last month, targets, the last 30 days' sales per day, how many items sold out or are running low with the ten most urgent (list_low_stock has all), and expired or soon expiring batches.") { UsesTimeZone = true },
             new("get_notifications", "What is waiting", View, "GET", "api/notifications",
                 "What the bell in Mercurius lists: stock changes, stock counts and purchase orders waiting for approval, a Loyverse sync that fails, how many items are running low."),
 
