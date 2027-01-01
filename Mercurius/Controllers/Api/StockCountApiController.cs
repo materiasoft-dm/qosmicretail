@@ -10,6 +10,7 @@ using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
 using Mercurius.Shared.Adjustments;
+using Mercurius.Shared.Products;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using P = Mercurius.Common.ModuleRegistry.Pages;
@@ -62,7 +63,7 @@ namespace Mercurius.Controllers.Api
         private StockCountSheet? FindSheet(string period) =>
             _unitOfWork.Query<StockCountSheet>().FirstOrDefault(s => s.Period == period);
 
-        // filter: uncounted (default) | counted | mismatch (approvers) | all. Search: name, SKU, barcode or category.
+        // filter: uncounted (default) | counted | mismatch (approvers) | all. Search: name, SKU, barcode, category or generic name.
         // code: a scanned barcode or SKU, matched exactly.
         [HttpGet]
         public ActionResult<StockCountPageDto> Get(string period, string? search = null, string? code = null, string? filter = null,
@@ -85,31 +86,18 @@ namespace Mercurius.Controllers.Api
             var allLines = lines.Select(c => new { c.ProductId, c.Difference }).ToList()
                 .Where(l => activeIds.Contains(l.ProductId)).ToList();
 
-            var query = products;
-            if (!string.IsNullOrWhiteSpace(code))
+            var query = ((filter ?? "uncounted").ToLowerInvariant() switch
             {
-                query = query.WithCode(code);
-            }
-            else if (!string.IsNullOrWhiteSpace(search))
-            {
-                var s = search.Trim().ToLowerInvariant();
-                query = query.Where(p => (p.Name != null && p.Name.ToLower().Contains(s)) ||
-                    (p.ProductCode != null && p.ProductCode.ToLower().Contains(s)) ||
-                    (p.Barcode != null && p.Barcode.ToLower().Contains(s)) ||
-                    (p.ProductCategory != null && p.ProductCategory.Name != null && p.ProductCategory.Name.ToLower().Contains(s)));
-            }
-            query = (filter ?? "uncounted").ToLowerInvariant() switch
-            {
-                "counted" => query.Where(p => lines.Any(c => c.ProductId == p.Id)),
+                "counted" => products.Where(p => lines.Any(c => c.ProductId == p.Id)),
                 // SQLite stores decimals as text, so the comparison goes through double.
-                "mismatch" when showDiffs => query.Where(p => lines.Any(c => c.ProductId == p.Id && (double)c.Difference != 0)),
-                "all" => query,
-                _ => query.Where(p => !lines.Any(c => c.ProductId == p.Id))
-            };
+                "mismatch" when showDiffs => products.Where(p => lines.Any(c => c.ProductId == p.Id && (double)c.Difference != 0)),
+                "all" => products,
+                _ => products.Where(p => !lines.Any(c => c.ProductId == p.Id))
+            }).Search(search, code, categories: true);
 
             var total = query.Count();
-            var pageItems = query.OrderBy(p => p.Name).ThenBy(p => p.Id).Skip((page - 1) * pageSize).Take(pageSize)
-                .Select(p => new { p.Id, p.Name, p.ProductCode, p.Barcode, Category = p.ProductCategory != null ? p.ProductCategory.Name : null })
+            var pageItems = query.ThenBy(p => p.Id).Skip((page - 1) * pageSize).Take(pageSize)
+                .Select(p => new { p.Id, p.Name, p.ProductCode, p.Barcode, p.GenericName, Category = p.ProductCategory != null ? p.ProductCategory.Name : null })
                 .ToList();
 
             var ids = pageItems.Select(p => p.Id).ToList();
@@ -140,6 +128,7 @@ namespace Mercurius.Controllers.Api
                     ProductCode = p.ProductCode ?? string.Empty,
                     Barcode = string.IsNullOrWhiteSpace(p.Barcode) ? null : p.Barcode,
                     Category = p.Category,
+                    GenericNotInName = GenericNames.NotInName(p.Name, p.GenericName),
                     Count = pageLines.TryGetValue(p.Id, out var line) ? ToDto(line, names, showDiffs) : null
                 }).ToList()
             });

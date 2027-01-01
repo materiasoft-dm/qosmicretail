@@ -1,0 +1,12 @@
+@* An item's generic name, under its own name when that doesn't say it: "Febuxostat 40mg" under "Atenurix 40mg". It may be what was searched for. *@
+@inject CurrentUserState CurrentUser
+
+@if (Item.GenericNotInName is { } generic && CurrentUser.User.Business.GenericNames)
+{
+    var spaced = generic.Replace("+", " + "); // so that a long one is broken there
+    <div class="generic-line" title="@spaced">@spaced</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IProductChoice Item { get; set; } = default!;
+}

@@ -7,6 +7,7 @@ namespace Mercurius.Shared.Wholesale
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public string ProductCode { get; set; } = string.Empty;
+        public string? GenericNotInName { get; set; }
         public decimal? WholesalePrice { get; set; }
         public decimal? RetailPrice { get; set; }
         public decimal Stock { get; set; }

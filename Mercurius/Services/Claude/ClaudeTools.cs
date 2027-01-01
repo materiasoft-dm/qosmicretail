@@ -98,7 +98,7 @@ namespace Mercurius.Services.Claude
             new("list_refunds", "Refunds", View, "GET", "api/invoice-list/refunds", "Refunds made, newest first.", Search, Page, PageSize),
 
             // ---- products and stock
-            new("search_products", "Search products", View, "GET", "api/products", "Products with stock, cost, price and usual supplier. Search matches name, SKU, barcode or category.",
+            new("search_products", "Search products", View, "GET", "api/products", "Products with stock, cost, price and usual supplier. Search matches name, generic name (every brand of it), SKU, barcode or category.",
                 Search, Id("categoryId", "Only this category.", false), Id("supplierId", "Only items usually bought from this supplier. 0: items without one.", false), YesNo("lowStock", "Only active items at or below their low-stock level."),
                 new ToolArg("sort", "string", "Default name.") { Choices = ["name", "code", "cost", "price", "stock", "status"] }, Descending, Page, PageSize),
             new("get_product", "One product", View, "GET", "api/products/{id}", "Every detail of one product.", Id("id", "Product id.")),

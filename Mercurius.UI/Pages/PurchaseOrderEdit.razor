@@ -68,7 +68,7 @@ else
                              Label="Add an item" Placeholder="Name, SKU or barcode" Variant="Variant.Outlined" AdornmentIcon="@Icons.Material.Filled.Search"
                              DebounceInterval="300" MaxItems="50" Clearable="false">
                 <ItemTemplate Context="product">
-                    <div class="po-option"><span>@product.Name</span><span class="po-sku">@product.ProductCode</span></div>
+                    <div class="po-option"><span>@product.Name</span><GenericLine Item="product" /><span class="po-sku">@product.ProductCode</span></div>
                 </ItemTemplate>
                 <NoItemsTemplate>
                     <div class="pa-3 mud-text-secondary">No item matches.@(_canCreateProduct ? " Use Create new item to add it." : "")</div>

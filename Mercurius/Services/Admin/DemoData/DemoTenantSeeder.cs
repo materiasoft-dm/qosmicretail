@@ -509,6 +509,7 @@ namespace Mercurius.Services.Admin.DemoData
                     ProductCode = code,
                     Barcode = Ean13("480" + _rng.Next(1000, 9999).ToString(CultureInfo.InvariantCulture) + _rng.Next(10000, 99999).ToString(CultureInfo.InvariantCulture)),
                     Name = row.Name,
+                    GenericName = row.Generic != null ? $"{row.Generic} {row.Strength}".Trim() : null,
                     Description = row.Generic != null ? $"{row.Generic} {row.Strength}".Trim() : "",
                     ProductCategoryId = category.Id,
                     CreateDate = start.AddMinutes(serial),

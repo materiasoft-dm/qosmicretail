@@ -10,6 +10,8 @@ namespace Mercurius.Shared.Products
         int Id { get; }
         string Name { get; }
         string ProductCode { get; }
+        /// <summary>Its generic name, when the item's own name doesn't say it (GenericNames.NotInName): that may be what somebody searched for.</summary>
+        string? GenericNotInName { get; }
     }
 
     /// <summary>

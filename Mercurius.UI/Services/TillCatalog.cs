@@ -35,14 +35,7 @@ namespace Mercurius.Client.Services
             {
                 IEnumerable<OfflineProductDto> found = await _store.GetAllProductsAsync();
                 if (categoryId > 0) found = found.Where(p => p.CategoryId == categoryId);
-                if (!string.IsNullOrWhiteSpace(search))
-                {
-                    var s = search.Trim();
-                    found = found.Where(p => p.Name.Contains(s, StringComparison.OrdinalIgnoreCase)
-                        || p.ProductCode.Contains(s, StringComparison.OrdinalIgnoreCase)
-                        || (p.Barcode != null && p.Barcode.Contains(s, StringComparison.OrdinalIgnoreCase)));
-                }
-                return new(found.OrderBy(p => p.Name).Take(take).Select(ToListItem).ToList(), true);
+                return new(found.Search(search, categories: true).Take(take).Select(DeviceCatalog.ToListItem).ToList(), true);
             }
         }
 
@@ -54,7 +47,7 @@ namespace Mercurius.Client.Services
         {
             try
             {
-                if (await _store.FindProductsByCodeAsync(code) is { Count: > 0 } found) return found.Select(ToListItem).ToList();
+                if (await _store.FindProductsByCodeAsync(code) is { Count: > 0 } found) return found.Select(DeviceCatalog.ToListItem).ToList();
             }
             catch (JSException)
             {
@@ -70,20 +63,5 @@ namespace Mercurius.Client.Services
                 return new();
             }
         }
-
-        private static ProductListItemDto ToListItem(OfflineProductDto p) => new()
-        {
-            Id = p.Id,
-            ProductCode = p.ProductCode,
-            Barcode = p.Barcode,
-            Name = p.Name,
-            Category = p.Category,
-            Supplier = p.Supplier,
-            Stock = p.Stock,
-            SalePrice = p.SalePrice,
-            LowStockCount = p.LowStockCount,
-            IsActive = true,
-            GCashKind = p.GCashKind
-        };
     }
 }

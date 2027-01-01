@@ -110,6 +110,7 @@ namespace Mercurius.Shared.Shipments
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public string ProductCode { get; set; } = string.Empty;
+        public string? GenericNotInName { get; set; }
         public decimal UnitCost { get; set; }
         public decimal UnitSalePrice { get; set; }
     }

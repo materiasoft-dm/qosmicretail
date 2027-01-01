@@ -30,7 +30,7 @@
    scrolling on phones. What's typed is kept in the address (?q=&category=&supplier=) so going into a product and back
    returns to the same results. *@
 <div class="prod-toolbar" id="productFilters">
-    <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Placeholder="Name, SKU, barcode or category" Variant="Variant.Outlined"
+    <MudTextField T="string" Value="_search" ValueChanged="OnSearchChanged" Placeholder="@(CurrentUser.User.Business.GenericNames ? "Name, generic name, SKU, barcode or category" : "Name, SKU, barcode or category")" Variant="Variant.Outlined"
                   Immediate="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Clearable="true"
                   Margin="Margin.Dense" Class="prod-search" aria-label="Search name, SKU, barcode or category"
                   InputMode="InputMode.search" InputId="productSearch" />
@@ -95,6 +95,7 @@
             <MudTd DataLabel="SKU" Class="prod-col cell-nowrap">@context.ProductCode</MudTd>
             <MudTd DataLabel="Name" Class="prod-col">
                 <div>@context.Name</div>
+                <GenericLine Item="context" />
                 @if (!string.IsNullOrEmpty(context.Barcode))
                 {
                     <MudText Typo="Typo.caption" Class="mud-text-secondary">Barcode @context.Barcode</MudText>
@@ -132,6 +133,7 @@
                 <div class="prod-card @(context.IsActive ? "" : "prod-card-inactive")" data-testid="product-card">
                     <div class="prod-card-main">
                         <div class="prod-card-name">@context.Name</div>
+                        <GenericLine Item="context" />
                         <div class="prod-card-meta">
                             @foreach (var (text, first) in new[] { context.ProductCode, context.Category, context.Supplier }.Where(t => !string.IsNullOrEmpty(t)).Select((t, i) => (t, i == 0)))
                             {
@@ -267,14 +269,7 @@
         IEnumerable<OfflineProductDto> filtered = offline;
         if (_categoryId > 0) filtered = filtered.Where(p => p.CategoryId == _categoryId);
         if (_supplierId is int supplier) filtered = filtered.Where(p => (p.SupplierId ?? 0) == supplier);
-        if (!string.IsNullOrWhiteSpace(_search))
-        {
-            var s = _search.Trim();
-            filtered = filtered.Where(p => p.Name.Contains(s, StringComparison.OrdinalIgnoreCase)
-                || p.ProductCode.Contains(s, StringComparison.OrdinalIgnoreCase)
-                || (p.Barcode != null && p.Barcode.Contains(s, StringComparison.OrdinalIgnoreCase))
-                || (p.Category != null && p.Category.Contains(s, StringComparison.OrdinalIgnoreCase)));
-        }
+        filtered = filtered.Search(_search, categories: true);
         var (sortBy, desc) = EffectiveSort(state);
         filtered = (sortBy ?? string.Empty) switch
         {
@@ -290,8 +285,7 @@
         {
             TotalItems = list.Count,
             Items = list.Skip(page * state.PageSize).Take(state.PageSize)
-                .Select(p => new ProductListItemDto { Id = p.Id, ProductCode = p.ProductCode, Barcode = p.Barcode, Name = p.Name, Category = p.Category, Supplier = p.Supplier, Stock = p.Stock, SalePrice = p.SalePrice, LowStockCount = p.LowStockCount, IsActive = true })
-                .ToList()
+                .Select(DeviceCatalog.ToListItem).ToList()
         };
     }
 

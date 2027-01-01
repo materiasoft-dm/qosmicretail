@@ -1,0 +1,7 @@
+@* An item in the list under a search box. *@
+<div>@Item.Name (@Item.ProductCode)</div>
+<GenericLine Item="Item" />
+
+@code {
+    [Parameter, EditorRequired] public IProductChoice Item { get; set; } = default!;
+}

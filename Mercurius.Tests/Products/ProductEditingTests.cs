@@ -227,6 +227,55 @@ namespace Mercurius.Tests.Products
             Assert.Equal("Old", Found("4800777", activeOnly: false));
         }
 
+        // ------------------------------------------------------------------ generic name
+
+        [Fact]
+        public void ASearch_FindsEveryBrandOfAGeneric_TheItemsThatSayItFirst()
+        {
+            _context.Products.Find(_product)!.GenericName = "Paracetamol 500mg";
+            _context.Products.Add(new Product { TenantId = TestTenantContext.DefaultTenantId, Name = "Paracetamol 500mg (Rapidol)", ProductCode = "R1", GenericName = "Paracetamol 500mg", BrandName = "Rapidol", IsActive = true });
+            _context.Products.Add(new Product { TenantId = TestTenantContext.DefaultTenantId, Name = "Aspilet 80mg", ProductCode = "A1", GenericName = "Aspirin 80mg", BrandName = "Aspilet", IsActive = true });
+            _context.SaveChanges();
+            string Found(string? sort) => string.Join(",", Assert.IsType<ProductListResultDto>(Assert.IsType<OkObjectResult>(Products(P.PRODUCTS_INDEX).Get(search: "paracetamol", sort: sort).Result).Value)
+                .Items.Select(i => $"{i.ProductCode} {i.GenericNotInName}".Trim()));
+
+            Assert.Equal("R1,10023 Paracetamol 500mg", Found(null));
+            Assert.Equal("10023 Paracetamol 500mg,R1", Found("name"));
+        }
+
+        [Fact]
+        public async Task AGenericNameInTheCategorysOwnField_IsOnTheItemToo()
+        {
+            var category = new ProductCategory { TenantId = TestTenantContext.DefaultTenantId, Name = "Antibiotics" };
+            _context.Add(category);
+            _context.SaveChanges();
+            var field = new CategoryField { TenantId = TestTenantContext.DefaultTenantId, CategoryId = category.Id, FieldName = GenericNames.CategoryField };
+            _context.Add(field);
+            _context.SaveChanges();
+            string? GenericName(int id) => _context.Products.AsNoTracking().Single(p => p.Id == id).GenericName;
+
+            var item = Assert.IsType<CreatedProductDto>(Assert.IsType<OkObjectResult>(await Products(P.PRODUCTS_CREATE).Create(new CreateProductRequest
+            {
+                ProductCode = "20001", Name = "Zenith", ProductCategoryId = category.Id, CustomFieldValues = new() { [field.Id] = " Azithromycin 500mg " }
+            })).Value);
+            Assert.Equal("Azithromycin 500mg", GenericName(item.Id));
+
+            foreach (var (typed, expected) in new[] { ("Azithromycin", "Azithromycin"), ("", "") })
+            {
+                Assert.IsType<OkResult>(await Products(P.PRODUCTS_EDIT).Update(item.Id, new UpdateProductRequest
+                {
+                    ProductCode = "20001", Name = "Zenith", ProductCategoryId = category.Id, IsActive = true, CustomFieldValues = new() { [field.Id] = typed }
+                }));
+                Assert.Equal(expected, GenericName(item.Id));
+            }
+            // Empty there, and always was: what the item's own name says stays.
+            var known = Assert.IsType<CreatedProductDto>(Assert.IsType<OkObjectResult>(await Products(P.PRODUCTS_CREATE).Create(new CreateProductRequest
+            {
+                ProductCode = "20002", Name = "Himox 500mg", ProductCategoryId = category.Id, CustomFieldValues = new() { [field.Id] = "" }
+            })).Value);
+            Assert.Equal("Amoxicillin 500mg", GenericName(known.Id));
+        }
+
         // ------------------------------------------------------------------ cost
 
         [Fact]

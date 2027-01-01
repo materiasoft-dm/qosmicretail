@@ -6,6 +6,7 @@ namespace Mercurius.Shared.Products
         public string ProductCode { get; set; } = string.Empty;
         public string? Barcode { get; set; }
         public string Name { get; set; } = string.Empty;
+        public string? GenericNotInName { get; set; }
         public string? Category { get; set; }
         // Where it is usually bought: its own supplier, or its category's.
         public string? Supplier { get; set; }

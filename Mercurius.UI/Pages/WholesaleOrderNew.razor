@@ -35,7 +35,9 @@
             <MudItem xs="12" md="5">
                 <MudAutocomplete T="WholesaleProductOptionDto" @bind-Value="line.Product" SearchFunc="SearchProductsAsync" ToStringFunc="DescribeProduct"
                                  Label="@($"Product {number}")" Placeholder="Type a name, SKU or barcode" Variant="Variant.Outlined"
-                                 DebounceInterval="300" MaxItems="50" ResetValueOnEmptyText="true" Dense="true" />
+                                 DebounceInterval="300" MaxItems="50" ResetValueOnEmptyText="true" Dense="true">
+                    <ItemTemplate Context="item"><ItemOption Item="item" /></ItemTemplate>
+                </MudAutocomplete>
             </MudItem>
             <MudItem xs="4" md="2">
                 <MudNumericField T="decimal" @bind-Value="line.Quantity" Label="Quantity" Min="0" Format="0.##" Variant="Variant.Outlined" HideSpinButtons="true" />

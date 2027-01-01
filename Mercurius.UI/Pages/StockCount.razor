@@ -143,6 +143,7 @@ else
             <MudPaper @key="item.ProductId" Class="@($"sc-row {(row.Line != null ? "sc-row-done" : "")} {(row.Queued ? "sc-row-queued" : "")}")" Elevation="1" data-testid="count-row" data-product-id="@item.ProductId">
                 <div class="sc-item">
                     <div class="sc-name">@item.Name</div>
+                    <GenericLine Item="item" />
                     <div class="sc-meta">
                         @foreach (var part in Meta(item))
                         {
@@ -430,16 +431,7 @@ else
     {
         _offline = true;
         var all = await OfflineStore.GetAllProductsAsync();
-        IEnumerable<OfflineProductDto> filtered = all.Where(p => !GCashItems.IsGCash(p.GCashKind));
-        if (!string.IsNullOrWhiteSpace(_search))
-        {
-            var s = _search.Trim();
-            filtered = filtered.Where(p => p.Name.Contains(s, StringComparison.OrdinalIgnoreCase)
-                || p.ProductCode.Contains(s, StringComparison.OrdinalIgnoreCase)
-                || (p.Barcode != null && p.Barcode.Contains(s, StringComparison.OrdinalIgnoreCase))
-                || (p.Category != null && p.Category.Contains(s, StringComparison.OrdinalIgnoreCase)));
-        }
-        var list = filtered.OrderBy(p => p.Name).ToList();
+        var list = all.Where(p => !GCashItems.IsGCash(p.GCashKind)).Search(_search, categories: true).ToList();
         _total = list.Count;
         var pageItems = list.Skip((_page - 1) * PageSize).Take(PageSize)
             .Select(ToItem)
@@ -448,7 +440,7 @@ else
     }
 
     private static StockCountItemDto ToItem(OfflineProductDto p) =>
-        new() { ProductId = p.Id, Name = p.Name, ProductCode = p.ProductCode, Barcode = p.Barcode, Category = p.Category };
+        new() { ProductId = p.Id, Name = p.Name, ProductCode = p.ProductCode, Barcode = p.Barcode, Category = p.Category, GenericNotInName = GenericNames.NotInName(p.Name, p.GenericName) };
 
     private async Task OnSearchChanged(string? value)
     {

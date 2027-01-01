@@ -95,6 +95,8 @@ namespace Mercurius.Controllers.Api
                     ProductCode = p.ProductCode ?? string.Empty,
                     Barcode = p.Barcode,
                     Name = p.Name ?? string.Empty,
+                    GenericName = p.GenericName,
+                    BrandName = p.BrandName,
                     CategoryId = p.ProductCategoryId,
                     Category = p.ProductCategory != null ? p.ProductCategory.Name : null,
                     SupplierId = p.SupplierId ?? p.ProductCategory!.SupplierId,

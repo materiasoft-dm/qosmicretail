@@ -52,6 +52,7 @@ namespace Mercurius.Controllers.Api
         // ------------------------------------------------------------------ list
 
         // code: a scanned barcode or SKU, matched exactly. supplierId: usually bought from this one; 0 for the items without a supplier.
+        // Without a sort, what a search finds best comes first (ProductTextSearch).
         [HttpGet]
         public ActionResult<ProductListResultDto> Get(
             string? search = null,
@@ -73,19 +74,6 @@ namespace Mercurius.Controllers.Api
 
             var query = _unitOfWork.Query<Product>();
             if (activeOnly) query = query.Where(p => p.IsActive);
-            if (!string.IsNullOrWhiteSpace(code))
-            {
-                query = query.WithCode(code);
-            }
-            else if (!string.IsNullOrWhiteSpace(search))
-            {
-                var s = search.Trim().ToLowerInvariant();
-                query = query.Where(p =>
-                    (p.Name != null && p.Name.ToLower().Contains(s)) ||
-                    (p.ProductCode != null && p.ProductCode.ToLower().Contains(s)) ||
-                    (p.Barcode != null && p.Barcode.ToLower().Contains(s)) ||
-                    (p.ProductCategory != null && p.ProductCategory.Name != null && p.ProductCategory.Name.ToLower().Contains(s)));
-            }
             if (categoryId.HasValue && categoryId.Value > 0)
             {
                 query = query.Where(p => p.ProductCategoryId == categoryId.Value);
@@ -98,18 +86,20 @@ namespace Mercurius.Controllers.Api
                 query = query.Where(p => p.IsActive && (p.GCashKind == null || p.GCashKind == 0) && p.CurrentStock <= p.LowStockCount);
             }
 
-            var total = query.Count();
+            var found = query.Search(search, code, categories: true);
+            var total = found.Count();
             var seesCost = User.SeesCost();
             // Decimal sort keys are cast to double: SQLite can't ORDER BY a decimal column at
             // all (NotSupportedException), and the precision lost is irrelevant for ordering.
             IOrderedQueryable<Product> ordered = (sort ?? string.Empty).ToLowerInvariant() switch
             {
-                "code" => desc ? query.OrderByDescending(p => p.ProductCode) : query.OrderBy(p => p.ProductCode),
-                "cost" when seesCost => desc ? query.OrderByDescending(p => (double?)p.CurrentCostPrice) : query.OrderBy(p => (double?)p.CurrentCostPrice),
-                "price" => desc ? query.OrderByDescending(p => (double?)p.CurrentSalePrice) : query.OrderBy(p => (double?)p.CurrentSalePrice),
-                "stock" => desc ? query.OrderByDescending(p => (double)p.CurrentStock) : query.OrderBy(p => (double)p.CurrentStock),
-                "status" => desc ? query.OrderByDescending(p => p.IsActive) : query.OrderBy(p => p.IsActive),
-                _ => desc ? query.OrderByDescending(p => p.Name) : query.OrderBy(p => p.Name)
+                "code" => desc ? found.OrderByDescending(p => p.ProductCode) : found.OrderBy(p => p.ProductCode),
+                "cost" when seesCost => desc ? found.OrderByDescending(p => (double?)p.CurrentCostPrice) : found.OrderBy(p => (double?)p.CurrentCostPrice),
+                "price" => desc ? found.OrderByDescending(p => (double?)p.CurrentSalePrice) : found.OrderBy(p => (double?)p.CurrentSalePrice),
+                "stock" => desc ? found.OrderByDescending(p => (double)p.CurrentStock) : found.OrderBy(p => (double)p.CurrentStock),
+                "status" => desc ? found.OrderByDescending(p => p.IsActive) : found.OrderBy(p => p.IsActive),
+                "" => found,
+                _ => desc ? found.OrderByDescending(p => p.Name) : found.OrderBy(p => p.Name)
             };
             var pageItems = ordered.ThenBy(p => p.Id)
                 .Skip((page - 1) * pageSize)
@@ -131,6 +121,7 @@ namespace Mercurius.Controllers.Api
                     ProductCode = p.ProductCode ?? string.Empty,
                     Barcode = p.Barcode,
                     Name = p.Name ?? string.Empty,
+                    GenericNotInName = GenericNames.NotInName(p.Name, p.GenericName),
                     Category = category?.Name,
                     Supplier = suppliers.GetValueOrDefault(p.SupplierId ?? category?.SupplierId ?? 0),
                     Stock = p.CurrentStock,
@@ -179,7 +170,7 @@ namespace Mercurius.Controllers.Api
                 CreateDate = DateTime.UtcNow,
                 CreatedBy = CurrentUserId
             };
-            SetGenericName(product, "", request.GenericName, request.BrandName);
+            SetGenericName(product, "", request.GenericName ?? InCategoryField(product, request.CustomFieldValues), request.BrandName);
             await _unitOfWork.Repository<Product>().AddAsync(product, ct);
             await _unitOfWork.SaveChangesAsync(ct);
 
@@ -259,7 +250,7 @@ namespace Mercurius.Controllers.Api
             product.Description = request.Description ?? string.Empty;
             product.ProductCategoryId = request.ProductCategoryId;
             product.SupplierId = UsualSuppliers.Chosen(request.SupplierId, product.SupplierId);
-            SetGenericName(product, oldName, request.GenericName, request.BrandName);
+            SetGenericName(product, oldName, request.GenericName ?? InCategoryField(product, request.CustomFieldValues), request.BrandName);
             product.CurrentCostPrice = request.CurrentCostPrice;
             product.MarkUpPercentage = request.MarkUpPercentage;
             if (request.BaseSalePrice is not decimal shown)
@@ -389,6 +380,17 @@ namespace Mercurius.Controllers.Api
                 _unitOfWork.Query<ProductCategory>().Where(c => c.Id == product.ProductCategoryId).Select(c => c.Name).FirstOrDefault());
             if (genericName != null) product.GenericName = GenericNameFields.Typed(genericName);
             if (brandName != null) product.BrandName = GenericNameFields.Typed(brandName);
+        }
+
+        // Some categories have a field of their own for the generic name. Kept on the item as well: that is what searches look at.
+        private string? InCategoryField(Product product, Dictionary<int, string?>? values)
+        {
+            if (values is not { Count: > 0 }) return null;
+            var field = _unitOfWork.Query<CategoryField>().Where(f => f.CategoryId == product.ProductCategoryId && f.IsActive && f.FieldName == GenericNames.CategoryField)
+                .Select(f => f.Id).FirstOrDefault();
+            if (values.GetValueOrDefault(field) is { } typed && !string.IsNullOrWhiteSpace(typed)) return typed;
+            var emptied = _unitOfWork.Query<ProductField>().Any(f => f.ProductId == product.Id && f.CategoryFieldId == field && f.IsActive && f.Value == product.GenericName);
+            return emptied ? "" : null;
         }
 
         // A price someone typed. The till charges the batch's own price, so it has to reach the batches too: on the product alone,

@@ -250,7 +250,7 @@
     private ProductDetailDto P => Draft.Product;
     private bool IsNew => P.Id <= 0;
     // Some of a pharmacy's starter categories have a field of their own for it.
-    private bool ShowsGenericName => CurrentUser.User.Business.GenericNames && P.CustomFields.All(f => f.FieldName != "GenericName");
+    private bool ShowsGenericName => CurrentUser.User.Business.GenericNames && P.CustomFields.All(f => f.FieldName != GenericNames.CategoryField);
     private string? CategorySupplier => _categories.FirstOrDefault(c => c.Id == P.ProductCategoryId)?.SupplierName;
     private string? PhotoSrc => Draft.Photo?.DataUrl ?? _savedPhotoSrc;
     private string QrUrl => $"/api/products/{P.Id}/qrcode";

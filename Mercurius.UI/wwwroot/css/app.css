@@ -453,6 +453,29 @@ code {
         transform: translateY(1px);
     }
 
+/* An item's generic name under its own name (Layout/GenericLine.razor). */
+.generic-line {
+    color: var(--mud-palette-text-secondary);
+    font-size: .8rem;
+    font-weight: 400;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+/* Not cut off after one line: the brands of a generic differ at the end of their names, "Febuxostat 40mg (Neogout)". */
+.sell-name, .sell-card .generic-line {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-height: 1.35;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+.sell-name {
+    -webkit-line-clamp: 3;
+}
+
 /* Respect "reduce motion". */
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {

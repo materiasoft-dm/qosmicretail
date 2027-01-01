@@ -8,7 +8,9 @@
             <MudItem xs="12">
                 <MudAutocomplete T="ProductOptionDto" @bind-Value="_product" SearchFunc="SearchProductsAsync" ToStringFunc="DescribeProduct"
                                  Label="Product" Placeholder="Type a name or SKU" Variant="Variant.Outlined" AutoFocus="true"
-                                 DebounceInterval="300" MaxItems="50" ResetValueOnEmptyText="true" Dense="true" />
+                                 DebounceInterval="300" MaxItems="50" ResetValueOnEmptyText="true" Dense="true">
+                    <ItemTemplate Context="item"><ItemOption Item="item" /></ItemTemplate>
+                </MudAutocomplete>
             </MudItem>
             <MudItem xs="12" sm="6">
                 <MudSelect T="int" @bind-Value="_reasonId" Label="Reason" Variant="Variant.Outlined">
@@ -71,11 +73,7 @@
         catch (HttpRequestException)
         {
             // Offline: this device's copy of the catalog, like the till. The adjustment itself is queued.
-            var term = value?.Trim() ?? string.Empty;
-            return (await OfflineStore.GetAllProductsAsync())
-                .Where(p => p.Name.Contains(term, StringComparison.OrdinalIgnoreCase) || p.ProductCode.Contains(term, StringComparison.OrdinalIgnoreCase))
-                .OrderBy(p => p.Name).Take(50)
-                .Select(ToOption);
+            return (await OfflineStore.GetAllProductsAsync()).Search(value).Take(50).Select(ToOption);
         }
     }
 
@@ -91,7 +89,8 @@
         }
     }
 
-    private static ProductOptionDto ToOption(OfflineProductDto p) => new() { Id = p.Id, Name = p.Name, ProductCode = p.ProductCode };
+    private static ProductOptionDto ToOption(OfflineProductDto p) =>
+        new() { Id = p.Id, Name = p.Name, ProductCode = p.ProductCode, GenericNotInName = GenericNames.NotInName(p.Name, p.GenericName) };
 
     private static string DescribeProduct(ProductOptionDto? product) =>
         product == null ? string.Empty : $"{product.Name} ({product.ProductCode})";

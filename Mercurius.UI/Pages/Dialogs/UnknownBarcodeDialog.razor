@@ -25,6 +25,7 @@
                             <MudRadio T="int" Value="item.Id" Color="Color.Primary" Disabled="@(HasBarcode(item) && !_mayReplace)">
                                 <span class="ubd-item">
                                     <span class="ubd-name">@item.Name</span>
+                                    <GenericLine Item="item" />
                                     <span class="ubd-help">@Describe(item)</span>
                                 </span>
                             </MudRadio>

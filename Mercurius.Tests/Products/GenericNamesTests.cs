@@ -39,6 +39,38 @@ namespace Mercurius.Tests.Products
         [InlineData(null)]
         public void Split_LeavesOtherCategoriesAlone(string? category) => Assert.Equal((null, null), GenericNames.Split("Trust Condom 50mg (Strawberry)", category));
 
+        // Looked up (KnownBrands), so it doesn't matter which category the item is in.
+        [Theory]
+        [InlineData("Atenurix 40mg", "Febuxostat 40mg", "Atenurix")]
+        [InlineData("Biogesic 120mg 60ml (2-6y.o)", "Paracetamol 120mg 60ml", "Biogesic")]
+        [InlineData("Biogesic Drops 100mg 15ml", "Paracetamol 100mg Drops 15ml", "Biogesic")]
+        [InlineData("Tempra syrup 60ml (1-5y.o)", "Paracetamol Syrup 60ml", "Tempra")]
+        [InlineData("Betadine Antiseptic 7.5ml", "Povidone-Iodine 7.5ml", "Betadine")]
+        [InlineData("Bactidol Ichy Cough Relief 50ml", "Ammonium Chloride+Diphenhydramine Syrup 125mg/12.5mg/5ml 50ml", "Bactidol")]
+        [InlineData("Kremil S", "Aluminum Magnesium+Simeticone", "Kremil S")]
+        [InlineData("Kremil-S Advance", "Famotidine+Calcium Carbonate+Magnesium Hydroxide", "Kremil-S Advance")] // something else under nearly the same name
+        [InlineData("Neozep Forte", "Paracetamol+Phenylephrine+Chlorphenamine", "Neozep")]
+        [InlineData("Neozep Forte + Zinc", "Paracetamol+Phenylephrine+Chlorphenamine+Zinc", "Neozep Forte")]
+        [InlineData("Tempra Cool Fever (Kids)", null, null)] // a plaster
+        [InlineData("Bactidol Extra Lozenges (Orange) 8s", null, null)]
+        [InlineData("Betadine Feminine Wash 100ml", null, null)]
+        [InlineData("Tempranillo", null, null)]
+        public void Split_KnowsWhatIsInTheBrandedMedicines(string name, string? generic, string? brand)
+        {
+            foreach (var category in new[] { "Branded Cap/Tab", null }) Assert.Equal((generic, brand), GenericNames.Split(name, category));
+        }
+
+        [Theory]
+        [InlineData("Atenurix 40mg", "Febuxostat 40mg", true)]
+        [InlineData("Ceelin Plus Drops 15ml", "Ascorbic Acid+Zinc Drops 15ml", true)]
+        [InlineData("Restime Chewable Tabs (SIMETICONE)", "Simeticone Chewable", false)]
+        [InlineData("Losartan 50mg (Natrasol)", "Losartan 50mg", false)]
+        [InlineData("Co-Amox 1g", "Co-Amoxiclav 1g", false)]
+        [InlineData("Cetirizine (Alnix)", "Cetirizine 10 mg Tablet", false)]
+        [InlineData("Biogesic", "", false)]
+        [InlineData("Biogesic", null, false)]
+        public void NotInName_IsWhatTheItemsOwnNameDoesntSay(string name, string? generic, bool shown) => Assert.Equal(shown ? generic : null, GenericNames.NotInName(name, generic));
+
         [Theory]
         [InlineData("Losartan 50mg", "LOSARTAN 50 mg.")]
         [InlineData("Cetirizine 10mg", "Cetirizine 10mg Tablet")]
@@ -90,20 +122,34 @@ namespace Mercurius.Tests.Products
             using var context = new MercuriusDbContext(new DbContextOptionsBuilder<MercuriusDbContext>().UseSqlite(connection).Options, TestTenantContext.Instance);
             context.Database.EnsureCreated();
             const int one = TestTenantContext.DefaultTenantId, two = one + 1;
-            context.AddRange(new ProductCategory { Id = 1, TenantId = one, Name = Generics }, new ProductCategory { Id = 2, TenantId = one, Name = "Branded" });
+            context.AddRange(new ProductCategory { Id = 1, TenantId = one, Name = Generics }, new ProductCategory { Id = 2, TenantId = one, Name = "Branded" },
+                new CategoryField { Id = 1, TenantId = one, CategoryId = 2, FieldName = GenericNames.CategoryField }, new CategoryField { Id = 2, TenantId = one, CategoryId = 2, FieldName = "Strength" });
             context.SaveChanges();
-            context.Database.ExecuteSql($"INSERT INTO ProductCategories (Id, TenantId, Name, IsActive, CreatedDate, CreatedBy) VALUES (3, {two}, 'Generic Syrup', 1, '2026-01-01', '')");
-            foreach (var (id, category, name) in new[] { (1, 1, "Losartan 50mg (Angel)"), (2, 1, "Losartan 50mg (Goztan)"), (3, 2, "Tempra 500mg (Adult)"), (4, 1, "Gutbioflor"), (5, 1, "Clirnaze Nasal Spray (Sodium Chloride)") })
-                context.Add(new Product { Id = id, TenantId = one, ProductCategoryId = category, Name = name, ProductCode = name, GenericName = id == 2 ? "" : id == 5 ? "Clirnaze Nasal Spray" : null, BrandName = id == 5 ? "Sodium Chloride" : null });
+            var items = new (int Category, string Name, string? Generic, string? Brand, string? FilledGeneric, string? FilledBrand)[]
+            {
+                (1, "Losartan 50mg (Angel)", null, null, "Losartan 50mg", "Angel"),
+                (1, "Losartan 50mg (Goztan)", "", null, "", null), // emptied by somebody
+                (2, "Tempra 500mg (Adult)", null, null, "Paracetamol 500mg", "Tempra"),
+                (2, "Trust Condom 50mg (Strawberry)", null, null, null, null),
+                (1, "Gutbioflor", null, null, null, null),
+                (1, "Clirnaze Nasal Spray (Sodium Chloride)", "Clirnaze Nasal Spray", "Sodium Chloride", "Sodium Chloride Nasal Spray", "Clirnaze"),
+                (2, "Calpol 250mg", "Paracetamol for children", null, "Paracetamol for children", null), // typed
+                (2, "Lotencin", null, null, "Terazosin", null) // in the category's own field for it
+            };
+            context.AddRange(items.Select((i, at) => new Product { Id = at + 1, TenantId = one, ProductCategoryId = i.Category, Name = i.Name, ProductCode = i.Name, GenericName = i.Generic, BrandName = i.Brand }));
+            context.SaveChanges();
+            context.AddRange(new ProductField { ProductId = items.Length, CategoryFieldId = 1, Value = "Terazosin" }, new ProductField { ProductId = items.Length, CategoryFieldId = 2, Value = "5mg" });
             context.SaveChanges();
             context.Database.ExecuteSql($"UPDATE Products SET Version = 7");
+            context.Database.ExecuteSql($"INSERT INTO ProductCategories (Id, TenantId, Name, IsActive, CreatedDate, CreatedBy) VALUES (3, {two}, 'Generic Syrup', 1, '2026-01-01', '')");
+            context.Database.ExecuteSql($"UPDATE Products SET TenantId = {two}, ProductCategoryId = 3 WHERE Id = 1");
             context.ChangeTracker.Clear();
 
             for (var start = 0; start < 2; start++) await GenericNameFields.FillInAsync(context, NullLogger.Instance);
 
-            var items = context.Products.OrderBy(p => p.Id).Select(p => new { p.GenericName, p.BrandName, p.Version }).ToList();
-            Assert.Equal(new (string?, string?)[] { ("Losartan 50mg", "Angel"), ("", null), (null, null), (null, null), ("Sodium Chloride Nasal Spray", "Clirnaze") }, items.Select(i => (i.GenericName, i.BrandName)));
-            Assert.All(items, i => Assert.Equal(7, i.Version));
+            var filled = context.Products.IgnoreQueryFilters().OrderBy(p => p.Id).Select(p => new { p.GenericName, p.BrandName, p.Version }).ToList();
+            Assert.Equal(items.Select(i => (i.FilledGeneric, i.FilledBrand)), filled.Select(i => (i.GenericName, i.BrandName)));
+            Assert.All(filled, i => Assert.Equal(7, i.Version));
         }
     }
 }

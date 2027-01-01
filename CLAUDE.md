@@ -364,7 +364,7 @@ Install page `/install`) and keeps working without a connection. Pieces:
   **Keep theirs** (discard). An edit made online hits the same check.
 - **Offline reading** works for what this browser has already opened online (pages and API GETs are saved
   by the service worker as they're used) and for the till (device catalog). A page or record never opened
-  online shows "This page needs a connection". The Products list searches the device catalog offline (name, SKU, barcode, category; active products, no cost). The Outbox does not yet show pending changes inside the
+  online shows "This page needs a connection". The Products list searches the device catalog offline (name, generic name, SKU, barcode, category; active products, no cost). The Outbox does not yet show pending changes inside the
   lists/records they affect (e.g. an offline customer isn't in the customers list until sent).
 
 **Still to build:** saving the data of recent invoices, customers, suppliers and purchase orders in the background on
@@ -611,14 +611,21 @@ On this page somebody says which of those were a delivery. It needs `SHIPMENT_CR
 
 - `Product.GenericName` ("Losartan 50mg", with strength and form) and `BrandName` ("Natrasol"), next to the item's name, which stays Loyverse's. Null: nobody has
   said; "": somebody emptied it. Only shown for businesses with `BusinessTypeInfo.GenericNames` (pharmacies).
-- **They are taken out of the name** ("Losartan 50mg (Natrasol)") only in a category with "generic" in its name, and follow it when it changes, until somebody
-  types something else: `GenericNameFields.FollowName` in the Loyverse sync, the CSV import and the product API. Items from before are filled in at start (`FillInAsync`).
-- **Brands whose name doesn't say what is in them** ("Symdex-D") are listed in `KnownBrands` with their ingredients, looked up at the Philippine FDA and pharmacies. An
-  addition there is filled in at the next start. Look a brand up, never guess: Com-B Forte has paracetamol in it.
+- **They come from the item's name** and follow it when it changes, until somebody types something else: `GenericNameFields.FollowName` in the Loyverse sync, the
+  CSV import and the product API. In a category with "generic" in its name they are taken out of it ("Losartan 50mg (Natrasol)"). In any category, a brand whose name
+  doesn't say what is in it gets that from `KnownBrands`: `Branded` (Atenurix is febuxostat; strength and form are read from the item's name) or `Items`.
+- **What is in a brand was looked up** at the Philippine FDA, MIMS Philippines, the makers and Philippine pharmacies. Look one up, never guess: Com-B Forte has
+  paracetamol in it, and Bactidol Extra is something else than Bactidol (`Others` stay empty). An addition there is filled in at the next start (`FillInAsync`); a
+  correction isn't, as an item with the old text counts as typed: correct it on the item too.
+- Some starter categories have a field of their own for it (`GenericNames.CategoryField`), which the product form shows instead; saving keeps it on the item as well.
 - `GenericNames.Key` says whether two generic names are the same drug, strength and form, however they are written. Abbreviations and misspellings that the
   shop uses are in `SameWord`; for any other, correct the generic name on the item. Branded items are never counted together, even with a generic name typed.
-- Not searched yet in Products and on the Sell page (the item's name holds both). Migration `AddGenericAndBrandName`. Offline: edits queue like the rest of the item.
-  Tests: `GenericNamesTests`, `LowStockTests`, `LowStockOrderTests` and `LoyverseSyncTests` (E2E).
+- **Every box that searches for items finds the brands of a typed generic**: "febuxostat 40" finds Atenurix 40mg. The rule is `GenericSearch` in Mercurius.Shared: each
+  typed word begins a word of the item's name, generic name or brand, in any order, or of what else that is called ("vitamin c": ascorbic). The server
+  (`ProductTextSearch`) and the device's own catalog (`DeviceCatalog`, offline) both go by it, so **a new box uses those two**, and `<ItemOption>` or `<GenericLine>` to
+  show why an item was found. First come the items with the text in their own name, SKU or barcode, then the other brands, then mixtures; Products keeps its own sorting.
+- Migration `AddGenericAndBrandName`. Offline: edits queue like the rest of the item, and the search works in Sell, Products, the stock count and adjustments.
+  Tests: `GenericNamesTests`, `LowStockTests`, `GenericSearchTests` (unit and E2E), `LowStockOrderTests` and `LoyverseSyncTests` (E2E).
 
 ### The product page, partial edits and who sees a cost (`ProductPage`, `ProductForm`, `ProductDraft`)
 

@@ -21,17 +21,23 @@ namespace Mercurius.Services
         public static string Typed(string text) => text.Trim() is var typed && typed.Length > GenericNames.MaxLength ? typed[..GenericNames.MaxLength] : typed;
 
         /// <summary>
-        /// The items from before there were these fields, or before their brand was known (<see cref="GenericNames.IsKnownBrand"/>). Runs at every
-        /// start, for every business; after the first time there is nothing left to do.
+        /// The items from before there were these fields, or before what is in their brand was known (KnownBrands). Runs at every start, for every
+        /// business; after the first time there is nothing left to do.
         /// </summary>
         public static async Task FillInAsync(MercuriusDbContext dbContext, ILogger logger, CancellationToken ct = default)
         {
-            var items = await dbContext.Products.IgnoreQueryFilters().Where(p => p.ProductCategory.Name.ToLower().Contains("generic"))
+            var inCategoryField = (await (from value in dbContext.ProductFields
+                                          join field in dbContext.CategoryFields.IgnoreQueryFilters() on value.CategoryFieldId equals field.Id
+                                          where value.IsActive && value.Value != "" && field.FieldName == GenericNames.CategoryField
+                                          select new { value.ProductId, value.Value }).ToListAsync(ct)).ToLookup(v => v.ProductId, v => v.Value);
+            var items = await dbContext.Products.IgnoreQueryFilters()
+                .Where(p => (p.GenericName == null && p.BrandName == null) || p.ProductCategory.Name.ToLower().Contains("generic"))
                 .Select(p => new { p.Id, p.TenantId, p.Name, p.GenericName, p.BrandName, Category = p.ProductCategory.Name }).ToListAsync(ct);
             var filled = 0;
-            foreach (var item in items.Where(i => (i.GenericName == null && i.BrandName == null) || GenericNames.IsKnownBrand(i.GenericName)))
+            foreach (var item in items.Where(i => (i.GenericName == null && i.BrandName == null) || (GenericNames.IsGenericsCategory(i.Category) && GenericNames.IsKnownBrand(i.GenericName))))
             {
                 var (generic, brand) = GenericNames.Split(item.Name, item.Category);
+                if (inCategoryField[item.Id].FirstOrDefault() is { } typed) generic = Typed(typed);
                 if (generic == null || (generic, brand) == (item.GenericName, item.BrandName)) continue;
                 // Not through the audit trail: hundreds of rows, none of which somebody did.
                 filled += await dbContext.Products.IgnoreQueryFilters().Where(p => p.Id == item.Id && p.TenantId == item.TenantId && p.GenericName == item.GenericName)

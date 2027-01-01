@@ -11,6 +11,7 @@ namespace Mercurius.Shared.Common
         public int Id { get; set; }
         public string Name { get; set; } = string.Empty;
         public string ProductCode { get; set; } = string.Empty;
+        public string? GenericNotInName { get; set; }
         // Where it is usually bought. Only filled in for purchase orders.
         public int? SupplierId { get; set; }
     }

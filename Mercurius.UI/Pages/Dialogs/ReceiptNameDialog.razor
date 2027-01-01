@@ -16,7 +16,9 @@
         <MudAutocomplete T="ReceivableProductDto" @bind-Value="_product" SearchFunc="SearchAsync"
                          ToStringFunc="@(p => p == null ? string.Empty : $"{p.Name} ({p.ProductCode})")"
                          Label="Means this product" Placeholder="Type a name, SKU or barcode" Variant="Variant.Outlined"
-                         DebounceInterval="300" MaxItems="30" CoerceText="false" data-testid="receipt-name-product" />
+                         DebounceInterval="300" MaxItems="30" CoerceText="false" data-testid="receipt-name-product">
+            <ItemTemplate Context="item"><ItemOption Item="item" /></ItemTemplate>
+        </MudAutocomplete>
         @if (_error != null)
         {
             <MudAlert Severity="Severity.Error" Class="mt-3">@_error</MudAlert>

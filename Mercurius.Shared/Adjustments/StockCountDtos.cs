@@ -19,6 +19,7 @@ namespace Mercurius.Shared.Adjustments
         public int ProductId { get; set; }
         public string Name { get; set; } = string.Empty;
         public string ProductCode { get; set; } = string.Empty;
+        public string? GenericNotInName { get; set; }
         public string? Barcode { get; set; }
         public string? Category { get; set; }
         public StockCountLineDto? Count { get; set; }

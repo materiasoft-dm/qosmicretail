@@ -169,21 +169,11 @@ namespace Mercurius.Controllers.Api
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.PURCHASE_ORDERS_LIST)]
         public ActionResult<List<ProductOptionDto>> GetProducts(string? search = null, string? code = null)
         {
-            var query = _unitOfWork.Query<Product>().Where(p => p.IsActive);
-            if (!string.IsNullOrWhiteSpace(code))
-            {
-                query = query.WithCode(code);
-            }
-            else if (!string.IsNullOrWhiteSpace(search))
-            {
-                var s = search.Trim().ToLowerInvariant();
-                query = query.Where(p => (p.Name != null && p.Name.ToLower().Contains(s)) || (p.ProductCode != null && p.ProductCode.ToLower().Contains(s))
-                    || (p.Barcode != null && p.Barcode.ToLower().Contains(s)));
-            }
-            var items = query.OrderBy(p => p.Name).Take(50)
+            var items = _unitOfWork.Query<Product>().Where(p => p.IsActive).Search(search, code).Take(50)
                 .Select(p => new ProductOptionDto
                 {
-                    Id = p.Id, Name = p.Name ?? string.Empty, ProductCode = p.ProductCode ?? string.Empty, SupplierId = p.SupplierId ?? p.ProductCategory.SupplierId
+                    Id = p.Id, Name = p.Name ?? string.Empty, ProductCode = p.ProductCode ?? string.Empty, GenericNotInName = GenericNames.NotInName(p.Name, p.GenericName),
+                    SupplierId = p.SupplierId ?? p.ProductCategory.SupplierId
                 }).ToList();
             return Ok(items);
         }

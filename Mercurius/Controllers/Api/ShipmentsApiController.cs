@@ -8,6 +8,7 @@ using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
 using Mercurius.Shared.Common;
+using Mercurius.Shared.Products;
 using Mercurius.Shared.Shipments;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -350,22 +351,12 @@ namespace Mercurius.Controllers.Api
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.SHIPMENT_CREATE)]
         public ActionResult<List<ReceivableProductDto>> SearchProducts(string? search = null, string? code = null)
         {
-            var query = _unitOfWork.Query<Product>().Where(p => p.IsActive);
-            if (!string.IsNullOrWhiteSpace(code))
-            {
-                query = query.WithCode(code);
-            }
-            else if (!string.IsNullOrWhiteSpace(search))
-            {
-                var s = search.Trim().ToLowerInvariant();
-                query = query.Where(p => (p.Name != null && p.Name.ToLower().Contains(s)) || (p.ProductCode != null && p.ProductCode.ToLower().Contains(s))
-                    || (p.Barcode != null && p.Barcode.ToLower().Contains(s)));
-            }
-            return Ok(query.OrderBy(p => p.Name).Take(30).Select(p => new ReceivableProductDto
+            return Ok(_unitOfWork.Query<Product>().Where(p => p.IsActive).Search(search, code).Take(30).Select(p => new ReceivableProductDto
             {
                 Id = p.Id,
                 Name = p.Name ?? string.Empty,
                 ProductCode = p.ProductCode ?? string.Empty,
+                GenericNotInName = GenericNames.NotInName(p.Name, p.GenericName),
                 UnitCost = p.CurrentCostPrice ?? 0m,
                 UnitSalePrice = p.CurrentSalePrice ?? 0m
             }).ToList());

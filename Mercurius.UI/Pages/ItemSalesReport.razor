@@ -32,6 +32,7 @@
                          Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" id="itemPicker">
             <ItemTemplate Context="p">
                 <div>@p.Name</div>
+                <GenericLine Item="p" />
                 <div class="mud-text-secondary" style="font-size:0.75rem">@string.Join(" · ", new[] { p.ProductCode, p.Category }.Where(x => !string.IsNullOrWhiteSpace(x)))</div>
             </ItemTemplate>
         </MudAutocomplete>

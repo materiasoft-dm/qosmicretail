@@ -1,6 +1,7 @@
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
+using Mercurius.Shared.Products;
 using Mercurius.Shared.Shipments;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -69,16 +70,9 @@ namespace Mercurius.Controllers.Api
         [HttpGet("products")]
         public ActionResult<List<ReceivableProductDto>> Products([FromQuery] string? search)
         {
-            var query = _unitOfWork.Query<Product>().Where(p => p.IsActive);
-            if (!string.IsNullOrWhiteSpace(search))
+            return Ok(_unitOfWork.Query<Product>().Where(p => p.IsActive).Search(search).Take(30).Select(p => new ReceivableProductDto
             {
-                var s = search.Trim().ToLowerInvariant();
-                query = query.Where(p => (p.Name != null && p.Name.ToLower().Contains(s)) || (p.ProductCode != null && p.ProductCode.ToLower().Contains(s))
-                    || (p.Barcode != null && p.Barcode.ToLower().Contains(s)));
-            }
-            return Ok(query.OrderBy(p => p.Name).Take(30).Select(p => new ReceivableProductDto
-            {
-                Id = p.Id, Name = p.Name ?? "", ProductCode = p.ProductCode ?? "",
+                Id = p.Id, Name = p.Name ?? "", ProductCode = p.ProductCode ?? "", GenericNotInName = GenericNames.NotInName(p.Name, p.GenericName)
             }).ToList());
         }
 

@@ -10,6 +10,7 @@
                 <MudAutocomplete T="ProductOptionDto" Value="_product" ValueChanged="Choose" SearchFunc="SearchAsync" ToStringFunc="@(p => p == null ? string.Empty : $"{p.Name} ({p.ProductCode})")"
                                  Label="Item" Placeholder="Name, SKU or barcode" Variant="Variant.Outlined" AdornmentIcon="@Icons.Material.Filled.Search"
                                  DebounceInterval="300" MaxItems="50" ResetValueOnEmptyText="true">
+                    <ItemTemplate Context="item"><ItemOption Item="item" /></ItemTemplate>
                     <NoItemsTemplate><div class="pa-3 mud-text-secondary">No item matches.</div></NoItemsTemplate>
                 </MudAutocomplete>
                 @if (QuickProductDialog.Allowed(_user))
