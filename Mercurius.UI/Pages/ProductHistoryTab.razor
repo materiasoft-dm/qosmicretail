@@ -73,9 +73,9 @@ else
                     <div class="ph-body">
                         <div class="ph-head">
                             <div class="ph-title">
-                                @if (e.Link != null)
+                                @if ((e.ShipmentId is int shipment ? $"shipments/{shipment}" : e.Link) is string link)
                                 {
-                                    <a href="@e.Link">@e.Title</a>
+                                    <a href="@link">@e.Title</a>
                                 }
                                 else
                                 {

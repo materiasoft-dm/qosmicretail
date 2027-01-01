@@ -238,7 +238,8 @@ namespace Mercurius.Services
                     StockChange = stockChange,
                     Amount = r.ShowCost ? d.CostPrice : null,
                     AmountLabel = r.ShowCost ? "Unit cost" : null,
-                    Link = r.OpensShipments ? $"shipments/{d.Id}" : d.PurchaseOrderId.HasValue ? $"purchase-orders/{d.PurchaseOrderId}" : null,
+                    Link = d.PurchaseOrderId.HasValue ? $"purchase-orders/{d.PurchaseOrderId}" : r.OpensShipments ? "shipments" : null,
+                    ShipmentId = r.OpensShipments ? d.Id : null,
                     Reference = poNumber,
                     By = d.CreatedBy == Guid.Empty ? null : d.CreatedBy.ToString()
                 });
