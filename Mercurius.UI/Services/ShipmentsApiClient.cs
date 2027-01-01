@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Net.Http.Headers;
 using Microsoft.AspNetCore.Components.Forms;
@@ -13,6 +14,14 @@ namespace Mercurius.Client.Services
 
         public async Task<ListResultDto<ShipmentListItemDto>> GetAsync() =>
             await _http.GetFromJsonAsync<ListResultDto<ShipmentListItemDto>>("api/shipments") ?? new();
+
+        public async Task<ShipmentDetailDto?> GetDetailAsync(int id)
+        {
+            var response = await _http.GetAsync($"api/shipments/{id}");
+            if (response.StatusCode == HttpStatusCode.NotFound) return null;
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<ShipmentDetailDto>();
+        }
 
         public async Task<List<SupplierOptionDto>> GetSuppliersAsync() =>
             await _http.GetFromJsonAsync<List<SupplierOptionDto>>("api/shipments/suppliers") ?? new();

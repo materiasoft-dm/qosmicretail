@@ -163,6 +163,8 @@ namespace Mercurius.Services.Claude
             new("approve_purchase_order", "Approve purchase order", Risky, "POST", "api/purchase-orders/{id}/approve", "Approves an order waiting for approval.", Id("id", "Order id.")),
             new("mark_purchase_order_sent", "Mark order sent", Change, "POST", "api/purchase-orders/{id}/mark-sent", "Records that an approved order was sent to the supplier. Sends nothing itself.", Id("id", "Order id.")),
             new("list_shipments", "Deliveries", View, "GET", "api/shipments", "Deliveries recorded.") { LongList = "items" },
+            new("get_shipment", "One delivery", View, "GET", "api/shipments/{id}", "One delivery with the items that arrived: quantity, cost, sale price, batch and expiry.",
+                Id("id", "Shipment id, from list_shipments.")),
             new("receive_shipment", "Receive delivery", Risky, "POST", "api/shipments",
                 "Records a delivery that arrived. Adds its items to stock as new batches. Not for a shop that uses Loyverse, where the next sync takes that stock off again: see record_added_stock.",
                 Id("supplierId", "Supplier id."), Id("purchaseOrderId", "The order it's for, if any.", false), Text("arrivalDate", "yyyy-MM-dd. Default today."),

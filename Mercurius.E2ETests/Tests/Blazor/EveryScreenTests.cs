@@ -39,6 +39,7 @@ public class EveryScreenTests : BlazorTestBase
         new("/purchase-orders/{Id:int}", "Screen Item"),
         new("/purchase-orders/{Id:int}/edit", "Screen Item"),
         new("/shipments", "Screen Supplier"),
+        new("/shipments/{Id:int}", "Screen Item"),
         new("/shipments/added-stock", "Nothing to check"),
         new("/adjustments", "Screen Item"),
         new("/stock-approvals", "Nothing is waiting"),
@@ -172,11 +173,11 @@ public class EveryScreenTests : BlazorTestBase
         var orderLines = new[] { new { productId = product, quantity = 10, estimatedUnitCost = 5 } };
         var order = (await ApiPostAsync("/api/purchase-orders", new { supplierId = supplier, notes = "Call first", lines = orderLines })).GetProperty("id").GetInt32();
         await ApiPostAsync("/api/purchase-orders", new { draft = true, supplierId = supplier, lines = orderLines });
-        await ApiPostAsync("/api/shipments", new
+        var shipment = (await ApiPostAsync("/api/shipments", new
         {
             syncId = Guid.NewGuid(), statusId = 2, supplierId = supplier, trackingNumber = "TRK-1",
             items = new[] { new { productId = product, quantity = 5, unitCost = 5, unitSalePrice = 12.5m, batchNumber = "LOT-1", expiryDate = "2030-01-31" } }
-        });
+        })).GetProperty("id").GetInt32();
         var wholesale = (await ApiPostAsync("/api/wholesale", new
         {
             syncId = Guid.NewGuid(), customerId = customer, amountPaid = 11, lines = new[] { new { productId = product, quantity = 4 } }
@@ -190,6 +191,7 @@ public class EveryScreenTests : BlazorTestBase
             ["/medicine-batches/{ProductId:int}"] = product,
             ["/purchase-orders/{Id:int}"] = order,
             ["/purchase-orders/{Id:int}/edit"] = order,
+            ["/shipments/{Id:int}"] = shipment,
             ["/wholesale/{Id:int}"] = wholesale,
         };
     }

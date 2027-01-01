@@ -63,7 +63,8 @@ namespace Mercurius.Controllers.Api
                 .Where(k => ProductHistoryKinds.All.Contains(k)).ToHashSet();
             var result = await _history.GetAsync(new ProductHistoryService.Request(id, TenantId, kindSet, fromUtc, toUtc,
                 Math.Max(0, skip), Math.Clamp(take, 1, 200), ShowCost,
-                (await TenantBusiness.OfAsync(_unitOfWork, User, ct)).TracksExpiry), ct);
+                (await TenantBusiness.OfAsync(_unitOfWork, User, ct)).TracksExpiry,
+                OpensShipments: User.HasClaim(MercuriusClaimTypes.AccessPages, ModuleRegistry.Pages.SHIPMENT_VIEW)), ct);
             return result == null ? NotFound() : Ok(result);
         }
 

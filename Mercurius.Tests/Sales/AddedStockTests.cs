@@ -141,7 +141,8 @@ namespace Mercurius.Tests.Sales
         {
             var neozep = Item("Neozep", stock: 30);
             var request = Delivery((Typed(neozep, 30), 40, 3));
-            Task<ProductHistoryDto?> HistoryAsync() => new ProductHistoryService(_uow).GetAsync(new(neozep.Id, Business, new HashSet<string>(), null, null, 0, 50, ShowCost: true), default);
+            Task<ProductHistoryDto?> HistoryAsync(bool opensShipments = true) => new ProductHistoryService(_uow).GetAsync(
+                new(neozep.Id, Business, new HashSet<string>(), null, null, 0, 50, ShowCost: true, OpensShipments: opensShipments), default);
             Assert.Equal("Stock added", Assert.Single((await HistoryAsync())!.Events).Title);
 
             var order = (await RecordAsync(request)).Order!;
@@ -149,6 +150,8 @@ namespace Mercurius.Tests.Sales
             var delivery = Assert.Single(events, e => e.StockChange != null);
             Assert.Equal(("Received from Norvic Drugs", 30m), (delivery.Title, delivery.StockChange)); // the stock went up by what was typed in
             Assert.Contains("40 delivered", delivery.Detail);
+            Assert.Equal($"shipments/{_context.ShipmentArrivals.Single().Id}", delivery.Link);
+            Assert.Equal($"purchase-orders/{order.Id}", (await HistoryAsync(opensShipments: false))!.Events.Single(e => e.StockChange != null).Link);
             Assert.Contains(events, e => e.Link == $"purchase-orders/{order.Id}" && e.Quantity == 40);
         }
 

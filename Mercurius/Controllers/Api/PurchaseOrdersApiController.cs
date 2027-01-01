@@ -80,6 +80,9 @@ namespace Mercurius.Controllers.Api
                 SentDate = order.SentDate,
                 Notes = order.Notes,
                 FromAddedStock = new AddedStock(_unitOfWork).IsRecorded(order.Id),
+                Shipments = !Has(Mercurius.Common.ModuleRegistry.Pages.SHIPMENT_VIEW) ? new()
+                    : _unitOfWork.Query<ShipmentArrival>().Where(s => s.PurchaseOrderId == order.Id && s.IsActive).OrderBy(s => s.ShipmentArrivalDate).ThenBy(s => s.Id)
+                        .Select(s => new PurchaseOrderShipmentDto { Id = s.Id, Date = s.ShipmentArrivalDate, StatusName = s.ShipmentArrivalStatus.Name }).ToList(),
                 Items = items.Select(i => new PurchaseOrderLineDto
                 {
                     ProductId = i.ProductId,

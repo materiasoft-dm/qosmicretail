@@ -1,0 +1,230 @@
+.shp-head,
+.shp-card {
+    margin-bottom: 20px;
+    background: var(--mc-card);
+    border: 1px solid var(--mc-border);
+    border-radius: var(--mc-radius);
+    box-shadow: var(--mc-shadow);
+}
+
+.shp-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 16px 32px;
+    margin-top: 8px;
+    padding: 20px 24px;
+}
+
+.shp-head-main {
+    flex: 1 1 280px;
+    min-width: 0;
+}
+
+.shp-eyebrow {
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--mc-text-muted);
+}
+
+.shp-top {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+h1 {
+    margin: 6px 0 8px;
+    font-size: 1.65rem;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: -.01em;
+    overflow-wrap: anywhere;
+}
+
+.shp-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 18px;
+    color: var(--mc-text-secondary);
+}
+
+.shp-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.shp-meta ::deep .mud-icon-root {
+    font-size: 1.05rem;
+    color: var(--mc-text-muted);
+}
+
+.shp-head-total {
+    align-self: flex-end;
+    text-align: right;
+}
+
+.shp-total {
+    font-size: 1.65rem;
+    font-weight: 700;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+}
+
+/* The order, tracking number and notes, side by side under a line. */
+.shp-details {
+    flex: 1 0 100%;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 40px;
+    margin: 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--mc-border);
+}
+
+.shp-details dt {
+    font-size: .8rem;
+    font-weight: 400;
+    color: var(--mc-text-muted);
+}
+
+.shp-details dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.shp-notes {
+    flex: 1 1 260px;
+}
+
+.shp-notes dd {
+    white-space: pre-line;
+}
+
+.shp-card > header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid var(--mc-border);
+}
+
+h2 {
+    margin: 0;
+    font-size: 1rem;
+    font-weight: 650;
+}
+
+.shp-card > header span {
+    font-size: .82rem;
+    color: var(--mc-text-muted);
+    font-variant-numeric: tabular-nums;
+}
+
+.shp-none {
+    margin: 0;
+    padding: 20px;
+    color: var(--mc-text-secondary);
+}
+
+.shp-line {
+    display: grid;
+    grid-template-columns: var(--shp-columns);
+    gap: 12px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--mc-border);
+    font-variant-numeric: tabular-nums;
+}
+
+.shp-line:last-child {
+    border-bottom: 0;
+}
+
+.shp-line-head {
+    padding-block: 10px;
+    font-size: .72rem;
+    font-weight: 600;
+    letter-spacing: .06em;
+    text-transform: uppercase;
+    color: var(--mc-text-muted);
+    background: #fafaf9;
+}
+
+.r {
+    text-align: right;
+}
+
+.on-phone {
+    display: none;
+}
+
+.shp-name {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.shp-name a {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--mc-border-hover);
+    text-underline-offset: 3px;
+}
+
+.shp-name a:hover {
+    color: var(--mc-primary-text);
+}
+
+.shp-sub {
+    margin-top: 2px;
+    font-size: .8rem;
+    color: var(--mc-text-muted);
+    overflow-wrap: anywhere;
+}
+
+.shp-amount {
+    font-weight: 650;
+}
+
+/* An item on two lines: its name and amount, and the rest under it. */
+@media (max-width: 719.98px) {
+    .shp-line {
+        grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .shp-line-head,
+    .off-phone,
+    .shp-lines:not(.no-cost) .c-quantity {
+        display: none;
+    }
+
+    .on-phone {
+        display: block;
+    }
+}
+
+@media (max-width: 599.98px) {
+    .shp-head,
+    .shp-none {
+        padding: 16px;
+    }
+
+    .shp-top {
+        justify-content: space-between;
+    }
+
+    .shp-head-total {
+        text-align: left;
+    }
+
+    .shp-card > header {
+        padding: 14px 16px 10px;
+    }
+
+    .shp-line {
+        padding: 12px 16px;
+    }
+}

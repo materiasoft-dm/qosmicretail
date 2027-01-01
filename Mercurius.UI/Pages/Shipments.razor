@@ -5,6 +5,7 @@
 @inject IAppHost Host
 @inject ISnackbar Snackbar
 @inject CurrentUserState CurrentUser
+@inject NavigationManager Nav
 
 <PageTitle>Shipments</PageTitle>
 
@@ -216,8 +217,10 @@
 <MudTextField T="string" Value="_search" ValueChanged="@(v => { _search = v ?? string.Empty; _more.Reset(); })" Label="Search supplier, tracking #, order or status" Variant="Variant.Outlined"
               Immediate="true" DebounceInterval="200" Clearable="true" Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Class="mb-4" Style="max-width:360px;" />
 
-<MudPaper Class="pa-2" Elevation="2">
-    <MudTable Items="@(_more.Take(Visible))" Loading="@(_result is null)" Hover="true" Dense="true">
+<div class="shl-wrap">
+<MudPaper Class="pa-2 shl-paper" Elevation="2">
+    <MudTable T="ShipmentListItemDto" Items="@(_more.Take(Visible))" Loading="@(_result is null)" Hover="true" Dense="true"
+              OnRowClick="@((TableRowClickEventArgs<ShipmentListItemDto> e) => Open(e.Item))" RowStyle="@(_canOpen ? "cursor:pointer;" : "")">
         <HeaderContent>
             <MudTh>Status</MudTh>
             <MudTh>Arrival date</MudTh>
@@ -225,23 +228,54 @@
             <MudTh>Tracking #</MudTh>
             <MudTh>Order</MudTh>
             <MudTh Style="text-align:right;">Units received</MudTh>
+            @if (_canOpen)
+            {
+                <MudTh Class="shl-view"></MudTh>
+            }
+            <MudTh Class="shl-card-cell"></MudTh>
         </HeaderContent>
         <RowTemplate>
-            <MudTd DataLabel="Status"><MudChip T="string" Size="Size.Small" Color="@StatusColor(context.StatusName)">@context.StatusName</MudChip></MudTd>
-            <MudTd DataLabel="Arrival date">@LocalTime.FormatDate(context.Date)</MudTd>
-            <MudTd DataLabel="Supplier">@context.SupplierName</MudTd>
-            <MudTd DataLabel="Tracking #">@context.TrackingNumber</MudTd>
-            <MudTd DataLabel="Order">
+            <MudTd DataLabel="Status" Class="shl-col"><MudChip T="string" Size="Size.Small" Color="@ShipmentStatus.Color(context.StatusName)">@context.StatusName</MudChip></MudTd>
+            <MudTd DataLabel="Arrival date" Class="shl-col cell-nowrap">@LocalTime.FormatDate(context.Date)</MudTd>
+            <MudTd DataLabel="Supplier" Class="shl-col">@context.SupplierName</MudTd>
+            <MudTd DataLabel="Tracking #" Class="shl-col">@context.TrackingNumber</MudTd>
+            <MudTd DataLabel="Order" Class="shl-col cell-nowrap">
                 @if (context.PurchaseOrderId is int order && _canSeeOrders)
                 {
-                    <MudLink Href="@($"purchase-orders/{order}")">@context.PurchaseOrderNumber</MudLink>
+                    <span @onclick:stopPropagation="true"><MudLink Href="@($"purchase-orders/{order}")">@context.PurchaseOrderNumber</MudLink></span>
                 }
                 else
                 {
                     @context.PurchaseOrderNumber
                 }
             </MudTd>
-            <MudTd DataLabel="Units received" Style="text-align:right;">@(context.UnitsReceived > 0 ? context.UnitsReceived.ToString("0.##") : "—")</MudTd>
+            <MudTd DataLabel="Units received" Class="shl-col" Style="text-align:right;">@(context.UnitsReceived > 0 ? StockFigures.Format(context.UnitsReceived) : "—")</MudTd>
+            @if (_canOpen)
+            {
+                <MudTd Class="shl-col shl-view" @onclick:stopPropagation="true">
+                    <MudIconButton Icon="@Icons.Material.Filled.Visibility" Size="Size.Small" Href="@($"shipments/{context.Id}")" aria-label="View" />
+                </MudTd>
+            }
+            @* Phones: the whole shipment as one card (the cells above are hidden there). Tap opens it. *@
+            <MudTd Class="shl-card-cell">
+                <div class="shl-card" data-testid="shipment-card">
+                    <div class="shl-card-main">
+                        <div class="shl-card-name">@(context.SupplierName == "" ? "No supplier" : context.SupplierName)</div>
+                        <div class="shl-card-meta">@string.Join(" · ", new[] { LocalTime.FromUtc(context.Date).ToString("MMM d, yyyy"), context.TrackingNumber, context.PurchaseOrderNumber }.Where(t => t != ""))</div>
+                        <div class="shl-card-foot">
+                            <MudChip T="string" Size="Size.Small" Color="@ShipmentStatus.Color(context.StatusName)" Class="ma-0">@context.StatusName</MudChip>
+                            @if (context.UnitsReceived > 0)
+                            {
+                                <span>@StockFigures.Format(context.UnitsReceived) @(context.UnitsReceived == 1 ? "unit" : "units")</span>
+                            }
+                        </div>
+                    </div>
+                    @if (_canOpen)
+                    {
+                        <MudIcon Icon="@Icons.Material.Filled.ChevronRight" Class="shl-card-opens" />
+                    }
+                </div>
+            </MudTd>
         </RowTemplate>
         <NoRecordsContent>
             <MudText>@(_result?.Items.Count > 0 ? "No shipments match." : "No shipments yet.")</MudText>
@@ -249,6 +283,7 @@
     </MudTable>
     <InfiniteScroll Shown="_more.ShownOf(Visible)" Total="@Visible.Count" OnLoadMore="_more.LoadMoreAsync" />
 </MudPaper>
+</div>
 
 @code {
     // No pager: rows are revealed as the list is scrolled (InfiniteScroll under the table).
@@ -280,7 +315,7 @@
 
     // Off: batch numbers and expiry dates aren't asked for (the server keeps the batch without them).
     private bool TracksExpiry => CurrentUser.User.TracksExpiry;
-    private bool _canCreate, _canSeeCost, _canSeeOrders, _canCheckAdded;
+    private bool _canCreate, _canOpen, _canSeeCost, _canSeeOrders, _canCheckAdded;
     private AddedStockSummaryDto? _added;
     private ListResultDto<ShipmentListItemDto>? _result;
     private List<SupplierOptionDto> _suppliers = new();
@@ -309,6 +344,7 @@
     {
         var user = (await AuthState).User;
         _canCreate = user.Can(ModuleRegistry.Pages.SHIPMENT_CREATE);
+        _canOpen = user.Can(ModuleRegistry.Pages.SHIPMENT_VIEW);
         _canSeeCost = user.Can(ModuleRegistry.Pages.SHIPMENT_VIEW_COSTPRICE);
         _canPickReader = user.Can(ModuleRegistry.Pages.CONFIG_RECEIPT_READER);
         _canSeeOrders = user.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_LIST);
@@ -326,13 +362,10 @@
     private List<ShipmentListItemDto> Visible => (_result?.Items ?? new()).Where(s => string.IsNullOrWhiteSpace(_search)
         || new[] { s.SupplierName, s.TrackingNumber, s.PurchaseOrderNumber, s.StatusName }.Any(v => v.Contains(_search.Trim(), StringComparison.OrdinalIgnoreCase))).ToList();
 
-    private static Color StatusColor(string status) => status switch
+    private void Open(ShipmentListItemDto? shipment)
     {
-        "Received" => Color.Success,
-        "Delayed" => Color.Warning,
-        "Damaged" => Color.Error,
-        _ => Color.Info
-    };
+        if (_canOpen && shipment != null) Nav.NavigateTo($"shipments/{shipment.Id}");
+    }
 
     private async Task ShowCreateAsync(int? purchaseOrderId)
     {

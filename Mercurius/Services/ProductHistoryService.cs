@@ -68,7 +68,7 @@ namespace Mercurius.Services
         public ProductHistoryService(IUnitOfWork unitOfWork) => _unitOfWork = unitOfWork;
 
         public sealed record Request(int ProductId, int TenantId, ISet<string> Kinds, DateTime? FromUtc, DateTime? ToUtcExclusive,
-            int Skip, int Take, bool ShowCost, bool TracksExpiry = true);
+            int Skip, int Take, bool ShowCost, bool TracksExpiry = true, bool OpensShipments = true);
 
         public async Task<ProductHistoryDto?> GetAsync(Request r, CancellationToken ct)
         {
@@ -238,7 +238,7 @@ namespace Mercurius.Services
                     StockChange = stockChange,
                     Amount = r.ShowCost ? d.CostPrice : null,
                     AmountLabel = r.ShowCost ? "Unit cost" : null,
-                    Link = d.PurchaseOrderId.HasValue ? $"purchase-orders/{d.PurchaseOrderId}" : "shipments",
+                    Link = r.OpensShipments ? $"shipments/{d.Id}" : d.PurchaseOrderId.HasValue ? $"purchase-orders/{d.PurchaseOrderId}" : null,
                     Reference = poNumber,
                     By = d.CreatedBy == Guid.Empty ? null : d.CreatedBy.ToString()
                 });

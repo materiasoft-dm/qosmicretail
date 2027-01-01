@@ -43,7 +43,7 @@ public class StaffAccessTests : BlazorTestBase
 
         foreach (var page in new[]
                  {
-                     "customers", "gcash", "gcash/deposits", "products/new", "products/import", "purchase-orders", "purchase-orders/new", "shipments", "adjustments",
+                     "customers", "gcash", "gcash/deposits", "products/new", "products/import", "purchase-orders", "purchase-orders/new", "shipments", "shipments/1", "adjustments",
                      "stock-approvals", "stock-count", "wholesale", "wholesale/new", "reports/top-items", "reports/item-sales", "reports/supplier-prices", "product-categories",
                      "category-fields", "locations", "suppliers", "adjustment-reasons", "refund-reasons", "discounts", "tax", "users-admin", "roles-manager",
                      "audit-trail", "loyverse-sync", "receipt-reader", "receipt-names", "claude-connection", "appearance", "database-backups", "logs", "platform-admin"
@@ -57,7 +57,7 @@ public class StaffAccessTests : BlazorTestBase
 
         foreach (var url in new[]
                  {
-                     "customers", "purchase-orders", "shipments", "adjustments", "stock-changes", "wholesale", "users", "roles", "audit-trail", "suppliers", "platform/tenants",
+                     "customers", "purchase-orders", "shipments", "shipments/1", "adjustments", "stock-changes", "wholesale", "users", "roles", "audit-trail", "suppliers", "platform/tenants",
                      "admin/api-keys", "admin/loyverse/settings", "admin/tax", "logs", "admin/backups", "dashboard", "reports/supplier-prices"
                  })
         {

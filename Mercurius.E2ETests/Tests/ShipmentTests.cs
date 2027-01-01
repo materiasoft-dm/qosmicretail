@@ -62,6 +62,10 @@ public class ShipmentTests : BlazorTestBase
         await Assertions.Expect(shipmentRow).ToHaveCountAsync(1, new LocatorAssertionsToHaveCountOptions { Timeout = UiTimeoutMs });
         await Assertions.Expect(shipmentRow).ToContainTextAsync("Pending");
         await Assertions.Expect(shipmentRow).ToContainTextAsync("—");   // no units received
+
+        await shipmentRow.ClickAsync();
+        await ExpectTextAsync(Page.GetByTestId("shipment-header"), supplierName);
+        await ExpectTextAsync(Page.Locator("article.content"), "Nothing was added to stock.");
         await AssertNoBlazorErrorAsync();
     }
 
@@ -110,6 +114,13 @@ public class ShipmentTests : BlazorTestBase
         await Assertions.Expect(shipmentRow).ToContainTextAsync("Received");
         await Assertions.Expect(shipmentRow).ToContainTextAsync(supplierName);
         await Assertions.Expect(shipmentRow).ToContainTextAsync("25");   // units received
+
+        // Opened, it has what was typed in and who did it.
+        await shipmentRow.ClickAsync();
+        await ExpectTextAsync(Page.GetByTestId("shipment-header"), "Recorded by");
+        await ExpectTextAsync(Page.GetByTestId("shipment-total"), "₱112.50");
+        await ExpectTextAsync(Page.GetByTestId("shipment-item"), productName);
+        await Assertions.Expect(Page.GetByTestId("shipment-batch")).ToHaveTextAsync("Batch LOT-E2E-1");
 
         // ...and the stock is really on the shelf: the product now has 25 in stock, in batch LOT-E2E-1.
         await GotoAppAsync("products");

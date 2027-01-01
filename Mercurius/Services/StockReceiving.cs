@@ -22,6 +22,9 @@ namespace Mercurius.Services
         // A purchase order can be received against until it is fully received.
         public static readonly string[] ReceivablePurchaseOrderStatuses = { "Approved", "OrderSent", PurchaseOrderReceivedIncomplete };
 
+        // The number a batch gets when nobody typed one.
+        private static string MadeUpBatchNumber(int shipmentId) => $"SHP-{shipmentId}";
+
         private readonly BatchPricingService _batchPricing;
 
         public StockReceiving(BatchPricingService batchPricing)
@@ -76,7 +79,8 @@ namespace Mercurius.Services
                 await unitOfWork.Repository<MedicineBatch>().AddAsync(new MedicineBatch
                 {
                     ProductId = product.Id,
-                    BatchNumber = string.IsNullOrWhiteSpace(item.BatchNumber) ? $"SHP-{shipment.Id}" : item.BatchNumber.Trim(),
+                    StockReceiptId = shipment.Id,
+                    BatchNumber = string.IsNullOrWhiteSpace(item.BatchNumber) ? MadeUpBatchNumber(shipment.Id) : item.BatchNumber.Trim(),
                     ExpiryDate = item.ExpiryDate?.ToUniversalTime() ?? MedicineBatch.NoExpiry,
                     ReceivedDate = receivedUtc,
                     UnitCost = item.UnitCost,
@@ -102,6 +106,37 @@ namespace Mercurius.Services
                 await UpdatePurchaseOrderAsync(unitOfWork, purchaseOrder, items.Select(i => (i.ProductId, i.Quantity)), ct);
             }
             return null;
+        }
+
+        /// <summary>
+        /// The batch number and expiry date that were filled in when a shipment was received, by its line; no entry for a line without either.
+        /// </summary>
+        public static Dictionary<int, (string? Number, DateTime? Expiry)> BatchesByLine(IUnitOfWork unitOfWork, ShipmentArrival shipment,
+            IReadOnlyList<ShipmentArrivalItem> lines)
+        {
+            var productIds = lines.Select(l => l.ProductId).Distinct().ToList();
+            var batches = unitOfWork.Query<MedicineBatch>().Where(b => b.StockReceiptId == shipment.Id && productIds.Contains(b.ProductId)).OrderBy(b => b.Id).ToList();
+            if (batches.Count == 0)
+            {
+                // From before batches knew their shipment: the ones of the same moment. An item that another shipment of that moment has
+                // too is left out, as a wrong batch number is worse than none.
+                var inAnother = unitOfWork.Query<ShipmentArrivalItem>()
+                    .Where(i => i.ShipmentArrivalId != shipment.Id && i.ShipmentArrival.ShipmentArrivalDate == shipment.ShipmentArrivalDate)
+                    .Select(i => i.ProductId).ToHashSet();
+                batches = unitOfWork.Query<MedicineBatch>().Where(b => b.StockReceiptId == null && b.ReceivedDate == shipment.ShipmentArrivalDate
+                    && productIds.Contains(b.ProductId)).OrderBy(b => b.Id).ToList().Where(b => !inAnother.Contains(b.ProductId)).ToList();
+            }
+
+            var found = new Dictionary<int, (string?, DateTime?)>();
+            foreach (var line in lines)
+            {
+                if (batches.FirstOrDefault(b => b.ProductId == line.ProductId && b.InitialQuantity == line.ItemCount && b.UnitCost == line.CostPrice) is not { } batch) continue;
+                batches.Remove(batch); // an item can be on two lines, one for each batch
+                var number = batch.BatchNumber == MadeUpBatchNumber(shipment.Id) ? null : batch.BatchNumber;
+                DateTime? expiry = batch.ExpiryDate < MedicineBatch.NoExpiry.AddDays(-1) ? batch.ExpiryDate : null;
+                if (number != null || expiry != null) found[line.Id] = (number, expiry);
+            }
+            return found;
         }
 
         /// <summary>Counts what arrived towards the order's lines, and gives the order the status that follows.</summary>

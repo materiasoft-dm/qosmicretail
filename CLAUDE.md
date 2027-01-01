@@ -502,6 +502,12 @@ changed a label — don't reintroduce either.
   (`StockReceiving.ReceivablePurchaseOrderStatuses`). The "mark received" buttons are gone from the
   screens; `POST api/purchase-orders/{id}/mark-received` remains only as a label override.
 - `ShipmentArrival.SyncId` is picked when the form opens, so a double-click or retry is one shipment.
+- **Opening a shipment** (`ShipmentDetails`, `/shipments/{id}`, `GET api/shipments/{id}`, permission `SHIPMENT_VIEW`; from the list, its purchase order,
+  an item's History tab and Claude's `get_shipment`): what arrived, with unit cost only for `SHIPMENT_VIEW_COSTPRICE` and sale price only for
+  `SHIPMENT_VIEW_SALESPRICE`. Batch number and expiry are kept on the batch, not on the line: `StockReceiving.BatchesByLine` finds them by
+  `MedicineBatch.StockReceiptId` (the shipment's id), and for deliveries from before 2027, which don't have it, by the moment they were received. One that was
+  taken back (`IsActive = false`) is a 404. Migration `GrantShipmentDetails` gives the three permissions to the owner's roles. Offline: the ones opened online
+  before. Tests: `ShipmentDetailsTests` (E2E), `ReceivingTests`.
 - Receipt scanning is `POST api/shipments/receipt-scan`: staff choose/capture a JPEG, PNG, or WebP photo (the browser
   shrinks it to 2400 px JPEG first). The photo plus the product list (PO lines, else up to 4000 active products) go to
   the **business's chosen model**, which reads and matches in one step and returns each line's product id, quantity,

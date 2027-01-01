@@ -61,6 +61,16 @@ else
             <MudItem xs="6" md="2"><MudText Typo="Typo.caption" Class="mud-text-secondary">Order date</MudText><MudText>@LocalTime.FormatDate(_order.OrderDate)</MudText></MudItem>
             <MudItem xs="6" md="2"><MudText Typo="Typo.caption" Class="mud-text-secondary">Approved</MudText><MudText>@LocalTime.FormatDateTime(_order.ApprovedDate)</MudText></MudItem>
             <MudItem xs="6" md="3"><MudText Typo="Typo.caption" Class="mud-text-secondary">Sent</MudText><MudText>@LocalTime.FormatDateTime(_order.SentDate)</MudText></MudItem>
+            @if (_order.Shipments.Count > 0)
+            {
+                <MudItem xs="6" md="2">
+                    <MudText Typo="Typo.caption" Class="mud-text-secondary">@(_order.Shipments.Count == 1 ? "Shipment" : "Shipments")</MudText>
+                    @foreach (var shipment in _order.Shipments)
+                    {
+                        <div><MudLink Href="@($"shipments/{shipment.Id}")">@shipment.StatusName @LocalTime.FormatDate(shipment.Date)</MudLink></div>
+                    }
+                </MudItem>
+            }
             @if (!string.IsNullOrWhiteSpace(_order.Notes))
             {
                 <MudItem xs="12"><MudText Typo="Typo.caption" Class="mud-text-secondary">Notes</MudText><MudText Style="white-space:pre-wrap;">@_order.Notes</MudText></MudItem>

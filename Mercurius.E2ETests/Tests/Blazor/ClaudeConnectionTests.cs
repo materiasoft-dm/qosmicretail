@@ -153,8 +153,9 @@ public class ClaudeConnectionTests : BlazorTestBase
         await CallOkAsync(key, "create_purchase_order", new { supplierId = supplier, draft = false, lines = new[] { new { productId = id, quantity = 10, estimatedUnitCost = 9 } } });
         var order = (await CallOkAsync(key, "list_purchase_orders", new { search = $"Supplier {stamp}" }))["items"]![0]!["id"]!.GetValue<int>();
         await CallOkAsync(key, "approve_purchase_order", new { id = order });
-        await CallOkAsync(key, "receive_shipment", new { supplierId = supplier, purchaseOrderId = order, items = new[] { new { productId = id, quantity = 10, unitCost = 9, unitSalePrice = 20 } } });
+        var shipment = (await CallOkAsync(key, "receive_shipment", new { supplierId = supplier, purchaseOrderId = order, items = new[] { new { productId = id, quantity = 10, unitCost = 9, unitSalePrice = 20 } } }))["id"]!.GetValue<int>();
         Assert.Equal(13m, (await CallOkAsync(key, "get_product", new { id }))["currentStock"]!.GetValue<decimal>());
+        Assert.Equal(9m, (await CallOkAsync(key, "get_shipment", new { id = shipment }))["items"]![0]!["unitCost"]!.GetValue<decimal>());
 
         // Health details never reach Claude, and an edit from there doesn't wipe them.
         var customer = await Page.APIRequest.PostAsync("/api/customers", new() { DataObject = new { firstName = "Ana", lastName = stamp, allergies = "penicillin", isActive = true } });
@@ -169,7 +170,7 @@ public class ClaudeConnectionTests : BlazorTestBase
             ["get_top_items"] = new { from = today, to = today, sortBy = "netSales" },
             ["get_item_sales"] = new { productId = id, from = today, to = today },
             ["get_product_history"] = new { id }, ["get_product_batches"] = new { productId = id }, ["get_product"] = new { id },
-            ["get_stock_count"] = new { period = today[..7] }, ["get_purchase_order"] = new { id = order }, ["get_customer"] = new { id = customerId },
+            ["get_stock_count"] = new { period = today[..7] }, ["get_purchase_order"] = new { id = order }, ["get_shipment"] = new { id = shipment }, ["get_customer"] = new { id = customerId },
             ["get_sales_summary"] = new { period = "year" },
         };
         var tools = (await RpcAsync(key, "tools/list"))["tools"]!.AsArray();

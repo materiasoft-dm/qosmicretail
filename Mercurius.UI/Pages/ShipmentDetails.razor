@@ -1,0 +1,212 @@
+@page "/shipments/{Id:int}"
+@attribute [Authorize(Policy = ModuleRegistry.Pages.SHIPMENT_VIEW)]
+@inject ShipmentsApiClient Api
+
+<PageTitle>@(_shipment == null ? "Shipment" : $"Shipment: {Supplier}")</PageTitle>
+
+<BackButton Fallback="shipments" />
+
+@if (_notFound)
+{
+    <MudAlert Severity="Severity.Warning" Class="mt-2">This shipment doesn't exist, or it isn't visible to your account.</MudAlert>
+}
+else if (_failed)
+{
+    <MudAlert Severity="Severity.Warning" Class="mt-2" data-testid="shipment-load-error">
+        This shipment couldn't be loaded. Without a connection, only the ones you opened before are here.
+        <BusyButton Size="Size.Small" Variant="Variant.Text" Color="Color.Primary" Class="ml-2" OnClick="LoadAsync">Try again</BusyButton>
+    </MudAlert>
+}
+else if (_shipment is null)
+{
+    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="140px" Class="mb-5" />
+    <MudSkeleton SkeletonType="SkeletonType.Rectangle" Height="260px" />
+}
+else
+{
+    <section class="shp-head" data-testid="shipment-header">
+        <div class="shp-head-main">
+            <div class="shp-top">
+                <span class="shp-eyebrow">Shipment</span>
+                <MudChip T="string" Size="Size.Small" Color="@ShipmentStatus.Color(_shipment.StatusName)" Class="ma-0">@_shipment.StatusName</MudChip>
+            </div>
+            <h1>@Supplier</h1>
+            <div class="shp-meta">
+                <span><MudIcon Icon="@Icons.Material.Outlined.Event" />@LocalTime.FromUtc(_shipment.Date).ToString("MMM d, yyyy")</span>
+                @if (_shipment.LocationName != "")
+                {
+                    <span><MudIcon Icon="@Icons.Material.Outlined.Storefront" />@_shipment.LocationName</span>
+                }
+                @if (_shipment.RecordedBy != "")
+                {
+                    <span><MudIcon Icon="@Icons.Material.Outlined.Badge" />Recorded by @_shipment.RecordedBy</span>
+                }
+            </div>
+        </div>
+        @if (_seesCost && _shipment.Items.Count > 0)
+        {
+            <div class="shp-head-total">
+                <div class="shp-eyebrow">Total cost</div>
+                <div class="shp-total" data-testid="shipment-total">@Money.Format(_shipment.Items.Sum(i => i.Quantity * (i.UnitCost ?? 0)))</div>
+            </div>
+        }
+        @if (_shipment.PurchaseOrderNumber != "" || _shipment.TrackingNumber != "" || _shipment.Notes != "")
+        {
+            <dl class="shp-details">
+                @if (_shipment.PurchaseOrderNumber != "")
+                {
+                    <div>
+                        <dt>Purchase order</dt>
+                        <dd>
+                            @if (_opensOrders)
+                            {
+                                <MudLink Href="@($"purchase-orders/{_shipment.PurchaseOrderId}")">@_shipment.PurchaseOrderNumber</MudLink>
+                            }
+                            else
+                            {
+                                @_shipment.PurchaseOrderNumber
+                            }
+                        </dd>
+                    </div>
+                }
+                @if (_shipment.TrackingNumber != "")
+                {
+                    <div><dt>Tracking #</dt><dd>@_shipment.TrackingNumber</dd></div>
+                }
+                @if (_shipment.Notes != "")
+                {
+                    <div class="shp-notes"><dt>Notes</dt><dd>@_shipment.Notes</dd></div>
+                }
+            </dl>
+        }
+    </section>
+
+    <section class="shp-card">
+        <header>
+            <h2>Items</h2>
+            @if (_shipment.Items.Count > 0)
+            {
+                var units = _shipment.Items.Sum(i => i.Quantity);
+                <span>@_shipment.Items.Count @(_shipment.Items.Count == 1 ? "item" : "items") · @StockFigures.Format(units) @(units == 1 ? "unit" : "units")</span>
+            }
+        </header>
+        @if (_shipment.Items.Count == 0)
+        {
+            <p class="shp-none">
+                @(_shipment.StatusName == ShipmentStatus.Received ? "No items were recorded for this shipment." : "Nothing was added to stock. Only a shipment recorded as Received has items.")
+            </p>
+        }
+        else
+        {
+            @* On a phone an item is its name and amount, with the rest under it. *@
+            <div class="shp-lines @(_seesCost ? "" : "no-cost")" style="--shp-columns: @Columns" role="table" aria-label="Items in this shipment">
+                <div class="shp-line shp-line-head" role="row">
+                    <span role="columnheader">Item</span>
+                    <span role="columnheader" class="r">Quantity</span>
+                    @if (_seesCost)
+                    {
+                        <span role="columnheader" class="r">Unit cost</span>
+                    }
+                    @if (_seesPrice)
+                    {
+                        <span role="columnheader" class="r">Sells at</span>
+                    }
+                    @if (_seesCost)
+                    {
+                        <span role="columnheader" class="r">Total</span>
+                    }
+                </div>
+                @foreach (var item in _shipment.Items)
+                {
+                    <div class="shp-line" role="row" data-testid="shipment-item">
+                        <div role="cell">
+                            <div class="shp-name">
+                                @if (_opensProducts)
+                                {
+                                    <a href="@($"products/{item.ProductId}")">@item.ProductName</a>
+                                }
+                                else
+                                {
+                                    @item.ProductName
+                                }
+                            </div>
+                            @if (_seesCost || _seesPrice)
+                            {
+                                <div class="shp-sub on-phone">@Figures(item)</div>
+                            }
+                            <div class="shp-sub">@item.ProductCode</div>
+                            @if (Batch(item) is string batch)
+                            {
+                                <div class="shp-sub" data-testid="shipment-batch">@batch</div>
+                            }
+                        </div>
+                        <div role="cell" class="r c-quantity">@StockFigures.Format(item.Quantity)</div>
+                        @if (_seesCost)
+                        {
+                            <div role="cell" class="r off-phone">@Money.Format(item.UnitCost)</div>
+                        }
+                        @if (_seesPrice)
+                        {
+                            <div role="cell" class="r off-phone">@Money.Format(item.UnitSalePrice)</div>
+                        }
+                        @if (_seesCost)
+                        {
+                            <div role="cell" class="r shp-amount">@Money.Format(item.Quantity * item.UnitCost)</div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+    [CascadingParameter] private Task<AuthenticationState> AuthState { get; set; } = default!;
+
+    private ShipmentDetailDto? _shipment;
+    private bool _notFound, _failed;
+    private bool _seesCost, _seesPrice, _opensOrders, _opensProducts;
+
+    private string Columns => "minmax(0, 1fr) 90px" + (_seesCost ? " 110px" : "") + (_seesPrice ? " 110px" : "") + (_seesCost ? " 120px" : "");
+    private string Supplier => _shipment is { SupplierName.Length: > 0 } s ? s.SupplierName : "No supplier";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var user = (await AuthState).User;
+        _seesCost = user.Can(ModuleRegistry.Pages.SHIPMENT_VIEW_COSTPRICE);
+        _seesPrice = user.Can(ModuleRegistry.Pages.SHIPMENT_VIEW_SALESPRICE);
+        _opensOrders = user.Can(ModuleRegistry.Pages.PURCHASE_ORDERS_LIST);
+        _opensProducts = user.Can(ModuleRegistry.Pages.PRODUCTS_INDEX);
+        if (!RendererInfo.IsInteractive) return; // prerendering: show the loading state; the browser loads the data
+        _shipment = null;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _shipment = await Api.GetDetailAsync(Id);
+            _notFound = _shipment == null;
+            _failed = false;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _failed = true;
+        }
+    }
+
+    private static string? Batch(ShipmentLineDto item)
+    {
+        var parts = new[] { item.BatchNumber is null ? null : $"Batch {item.BatchNumber}", item.ExpiryDate is DateTime expiry ? $"Expires {expiry:yyyy-MM-dd}" : null };
+        return parts.All(p => p == null) ? null : string.Join(" · ", parts.Where(p => p != null));
+    }
+
+    // Under the name on a phone, where there is no room for columns.
+    private string Figures(ShipmentLineDto item) => string.Join(" · ", new[]
+    {
+        _seesCost ? $"{StockFigures.Format(item.Quantity)} × {Money.Format(item.UnitCost)}" : null,
+        _seesPrice ? $"Sells at {Money.Format(item.UnitSalePrice)}" : null
+    }.Where(p => p != null));
+}

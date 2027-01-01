@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading;
 using System.Threading.Tasks;
 using Mercurius.Repo.Models;
@@ -224,6 +225,60 @@ namespace Mercurius.Controllers.Api
             return Ok(new ListResultDto<ShipmentListItemDto> { Items = items, Total = items.Count });
         }
 
+        [HttpGet("{id:int}")]
+        [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.SHIPMENT_VIEW)]
+        public async Task<ActionResult<ShipmentDetailDto>> GetDetail(int id, CancellationToken ct = default)
+        {
+            var shipment = await _unitOfWork.Repository<ShipmentArrival>().GetByIdAsync(id, ct);
+            if (shipment is not { IsActive: true }) return NotFound(); // also one that was taken back (AddedStock)
+
+            var status = await _unitOfWork.Repository<ShipmentArrivalStatus>().GetByIdAsync(shipment.ShipmentArrivalStatusId, ct);
+            var supplier = shipment.SupplierId is int supplierId ? await _unitOfWork.Repository<Supplier>().GetByIdAsync(supplierId, ct) : null;
+            var order = shipment.PurchaseOrderId is int orderId ? await _unitOfWork.Repository<PurchaseOrder>().GetByIdAsync(orderId, ct) : null;
+            var location = await _unitOfWork.Repository<Location>().GetByIdAsync(shipment.LocationId, ct);
+
+            var lines = _unitOfWork.Query<ShipmentArrivalItem>().Where(i => i.ShipmentArrivalId == id).OrderBy(i => i.Id).ToList();
+            var productIds = lines.Select(l => l.ProductId).Distinct().ToList();
+            var products = _unitOfWork.Query<Product>().Where(p => productIds.Contains(p.Id))
+                .Select(p => new { p.Id, p.Name, p.ProductCode }).ToDictionary(p => p.Id);
+            var batches = lines.Count > 0 && (await Mercurius.Services.TenantBusiness.OfAsync(_unitOfWork, User, ct)).TracksExpiry
+                ? Mercurius.Services.StockReceiving.BatchesByLine(_unitOfWork, shipment, lines) : new();
+            var seesCost = Can(Mercurius.Common.ModuleRegistry.Pages.SHIPMENT_VIEW_COSTPRICE);
+            var seesPrice = Can(Mercurius.Common.ModuleRegistry.Pages.SHIPMENT_VIEW_SALESPRICE);
+
+            return Ok(new ShipmentDetailDto
+            {
+                Id = shipment.Id,
+                StatusName = status?.Name ?? "Unknown",
+                Date = shipment.ShipmentArrivalDate,
+                SupplierName = supplier?.Name ?? string.Empty,
+                LocationName = location?.Name ?? string.Empty,
+                RecordedBy = Mercurius.Services.StaffNames.Of(_unitOfWork, new[] { shipment.CreatedBy }).GetValueOrDefault(shipment.CreatedBy) ?? string.Empty,
+                TrackingNumber = shipment.TrackingNumber ?? string.Empty,
+                Notes = shipment.Notes ?? string.Empty,
+                PurchaseOrderId = order?.Id,
+                PurchaseOrderNumber = order?.OrderNumber ?? string.Empty,
+                Items = lines.Select(l =>
+                {
+                    var product = products.GetValueOrDefault(l.ProductId);
+                    var (batchNumber, expiry) = batches.GetValueOrDefault(l.Id);
+                    return new ShipmentLineDto
+                    {
+                        ProductId = l.ProductId,
+                        ProductName = product?.Name ?? string.Empty,
+                        ProductCode = product?.ProductCode ?? string.Empty,
+                        Quantity = l.ItemCount,
+                        UnitCost = seesCost ? l.CostPrice : null,
+                        UnitSalePrice = seesPrice ? l.SalesPrice : null,
+                        BatchNumber = batchNumber,
+                        ExpiryDate = expiry
+                    };
+                }).ToList()
+            });
+        }
+
+        private bool Can(string permission) => User.HasClaim(Mercurius.Common.Constants.MercuriusClaimTypes.AccessPages, permission);
+
         [HttpGet("suppliers")]
         [Authorize(Policy = Mercurius.Common.ModuleRegistry.Pages.SHIPMENT_CREATE)]
         public ActionResult<List<SupplierOptionDto>> GetSuppliers()
@@ -382,6 +437,7 @@ namespace Mercurius.Controllers.Api
                 ShipmentArrivalDate = arrivedAt,
                 LocationId = locationId,
                 CreatedDate = DateTime.UtcNow,
+                CreatedBy = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : Guid.Empty,
                 IsActive = true
             };
 

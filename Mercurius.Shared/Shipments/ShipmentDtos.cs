@@ -13,6 +13,38 @@ namespace Mercurius.Shared.Shipments
         public decimal UnitsReceived { get; set; }
     }
 
+    // One shipment and what arrived in it (the page /shipments/{id}).
+    public class ShipmentDetailDto
+    {
+        public int Id { get; set; }
+        public string StatusName { get; set; } = string.Empty;
+        public DateTime Date { get; set; }
+        public string SupplierName { get; set; } = string.Empty;
+        public string LocationName { get; set; } = string.Empty;
+        // Empty on shipments received before this was kept.
+        public string RecordedBy { get; set; } = string.Empty;
+        public string TrackingNumber { get; set; } = string.Empty;
+        public string Notes { get; set; } = string.Empty;
+        public int? PurchaseOrderId { get; set; }
+        public string PurchaseOrderNumber { get; set; } = string.Empty;
+        // Empty for a shipment recorded as pending, delayed or damaged.
+        public List<ShipmentLineDto> Items { get; set; } = new();
+    }
+
+    public class ShipmentLineDto
+    {
+        public int ProductId { get; set; }
+        public string ProductName { get; set; } = string.Empty;
+        public string ProductCode { get; set; } = string.Empty;
+        public decimal Quantity { get; set; }
+        // Null for someone who may not see them.
+        public decimal? UnitCost { get; set; }
+        public decimal? UnitSalePrice { get; set; }
+        // Null when nobody filled them in, and for a business that doesn't keep them.
+        public string? BatchNumber { get; set; }
+        public DateTime? ExpiryDate { get; set; }
+    }
+
     public class PurchaseOrderOptionDto
     {
         public int Id { get; set; }

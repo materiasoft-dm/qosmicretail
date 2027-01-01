@@ -3,7 +3,10 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
 using System.Threading.Tasks;
+using Mercurius.Common;
+using Mercurius.Common.Constants;
 using Mercurius.Controllers.Api;
+using Mercurius.Repo.IdentityModel;
 using Mercurius.Repo.Models;
 using Mercurius.Repo.Repositories;
 using Mercurius.Services;
@@ -23,6 +26,7 @@ namespace Mercurius.Tests.Sales
     public class ReceivingTests : IDisposable
     {
         private const int Pending = 1, Received = 2, Damaged = 4;
+        private static readonly Guid Ghen = Guid.NewGuid();
 
         private readonly SqliteConnection _connection;
         private readonly MercuriusDbContext _context;
@@ -51,13 +55,17 @@ namespace Mercurius.Tests.Sales
             _connection.Dispose();
         }
 
-        private ShipmentsApiController Controller()
+        private ShipmentsApiController Controller(params string[] permissions)
         {
             var controller = new ShipmentsApiController(_unitOfWork, new StockReceiving(new BatchPricingService()),
                 receiptOcr: null!, claudeReader: null!, chatReader: null!, readerSettings: null!, // receipt scanning isn't tested here
                 receiptNames: new ReceiptNameMemory(_unitOfWork), authorization: null!,
                 logger: Microsoft.Extensions.Logging.Abstractions.NullLogger<ShipmentsApiController>.Instance);
-            var identity = new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, Guid.NewGuid().ToString()) }, "Test");
+            var identity = new ClaimsIdentity(permissions.Select(p => new Claim(MercuriusClaimTypes.AccessPages, p)).Concat(new[]
+            {
+                new Claim(ClaimTypes.NameIdentifier, Ghen.ToString()),
+                new Claim(MercuriusClaimTypes.TenantId, TestTenantContext.DefaultTenantId.ToString())
+            }), "Test");
             controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(identity) } };
             return controller;
         }
@@ -74,15 +82,25 @@ namespace Mercurius.Tests.Sales
             return product;
         }
 
-        private static ShipmentItemRequest Line(Product product, decimal quantity, decimal cost = 7m, decimal price = 12m) => new()
+        private static ShipmentItemRequest Line(Product product, decimal quantity, decimal cost = 7m, decimal price = 12m, string? batch = null, DateTime? expiry = null) => new()
         {
-            ProductId = product.Id, Quantity = quantity, UnitCost = cost, UnitSalePrice = price
+            ProductId = product.Id, Quantity = quantity, UnitCost = cost, UnitSalePrice = price, BatchNumber = batch, ExpiryDate = expiry
         };
 
         private static CreateShipmentRequest Shipment(int statusId, params ShipmentItemRequest[] items) => new()
         {
             SyncId = Guid.NewGuid(), StatusId = statusId, Items = items.ToList()
         };
+
+        private async Task<int> RecordAsync(CreateShipmentRequest request)
+        {
+            var saved = Assert.IsType<OkObjectResult>(await Controller().Create(request)).Value!;
+            _context.ChangeTracker.Clear();
+            return (int)saved.GetType().GetProperty("id")!.GetValue(saved)!;
+        }
+
+        private async Task<ShipmentDetailDto> OpenAsync(int id, params string[] permissions) =>
+            (ShipmentDetailDto)Assert.IsType<OkObjectResult>((await Controller(permissions).GetDetail(id)).Result).Value!;
 
         private static string Error(IActionResult result) =>
             (string)Assert.IsType<BadRequestObjectResult>(result).Value!.GetType().GetProperty("error")!.GetValue(((BadRequestObjectResult)result).Value)!;
@@ -299,6 +317,85 @@ namespace Mercurius.Tests.Sales
 
             var line = Assert.Single(lines);
             Assert.Equal((30m, 0m, 7m, 15m), (line.Ordered, line.AlreadyReceived, line.UnitCost, line.UnitSalePrice));
+        }
+
+        [Fact]
+        public async Task OpenedShipment_SaysWhatArrivedFromWhomAndWhoRecordedIt()
+        {
+            _context.Users.Add(new MercuriusUser { Id = Ghen.ToString(), UserName = "ghen", FirstName = "Ghen", LastName = "Santos", TenantId = TestTenantContext.DefaultTenantId });
+            var amoxicillin = await AddProductAsync(stock: 0, name: "Amoxicillin");
+            var gauze = await AddProductAsync(stock: 0, name: "Gauze");
+            var order = await AddPurchaseOrderAsync("Approved", (amoxicillin, 30m), (gauze, 5m));
+            var (june, august) = (new DateTime(2028, 6, 30, 0, 0, 0, DateTimeKind.Utc), new DateTime(2028, 8, 31, 0, 0, 0, DateTimeKind.Utc));
+            // One item from two batches, and one that nobody typed a batch for.
+            var request = Shipment(Received, Line(amoxicillin, 20, 7, 12, "LOT-1", june), Line(amoxicillin, 10, 7, 12, "LOT-2", august), Line(gauze, 5, 3, 4.5m));
+            (request.PurchaseOrderId, request.SupplierId, request.TrackingNumber, request.Notes) = (order.Id, order.SupplierId, "DR-9", "Box 2 was open");
+
+            var opened = await OpenAsync(await RecordAsync(request), ModuleRegistry.Pages.SHIPMENT_VIEW_COSTPRICE, ModuleRegistry.Pages.SHIPMENT_VIEW_SALESPRICE);
+
+            Assert.Equal(("Received", "Norvic Drugs", "Ghen Santos", "DR-9", "Box 2 was open", order.Id, order.OrderNumber),
+                (opened.StatusName, opened.SupplierName, opened.RecordedBy, opened.TrackingNumber, opened.Notes, opened.PurchaseOrderId, opened.PurchaseOrderNumber));
+            Assert.Equal(new (string, decimal, decimal?, decimal?, string?, DateTime?)[]
+            {
+                ("Amoxicillin", 20m, 7m, 12m, "LOT-1", june), ("Amoxicillin", 10m, 7m, 12m, "LOT-2", august), ("Gauze", 5m, 3m, 4.5m, null, null)
+            }, opened.Items.Select(i => (i.ProductName, i.Quantity, i.UnitCost, i.UnitSalePrice, i.BatchNumber, i.ExpiryDate)));
+        }
+
+        [Fact]
+        public async Task OpenedShipment_LeavesOutCostAndPrice_ForSomeoneWhoMayNotSeeThem()
+        {
+            var id = await RecordAsync(Shipment(Received, Line(await AddProductAsync(stock: 0), 6)));
+
+            var nothing = Assert.Single((await OpenAsync(id)).Items);
+            Assert.Equal((6m, null, null), (nothing.Quantity, nothing.UnitCost, nothing.UnitSalePrice));
+            var cost = Assert.Single((await OpenAsync(id, ModuleRegistry.Pages.SHIPMENT_VIEW_COSTPRICE)).Items);
+            Assert.Equal((7m, null), (cost.UnitCost, cost.UnitSalePrice));
+            var price = Assert.Single((await OpenAsync(id, ModuleRegistry.Pages.SHIPMENT_VIEW_SALESPRICE)).Items);
+            Assert.Equal((null, 12m), (price.UnitCost, price.UnitSalePrice));
+        }
+
+        // Batches didn't say which shipment they came with before 2027.
+        [Fact]
+        public async Task OpenedShipment_FromBeforeBatchesKnewTheirs_FindsThemByTheMoment_UnlessTwoCouldBeMeant()
+        {
+            var amoxicillin = await AddProductAsync(stock: 0, name: "Amoxicillin");
+            var gauze = await AddProductAsync(stock: 0, name: "Gauze");
+            var day = new DateTime(2026, 12, 1, 16, 0, 0, DateTimeKind.Utc);
+            var first = Shipment(Received, Line(amoxicillin, 20, batch: "LOT-1"), Line(gauze, 5, batch: "G-1"));
+            var second = Shipment(Received, Line(gauze, 5, batch: "G-2"));
+            first.ArrivalDate = second.ArrivalDate = day;
+            var (firstId, secondId) = (await RecordAsync(first), await RecordAsync(second));
+            var nobodyTypedOne = Shipment(Received, Line(amoxicillin, 3));
+            nobodyTypedOne.ArrivalDate = day.AddDays(1);
+            var thirdId = await RecordAsync(nobodyTypedOne);
+            await _context.MedicineBatches.ExecuteUpdateAsync(s => s.SetProperty(b => b.StockReceiptId, (int?)null));
+
+            Assert.Equal(new[] { "LOT-1", null }, (await OpenAsync(firstId)).Items.Select(i => i.BatchNumber)); // the gauze could be of either
+            Assert.Null(Assert.Single((await OpenAsync(secondId)).Items).BatchNumber);
+            Assert.Null(Assert.Single((await OpenAsync(thirdId)).Items).BatchNumber);   // not the one that was made up for it
+        }
+
+        [Fact]
+        public async Task OpenedShipment_HasNoBatches_InABusinessThatDoesNotKeepThem()
+        {
+            var id = await RecordAsync(Shipment(Received, Line(await AddProductAsync(stock: 0), 6, batch: "LOT-1")));
+            Assert.Equal("LOT-1", Assert.Single((await OpenAsync(id)).Items).BatchNumber);
+
+            _context.Tenants.Add(new Tenant { Id = TestTenantContext.DefaultTenantId, Name = "Hardware", BusinessType = "retail", TracksExpiry = false });
+            _context.SaveChanges();
+            Assert.Null(Assert.Single((await OpenAsync(id)).Items).BatchNumber);
+        }
+
+        [Fact]
+        public async Task ShipmentThatWasTakenBack_IsNotFound()
+        {
+            var id = await RecordAsync(Shipment(Pending));
+            Assert.Empty((await OpenAsync(id)).Items);
+            await _context.ShipmentArrivals.ExecuteUpdateAsync(s => s.SetProperty(a => a.IsActive, false));
+            _context.ChangeTracker.Clear();
+
+            Assert.IsType<NotFoundResult>((await Controller().GetDetail(id)).Result);
+            Assert.IsType<NotFoundResult>((await Controller().GetDetail(id + 1)).Result);
         }
     }
 }

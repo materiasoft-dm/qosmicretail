@@ -153,6 +153,9 @@ public class BusinessTypeTests : BlazorTestBase
         await FillFieldAsync("Quantity received", "10");
         await Page.GetByRole(AriaRole.Button, new() { Name = "Save", Exact = true }).ClickAsync();
         await Assertions.Expect(Page.GetByText("10 units added to stock")).ToBeVisibleAsync(new() { Timeout = UiTimeoutMs });
+        await FirstRow.ClickAsync();
+        await ExpectTextAsync(Page.GetByTestId("shipment-item"), name);
+        await AssertNoPharmacyWordsAsync("the shipment");
 
         // The same stock, listed as deliveries; stock can be added by hand with no batch number.
         await GotoAppAsync($"medicine-batches/{productId}");

@@ -74,5 +74,14 @@ namespace Mercurius.Shared.PurchaseOrders
         // A delivery that was recorded from stock added in Loyverse, which can be undone.
         public bool FromAddedStock { get; set; }
         public List<PurchaseOrderLineDto> Items { get; set; } = new();
+        // What was recorded against it, oldest first. Empty for someone who may not open a shipment.
+        public List<PurchaseOrderShipmentDto> Shipments { get; set; } = new();
+    }
+
+    public class PurchaseOrderShipmentDto
+    {
+        public int Id { get; set; }
+        public DateTime Date { get; set; }
+        public string StatusName { get; set; } = string.Empty;
     }
 }

@@ -38,6 +38,7 @@ public class MedicineBatch : ITenantScoped, IVersioned
 
     public decimal RemainingQuantity { get; set; }
 
+    // The shipment it came with (ShipmentArrival). Null: added by hand, or received before this was kept.
     public int? StockReceiptId { get; set; }
 
     public bool IsActive { get; set; } = true;

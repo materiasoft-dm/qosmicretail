@@ -109,6 +109,10 @@ public class MultiTenancyTests : BlazorTestBase
                 DataObject = new { name = $"MT-A Supplier {stamp}" }
             }))).GetProperty("id").GetInt32();
             var (aInvoice, aNumber) = await SellAsync(a, aProduct, aCustomer);
+            var aShipment = (await JsonOf(await a.APIRequest.PostAsync("/api/shipments", new APIRequestContextOptions
+            {
+                DataObject = new { syncId = Guid.NewGuid(), statusId = 1, supplierId = aSupplier }
+            }))).GetProperty("id").GetInt32();
 
             // B's lists: none of A's records, whatever the search.
             Assert.Empty(await ItemsAsync(b, $"/api/products?search=MTA-{stamp}"));
@@ -122,6 +126,7 @@ public class MultiTenancyTests : BlazorTestBase
             Assert.Equal(404, (await b.APIRequest.GetAsync($"/api/customers/{aCustomer}")).Status);
             Assert.Equal(404, (await b.APIRequest.GetAsync($"/api/invoice-list/{aInvoice}")).Status);
             Assert.Equal(404, (await b.APIRequest.GetAsync($"/api/products/{aProduct}/qrcode")).Status);
+            Assert.Equal(404, (await b.APIRequest.GetAsync($"/api/shipments/{aShipment}")).Status);
             var history = await b.APIRequest.GetAsync($"/api/products/{aProduct}/history");
             Assert.True(history.Status is 404 or 200, $"history answered {history.Status}");
             if (history.Status == 200) Assert.DoesNotContain(aNumber, await history.TextAsync());
